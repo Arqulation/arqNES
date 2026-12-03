@@ -82,7 +82,7 @@ static void FP_FASTAPASS(1) cpuCycle (int a) {
 			X6502_IRQEnd(FCEU_IQEXT);
 	}
 }
-/* armNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cpuCycleQuiet(void) {
 	uint8_t pre = prescaler, c1 = counter1, c2 = counter2, pend = pending;
 	int n;

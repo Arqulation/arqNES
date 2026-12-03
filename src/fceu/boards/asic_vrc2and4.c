@@ -58,7 +58,7 @@ static SFORMAT VRC24_stateRegs[] = {
 
 static SFORMAT VRC2_stateRegs[] = {
 	{ &VRC2_pins, 1, "VC2E" },
-	{ 0 } /* armNES: without it the list ran on into whatever the compiler put next, so states differed
+	{ 0 } /* magNES: without it the list ran on into whatever the compiler put next, so states differed
 	       * from platform to platform */
 };
 
@@ -195,7 +195,7 @@ void FP_FASTAPASS(1) VRC4_cpuCycle (int a) {
 		}
 	}
 }
-/* armNES: CPU cycles before VRC4_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before VRC4_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int VRC4_cpuCycleQuiet(void) {
 	int first, clocks;
 	if (!(VRC4_mode & 0x02))

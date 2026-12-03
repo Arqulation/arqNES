@@ -25,34 +25,34 @@ void FCEU_MemoryRand(uint8_t *ptr, uint32_t size);
 uint8_t FCEU_Jumper(void);
 void FCEU_MemoryRand_Reseed(uint32_t seed);
 void FASTAPASS(3) SetReadHandler(int32_t start, int32_t end, readfunc func);
-/* armNES: a read handler that reads the ROM as CartBR does on some pages, for as long as the board's state
+/* magNES: a read handler that reads the ROM as CartBR does on some pages, for as long as the board's state
  * says (plain(page), page the 4 KB page $8000 >> 12 and so on): those pages are mapped straight for the
  * CPU. plain() reads the board's state only; it's asked again after every write. */
 void FCEU_SetPlainRead(readfunc func, int (*plain)(int page));
-/* armNES: the board's PPU_hook only switches banks or mirroring and never raises an IRQ, so the PPU
+/* magNES: the board's PPU_hook only switches banks or mirroring and never raises an IRQ, so the PPU
  * needn't be caught up for it before the CPU looks at the IRQ line, and whole tiles can show it their
  * fetches */
 void FCEU_PPUHookNoIRQ(void);
-/* armNES: the board's PPU_hook does nothing with an address A unless (A & mask) == value for one of
+/* magNES: the board's PPU_hook does nothing with an address A unless (A & mask) == value for one of
  * the pairs given (up to four), so the others needn't call it */
 void FCEU_PPUHookWatch(uint32_t mask, uint32_t value);
-/* armNES: the board's PPU_hook (no IRQ, its addresses given with FCEU_PPUHookWatch()) only latches banks
+/* magNES: the board's PPU_hook (no IRQ, its addresses given with FCEU_PPUHookWatch()) only latches banks
  * from pattern table fetches, as an MMC2 does: it's called from the PPU's pattern reads, each before
  * its read, instead of being shown the bus, and the background renders whole tiles as without one */
 void FCEU_PPUHookOnFetch(void);
-/* armNES: the board's PPU_hook does nothing when given the address it was given last (it acts on
+/* magNES: the board's PPU_hook does nothing when given the address it was given last (it acts on
  * changes, or only latches from the address), so a stretch the bus holds still can show it once */
 void FCEU_PPUHookIgnoresRepeats(void);
-/* armNES: how many CPU cycles can pass, from the state the board is in, before its MapIRQHook can change
+/* magNES: how many CPU cycles can pass, from the state the board is in, before its MapIRQHook can change
  * the IRQ line (or anything else the CPU or PPU sees without a read or write); 0xFFFE or more for none.
  * The hook then runs a batch of cycles at once (still a cycle at a time), not every CPU cycle. */
 void FCEU_SetCPUHookQuiet(int (*cycles)(void));
-/* armNES: the same in PPU dots for PPU_hook, which then is shown whole tiles' fetches in order */
+/* magNES: the same in PPU dots for PPU_hook, which then is shown whole tiles' fetches in order */
 void FCEU_SetPPUHookQuiet(int (*dots)(void));
-/* armNES: the same in GameHBIRQHook calls (one each line that renders) for GameHBIRQHook, as it is when
+/* magNES: the same in GameHBIRQHook calls (one each line that renders) for GameHBIRQHook, as it is when
  * this is called; 0xFFFF or more for none */
 void FCEU_SetHBIRQQuiet(int (*clocks)(void));
-/* armNES: the address the CPU drives on its bus this cycle (RAM, registers and dummy reads included), for
+/* magNES: the address the CPU drives on its bus this cycle (RAM, registers and dummy reads included), for
  * a chip on the board that watches the bus from MapIRQHook */
 uint16_t FCEU_CPUAddressBus(void);
 void FASTAPASS(3) SetWriteHandler(int32_t start, int32_t end, writefunc func);

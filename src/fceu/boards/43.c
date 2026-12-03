@@ -72,7 +72,7 @@ static void FP_FASTAPASS(1) M43IRQHook(int a) {
 			X6502_IRQBegin(FCEU_IQEXT);
 		}
 }
-/* armNES: CPU cycles before M43IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before M43IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int M43IRQHookQuiet(void) {
 	if (!IRQa)
 		return 0xFFFE;

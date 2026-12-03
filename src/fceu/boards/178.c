@@ -211,7 +211,7 @@ static void M178SndClk(int a)
 		}
 	}
 }
-/* armNES: CPU cycles before M178SndClk can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before M178SndClk can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int M178SndClkQuiet(void) {
 	/* it only clocks the PCM latch, which a read brings up to date */
 	return 0xFFFE;

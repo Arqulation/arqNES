@@ -95,7 +95,7 @@ void MMC1_syncMirror(void) {
 void FP_FASTAPASS(1) MMC1_cpuCycle (int a) {
 	while (a--) if (MMC1_filter) MMC1_filter--;
 }
-/* armNES: CPU cycles before MMC1_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before MMC1_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int MMC1_cpuCycleQuiet(void) {
 	/* it only times the write filter, and a write brings it up to date */
 	return 0xFFFE;

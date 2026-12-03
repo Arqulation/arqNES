@@ -75,7 +75,7 @@ static void M417IRQHook(int a) {
     if (IRQa && IRQCount > (submapper ==1? 4096: 1024))
         X6502_IRQBegin(FCEU_IQEXT);
 }
-/* armNES: CPU cycles before M417IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before M417IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int M417IRQHookQuiet(void) {
 	uint16_t const threshold = submapper == 1 ? 4096 : 1024;
 	if (!IRQa)

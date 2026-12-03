@@ -91,7 +91,7 @@ static void FP_FASTAPASS(1) M368IRQHook(int a) {
 		}
 	}
 }
-/* armNES: CPU cycles before M368IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before M368IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int M368IRQHookQuiet(void) {
 	if (!IRQa)
 		return 0xFFFE;

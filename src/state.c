@@ -76,7 +76,7 @@ static size_t extraSize(const struct NES* nes) {
 
 // The Game Genie's part, in every single board's state whether it's plugged in or not, so the state
 // keeps its size as the Game Genie option plugs it in or out (RetroArch sizes run-ahead and rewind as
-// the game loads). A state from before it (armNES 1.1) still loads without the Game Genie.
+// the game loads). A state from before it (magNES 1.1) still loads without the Game Genie.
 static size_t genieSize(const struct NES* nes) {
 	return nes->dual || nes->vsSub ? 0 : genieStateSize();
 }

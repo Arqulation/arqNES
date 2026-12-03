@@ -196,7 +196,7 @@ static void MMC3_hb(void) {
 	ClockMMC3Counter();
 }
 
-/* armNES: MMC3_hb calls before the IRQ can change (FCEU_SetHBIRQQuiet()): none while it's disabled or
+/* magNES: MMC3_hb calls before the IRQ can change (FCEU_SetHBIRQQuiet()): none while it's disabled or
  * already raised (only a write lowers it), else the count to the clock that raises it */
 static int MMC3_hbQuiet(void) {
 	int count = IRQCount, reload = IRQReload, n;
@@ -953,7 +953,7 @@ void Mapper165_Init(CartInfo *info) {
 	cwrap = M165CWM;
 	PPU_hook = M165PPU;
 	FCEU_PPUHookNoIRQ();
-	/* armNES: tiles $FD and $FE of $1000 only */
+	/* magNES: tiles $FD and $FE of $1000 only */
 	FCEU_PPUHookWatch(0x1FF0, 0x1FD0);
 	FCEU_PPUHookWatch(0x1FF0, 0x1FE0);
 	FCEU_PPUHookOnFetch();
@@ -1407,7 +1407,7 @@ static void M555CPUIRQHook(int a) {
 		}
 	}
 }
-/* armNES: CPU cycles before M555CPUIRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* magNES: CPU cycles before M555CPUIRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int M555CPUIRQHookQuiet(void) {
 	/* it only sets a flag a read of $5xxx shows, and a read brings it up to date */
 	return 0xFFFE;
