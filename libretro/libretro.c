@@ -312,9 +312,9 @@ static struct OptionChoice scanlineChoices[] = {
 
 // A cart sound chip voice's volume and position, applied with Cart Sound Volume's
 #define VOICE_OPTION(key, name) \
-	{ "magnes_volume_" key, name " Volume", NULL, "One voice of the cart's sound chip, on top of Cart Sound Volume.", NULL, \
+	{ "armnes_volume_" key, name " Volume", NULL, "One voice of the cart's sound chip, on top of Cart Sound Volume.", NULL, \
 		"audio", VOLUME_VALUES, "100%" }, \
-	{ "magnes_pan_" key, name " Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" }
+	{ "armnes_pan_" key, name " Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" }
 
 // The voices' option keys, in enum Voice's order (the NSF's Disk System has none)
 static const char* const voiceKeys[VOICE_FDS] = {
@@ -345,7 +345,7 @@ static const char* const voiceKeys[VOICE_FDS] = {
 
 // A cart sound chip voice's switch under Channel Selection, shown only for its chip
 #define CHANNEL_OPTION(key, name) \
-	{ "magnes_channel_" key, name, NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" }
+	{ "armnes_channel_" key, name, NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" }
 #define SHOWN_VALUES { { "Shown", NULL }, { "Hidden", NULL }, { NULL, NULL } }
 #define CHANNEL_VALUES { { "On", NULL }, { "Off", NULL }, { NULL, NULL } }
 
@@ -391,143 +391,143 @@ static struct OptionChoice cropChoices[] = {
 // Keys and values match saved configurations; labels are what the menu shows. showOptions hides
 // the options that do nothing for the game loaded or with the others' values.
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "magnes_region", "Region", NULL, "The console the game runs on. Auto reads it from the game's header.", NULL, "system",
+	{ "armnes_region", "Region", NULL, "The console the game runs on. Auto reads it from the game's header.", NULL, "system",
 		{ { "Auto", NULL }, { "NTSC", NULL }, { "PAL", NULL }, { "Dendy", NULL }, { NULL, NULL } }, "Auto" },
-	{ "magnes_ppu", "PPU Accuracy", NULL,
+	{ "armnes_ppu", "PPU Accuracy", NULL,
 		"Fast draws everything games show, skipping timing details no known game relies on. Balanced "
 		"runs the picture chip dot by dot as the hardware does and passes every accuracy test, at under "
 		"twice Fast's cost. Exact models it cycle for cycle, many times slower: for desktops. Takes "
 		"effect when a game is loaded.",
 		NULL, "system", { { "Fast", NULL }, { "Balanced", NULL }, { "Exact", NULL }, { NULL, NULL } }, "Fast" },
-	{ "magnes_overclock", "Overclock", NULL,
+	{ "armnes_overclock", "Overclock", NULL,
 		"Extra CPU time each frame, which removes most slowdown without changing game speed. It's added "
 		"either between frames or right after the picture is drawn. A few games misbehave; for those, "
 		"try the other one.",
 		NULL, "system", { { "Off", NULL }, { "2x (vblank)", "2x (between frames)" }, { "3x (vblank)", "3x (between frames)" },
 		{ "4x (vblank)", "4x (between frames)" }, { "2x (after the picture)", NULL }, { "3x (after the picture)", NULL },
 		{ NULL, NULL } }, "Off" },
-	{ "magnes_fds_fast", "Disk System Fast Loading", NULL,
+	{ "armnes_fds_fast", "Disk System Fast Loading", NULL,
 		"Runs up to 16 times as fast while the disk drive reads or writes, without its sound.",
 		NULL, "system", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_game_genie", "Game Genie", NULL,
+	{ "armnes_game_genie", "Game Genie", NULL,
 		"Plugs in the Game Genie, so its code screen comes before the game. Needs [BIOS] Game Genie (USA, "
 		"Europe) (Unl).unh or gamegenie.nes in the system (BIOS) folder. Cheat Code 1-3 list RetroArch's "
 		"cheats for the game. Changing it restarts the console.",
 		NULL, "system", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_par_game", "Game on Top", NULL,
+	{ "armnes_par_game", "Game on Top", NULL,
 		"With a Pro Action Replay or Game Genie loaded as the game: the game plugged into it, from the same "
 		"folder (most recently played first). Changing it restarts the console.",
 		NULL, "system", { { "none", "None" }, { NULL, NULL } }, "none" },
-	{ "magnes_cart_code_1", "Cheat Code 1", NULL,
+	{ "armnes_cart_code_1", "Cheat Code 1", NULL,
 		"One of RetroArch's cheats for the game, entered into the cheat cartridge as if typed on its "
 		"screen: up to 3 codes on the Game Genie, 5 on the Pro Action Replay. Kept for each game. Changing "
 		"it restarts the console.", NULL, "system", { { "none", "None" }, { NULL, NULL } }, "none" },
-	{ "magnes_cart_code_2", "Cheat Code 2", NULL,
+	{ "armnes_cart_code_2", "Cheat Code 2", NULL,
 		NULL, NULL, "system", { { "none", "None" }, { NULL, NULL } }, "none" },
-	{ "magnes_cart_code_3", "Cheat Code 3", NULL,
+	{ "armnes_cart_code_3", "Cheat Code 3", NULL,
 		NULL, NULL, "system", { { "none", "None" }, { NULL, NULL } }, "none" },
-	{ "magnes_cart_code_4", "Cheat Code 4", NULL,
+	{ "armnes_cart_code_4", "Cheat Code 4", NULL,
 		NULL, NULL, "system", { { "none", "None" }, { NULL, NULL } }, "none" },
-	{ "magnes_cart_code_5", "Cheat Code 5", NULL,
+	{ "armnes_cart_code_5", "Cheat Code 5", NULL,
 		NULL, NULL, "system", { { "none", "None" }, { NULL, NULL } }, "none" },
-	{ "magnes_gm_link", "Link Mode", NULL,
+	{ "armnes_gm_link", "Link Mode", NULL,
 		"The Gamate's link cable, for its two-player games. Together, for netplay: both Gamates on every device, "
 		"the second on controller 2 or the second player; changing it restarts them. Separate: one Gamate per "
 		"device over netplay's packets, set when the game starts; over Wi-Fi most link games play badly this "
 		"way. Off: one Gamate.",
 		NULL, "system", { { "together", "Together" }, { "separate", "Separate" }, { "off", "Off" }, { NULL, NULL } }, "off" },
-	{ "magnes_gm_link_timing", "Gamate Link Timing", NULL,
+	{ "armnes_gm_link_timing", "Gamate Link Timing", NULL,
 		"Standard: smooth over Wi-Fi, for games that wait for each other. Exact: in step like a real cable, "
 		"slower over Wi-Fi. Both players pick the same; applies when the game starts.",
 		NULL, "system", { { "standard", "Standard" }, { "exact", "Exact" }, { NULL, NULL } }, "standard" },
-	{ "magnes_gm_link_screen", "Screen Layout", NULL,
+	{ "armnes_gm_link_screen", "Screen Layout", NULL,
 		"How the screens are arranged. R2 changes it while playing.",
 		NULL, "system", { { "side by side", "Side by Side" }, { "top and bottom", "Top and Bottom" },
 		{ "player 1", "Player 1 Only" }, { "player 2", "Player 2 Only" }, { NULL, NULL } }, "side by side" },
-	{ "magnes_gm_link_l2", "L2 Button", NULL,
+	{ "armnes_gm_link_l2", "L2 Button", NULL,
 		"Outside netplay, L2 fast-forwards or goes back a layout. In netplay it always goes back.",
 		NULL, "system", { { "fast forward", "Fast-Forward" }, { "previous screens", "Previous Layout" }, { NULL, NULL } },
 		"fast forward" },
-	{ "magnes_gm_r2_follows", "Screen Layout Control", NULL,
+	{ "armnes_gm_r2_follows", "Screen Layout Control", NULL,
 		"In netplay, whose L2 and R2 change this device's screens. Auto: this device's player.",
 		NULL, "system", { { "auto", "Auto" }, { "1", "Player 1" }, { "2", "Player 2" }, { NULL, NULL } }, "auto" },
-	{ "magnes_gm_switch_controller", "Switch Controller Combo", NULL,
+	{ "armnes_gm_switch_controller", "Switch Controller Combo", NULL,
 		"Moves controller 1 to the next console (not in netplay).",
 		NULL, "system",
 		{ { "start l2 r2", "Start + L2 + R2" }, { "l r a b", "L + R + A + B" }, { "l3 r3", "L3 + R3" }, { "start l3", "Start + L3" },
 		{ "start r3", "Start + R3" }, { "off", "Off" }, { NULL, NULL } }, "start l2 r2" },
-	{ "magnes_gm_player_numbers", "Show Player Numbers", NULL,
+	{ "armnes_gm_player_numbers", "Show Player Numbers", NULL,
 		"Each player's number, faintly, at the top left of their screen.",
 		NULL, "system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "enabled" },
-	{ "magnes_sv_game", "Multicart Game", NULL,
+	{ "armnes_sv_game", "Multicart Game", NULL,
 		"The game a Supervision multicart without a menu plays. Reset moves on to the next one. Changing it "
 		"restarts the console.",
 		NULL, "system", { { "1", "Game 1" }, { "2", "Game 2" }, { "3", "Game 3" }, { "4", "Game 4" }, { "5", "Game 5" },
 		{ "6", "Game 6" }, { "7", "Game 7" }, { "8", "Game 8" }, { NULL, NULL } }, "1" },
-	{ "magnes_jumper", "Cart Jumper", NULL,
+	{ "armnes_jumper", "Cart Jumper", NULL,
 		"The cart's solder pads or DIP switches, which pick its menu, games, language or timing. Auto uses "
 		"the setting known for the dump. Changing it restarts the console.",
 		NULL, "system", { { "Auto", NULL }, { "0", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { "6", NULL }, { "7", NULL }, { "8", NULL }, { "9", NULL }, { "10", NULL }, { "11", NULL }, { "12", NULL }, { "13", NULL }, { "14", NULL }, { "15", NULL }, { "16", NULL }, { "17", NULL }, { "18", NULL }, { "19", NULL }, { "20", NULL }, { "21", NULL }, { "22", NULL }, { "23", NULL }, { NULL, NULL } }, "Auto" },
-	{ "magnes_palette", "Palette", NULL,
-		"The colors. magNES NTSC decodes the console's video signal; the others are measured or tuned. "
+	{ "armnes_palette", "Palette", NULL,
+		"The colors. armNES NTSC decodes the console's video signal; the others are measured or tuned. "
 		"Custom loads nes.pal (or custom.pal) from the system folder.",
-		NULL, "video", { { NULL, NULL } }, "magNES NTSC" },
-	{ "magnes_sv_palette", "LCD Palette", NULL,
+		NULL, "video", { { NULL, NULL } }, "armNES NTSC" },
+	{ "armnes_sv_palette", "LCD Palette", NULL,
 		"The Supervision's or Gamate's four shades: greys, the Gamate's green, or a Game Boy's screen.",
 		NULL, "video", { { "Grey", NULL }, { "Game Boy", NULL }, { "Game Boy Pocket", NULL }, { "Game Boy Light", NULL },
 		{ "Amber", NULL }, { "Gamate", NULL }, { NULL, NULL } }, "Grey" },
-	{ "magnes_sv_ghosting", "LCD Ghosting", NULL,
+	{ "armnes_sv_ghosting", "LCD Ghosting", NULL,
 		"Changes fade in over a few frames, as on the Supervision's and Gamate's slow LCDs. Flickering sprites "
 		"need it.",
 		NULL, "video", { { "disabled", "Off" }, { "25", "25%" }, { "half", "50%" }, { "75", "75%" }, { "enabled", "100%" },
 		{ NULL, NULL } }, "disabled" },
-	{ "magnes_filter", "NTSC/PAL Filter", NULL,
+	{ "armnes_filter", "NTSC/PAL Filter", NULL,
 		"The picture as a TV decoded it: Composite, with its color fringes and blended dithering, or the "
 		"sharper S-Video. It makes its own colors. Takes more CPU time. Not used on arcade boards, whose "
 		"PPU outputs RGB.",
 		NULL, "video", { { "Off", NULL }, { "Composite", NULL }, { "S-Video", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_scanlines", "Scanlines", NULL,
+	{ "armnes_scanlines", "Scanlines", NULL,
 		"Dark rows between the filtered picture's lines, as a CRT's beam left them. Best with integer scaling "
 		"or a smooth filter in the frontend.",
 		NULL, "video", { { "Off", NULL }, { "Light", NULL }, { "Medium", NULL }, { "Dark", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_sprite_limit", "Sprite Limit", NULL,
+	{ "armnes_sprite_limit", "Sprite Limit", NULL,
 		"The console shows 8 sprites on a line, which games turn into flicker. No limit shows them all; "
 		"games still see the console's limit.",
 		NULL, "video", { { "8 per line", NULL }, { "No limit", NULL }, { NULL, NULL } }, "8 per line" },
-	{ "magnes_aspect", "Aspect Ratio", NULL,
+	{ "armnes_aspect", "Aspect Ratio", NULL,
 		"4:3 as a TV showed it, the console's own pixel shape (8:7, about 11:8 on PAL), or square pixels.",
 		NULL, "video", { { "4:3", NULL }, { "8:7 PAR", "Console pixels (8:7)" }, { "1:1", "Square pixels" }, { NULL, NULL } }, "4:3" },
-	{ "magnes_crop_vertical", "Crop Top and Bottom", NULL,
+	{ "armnes_crop_vertical", "Crop Top and Bottom", NULL,
 		"Pixels hidden at the top and bottom, as a TV's overscan hid them.",
 		NULL, "video", { { "0", NULL }, { "4", NULL }, { "8", NULL }, { "12", NULL }, { "16", NULL }, { NULL, NULL } }, "8" },
-	{ "magnes_crop_horizontal", "Crop Sides", NULL,
+	{ "armnes_crop_horizontal", "Crop Sides", NULL,
 		"Pixels hidden at the left and right edges.",
 		NULL, "video", { { "0", NULL }, { "4", NULL }, { "8", NULL }, { "12", NULL }, { "16", NULL }, { NULL, NULL } }, "0" },
-	{ "magnes_layer_selection", "Layer Selection", NULL,
+	{ "armnes_layer_selection", "Layer Selection", NULL,
 		"Shows switches below that hide the background or sprites, to see one on its own: for ripping "
 		"graphics or a closer look. Only the picture changes; the game plays on the same, so netplay, "
 		"run-ahead and states aren't affected. Off shows everything.",
 		NULL, "video", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_layer_background", "Background", NULL,
+	{ "armnes_layer_background", "Background", NULL,
 		"The scrolling background. Hidden, the backdrop color shows, and sprites drawn behind the "
 		"background come to the front.", NULL, "video", SHOWN_VALUES, "Shown" },
-	{ "magnes_layer_sprites_front", "Sprites in Front", NULL,
+	{ "armnes_layer_sprites_front", "Sprites in Front", NULL,
 		"Sprites drawn over the background: characters, enemies, shots.", NULL, "video", SHOWN_VALUES, "Shown" },
-	{ "magnes_layer_sprites_behind", "Sprites Behind the Background", NULL,
+	{ "armnes_layer_sprites_behind", "Sprites Behind the Background", NULL,
 		"Sprites a game puts behind the background, showing only where it's empty.", NULL, "video", SHOWN_VALUES, "Shown" },
-	{ "magnes_volume_pulse1", "Pulse 1 Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
-	{ "magnes_pan_pulse1", "Pulse 1 Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
-	{ "magnes_volume_pulse2", "Pulse 2 Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
-	{ "magnes_pan_pulse2", "Pulse 2 Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
-	{ "magnes_volume_triangle", "Triangle Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
-	{ "magnes_pan_triangle", "Triangle Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
-	{ "magnes_volume_noise", "Noise Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
-	{ "magnes_pan_noise", "Noise Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
-	{ "magnes_volume_dmc", "DMC (Samples) Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
-	{ "magnes_pan_dmc", "DMC (Samples) Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
-	{ "magnes_volume_cart", "Cart Sound Volume", NULL,
+	{ "armnes_volume_pulse1", "Pulse 1 Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
+	{ "armnes_pan_pulse1", "Pulse 1 Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
+	{ "armnes_volume_pulse2", "Pulse 2 Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
+	{ "armnes_pan_pulse2", "Pulse 2 Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
+	{ "armnes_volume_triangle", "Triangle Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
+	{ "armnes_pan_triangle", "Triangle Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
+	{ "armnes_volume_noise", "Noise Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
+	{ "armnes_pan_noise", "Noise Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
+	{ "armnes_volume_dmc", "DMC (Samples) Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
+	{ "armnes_pan_dmc", "DMC (Samples) Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
+	{ "armnes_volume_cart", "Cart Sound Volume", NULL,
 		"The sound chip in the cart or the Disk System.", NULL, "audio", VOLUME_VALUES, "100%" },
-	{ "magnes_pan_cart", "Cart Sound Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
+	{ "armnes_pan_cart", "Cart Sound Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
 	// Each voice of the cart's sound chip (enum Voice's order), shown only for its chip
 	VOICE_OPTION("vrc6_pulse1", "VRC6 Pulse 1"),
 	VOICE_OPTION("vrc6_pulse2", "VRC6 Pulse 2"),
@@ -552,26 +552,26 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	VOICE_OPTION("mmc5_pulse1", "MMC5 Pulse 1"),
 	VOICE_OPTION("mmc5_pulse2", "MMC5 Pulse 2"),
 	VOICE_OPTION("mmc5_pcm", "MMC5 PCM (Samples)"),
-	{ "magnes_channel_selection", "Channel Selection", NULL,
+	{ "armnes_channel_selection", "Channel Selection", NULL,
 		"Shows a switch below for each channel, to hear one or a few on their own: for ripping music or "
 		"a closer listen. A channel switched off keeps its volume for when it's back on. Only the sound "
 		"changes; the game plays on the same, so netplay, run-ahead and states aren't affected. Off plays "
 		"everything.",
 		NULL, "audio", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_channel_pulse1", "Pulse 1", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_pulse2", "Pulse 2", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_triangle", "Triangle", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_noise", "Noise", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_dmc", "DMC (Samples)", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_cart", "Cart Sound", NULL, "The sound chip in the cart or the Disk System, all of it.",
+	{ "armnes_channel_pulse1", "Pulse 1", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_pulse2", "Pulse 2", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_triangle", "Triangle", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_noise", "Noise", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_dmc", "DMC (Samples)", NULL, NULL, NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_cart", "Cart Sound", NULL, "The sound chip in the cart or the Disk System, all of it.",
 		NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_sv_square1", "Square 1", NULL, "The Supervision's first square channel.", NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_sv_square2", "Square 2", NULL, "The Supervision's second square channel.", NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_sv_noise", "Noise", NULL, "The Supervision's noise channel.", NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_sv_samples", "Samples", NULL, "The Supervision's sample DMA.", NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_gm_a", "Channel A", NULL, "The Gamate's first square (with noise), on the left.", NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_gm_b", "Channel B", NULL, "The Gamate's second square (with noise), on the right.", NULL, "audio", CHANNEL_VALUES, "On" },
-	{ "magnes_channel_gm_c", "Channel C", NULL, "The Gamate's third square (with noise), in the middle.", NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_sv_square1", "Square 1", NULL, "The Supervision's first square channel.", NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_sv_square2", "Square 2", NULL, "The Supervision's second square channel.", NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_sv_noise", "Noise", NULL, "The Supervision's noise channel.", NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_sv_samples", "Samples", NULL, "The Supervision's sample DMA.", NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_gm_a", "Channel A", NULL, "The Gamate's first square (with noise), on the left.", NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_gm_b", "Channel B", NULL, "The Gamate's second square (with noise), on the right.", NULL, "audio", CHANNEL_VALUES, "On" },
+	{ "armnes_channel_gm_c", "Channel C", NULL, "The Gamate's third square (with noise), in the middle.", NULL, "audio", CHANNEL_VALUES, "On" },
 	CHANNEL_OPTION("vrc6_pulse1", "VRC6 Pulse 1"),
 	CHANNEL_OPTION("vrc6_pulse2", "VRC6 Pulse 2"),
 	CHANNEL_OPTION("vrc6_saw", "VRC6 Sawtooth"),
@@ -595,83 +595,83 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	CHANNEL_OPTION("mmc5_pulse1", "MMC5 Pulse 1"),
 	CHANNEL_OPTION("mmc5_pulse2", "MMC5 Pulse 2"),
 	CHANNEL_OPTION("mmc5_pcm", "MMC5 PCM (Samples)"),
-	{ "magnes_turbo_period", "Turbo Button Period", NULL,
+	{ "armnes_turbo_period", "Turbo Button Period", NULL,
 		"Frames per press while a turbo button is held: X for A, Y for B.",
 		NULL, "input", { { NULL, NULL } }, "4" },
-	{ "magnes_opposing", "Allow Opposing Directions", NULL,
+	{ "armnes_opposing", "Allow Opposing Directions", NULL,
 		"Left and right (or up and down) held together, which a real pad can't do. A few games glitch.",
 		NULL, "input", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_left_stick_dpad", "Left Stick as D-Pad", NULL, "The left stick presses the D-pad too. Off: the game ignores the left stick.",
+	{ "armnes_left_stick_dpad", "Left Stick as D-Pad", NULL, "The left stick presses the D-pad too. Off: the game ignores the left stick.",
 		NULL, "input", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "On" },
-	{ "magnes_four_players", "4 Players", NULL,
+	{ "armnes_four_players", "4 Players", NULL,
 		"Players 3 and 4 through the NES Four Score or the Famicom's adapter. Auto follows an NES 2.0 header.",
 		NULL, "input", { { "Auto", NULL }, { "Off", NULL }, { "Four Score", NULL }, { "Famicom adapter", NULL }, { NULL, NULL } }, "Auto" },
-	{ "magnes_expansion", "Famicom Expansion Port", NULL,
+	{ "armnes_expansion", "Famicom Expansion Port", NULL,
 		"The paddle follows the mouse, the Power Pad takes controller 1's buttons, and the Famicom "
 		"keyboard takes your keyboard (turn on Game Focus). Auto follows an NES 2.0 header.",
 		NULL, "input", { { "Auto", NULL }, { "None", NULL }, { "Paddle", NULL }, { "Power Pad", NULL },
 		{ "Keyboard", NULL }, { NULL, NULL } }, "Auto" },
-	{ "magnes_zapper_aim", "Zapper Input", "Input",
+	{ "armnes_zapper_aim", "Zapper Input", "Input",
 		"Right stick: the stick moves the crosshair, or points it where the stick points; R fires, L "
 		"shoots off the screen, R3 centers. Light gun: a light gun or the mouse pointer aims. Mouse: the "
 		"mouse moves a crosshair; the left button fires, the right shoots off the screen. Touching the "
 		"screen always aims and fires.",
 		NULL, "zapper", { { "Right stick (pan)", "Right stick (moves)" }, { "Right stick (absolute)", "Right stick (points)" },
 		{ "Light gun", NULL }, { "Mouse", NULL }, { NULL, NULL } }, "Right stick (pan)" },
-	{ "magnes_zapper_sensitivity", "Zapper Sensitivity", "Sensitivity",
+	{ "armnes_zapper_sensitivity", "Zapper Sensitivity", "Sensitivity",
 		"How fast the crosshair moves. Holding L2 aims finer the further it's pulled.",
 		NULL, "zapper", { { "25%", NULL }, { "50%", NULL }, { "75%", NULL }, { "100%", NULL }, { "150%", NULL },
 		{ "200%", NULL }, { "300%", NULL }, { NULL, NULL } }, "100%" },
-	{ "magnes_stick_invert", "Zapper Stick Invert", "Stick Invert",
+	{ "armnes_stick_invert", "Zapper Stick Invert", "Stick Invert",
 		"Turns the right stick's aim around, side to side, up and down, or both.",
 		NULL, "zapper", { { "Off", NULL }, { "Horizontal", NULL }, { "Vertical", NULL }, { "Both", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_motion_sensor", "Zapper Motion", "Motion",
+	{ "armnes_motion_sensor", "Zapper Motion", "Motion",
 		"The device's motion moves the crosshair from where the right stick aims it: turning it with the "
 		"gyroscope, or tilting it with the accelerometer. R3 takes how the device is held as the middle.",
 		NULL, "zapper", { { "Off", NULL }, { "Gyroscope", NULL }, { "Accelerometer", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_motion_range", "Zapper Motion Range", "Motion Range",
+	{ "armnes_motion_range", "Zapper Motion Range", "Motion Range",
 		"How far the motion moves the crosshair: the whole screen, to aim by motion alone, or a quarter of "
 		"it either way, for fine aim on top of the stick.",
 		NULL, "zapper", { { "Whole screen", NULL }, { "Fine", NULL }, { NULL, NULL } }, "Whole screen" },
-	{ "magnes_motion_sensitivity", "Zapper Motion Sensitivity", "Motion Sensitivity",
+	{ "armnes_motion_sensitivity", "Zapper Motion Sensitivity", "Motion Sensitivity",
 		"How far the device turns or tilts to move the crosshair all the way: about 20° at 100%, less the "
 		"higher it is.",
 		NULL, "zapper", { { "25%", NULL }, { "50%", NULL }, { "75%", NULL }, { "100%", NULL }, { "150%", NULL },
 		{ "200%", NULL }, { "300%", NULL }, { NULL, NULL } }, "100%" },
-	{ "magnes_motion_invert", "Zapper Motion Invert", "Motion Invert",
+	{ "armnes_motion_invert", "Zapper Motion Invert", "Motion Invert",
 		"Turns the motion's aim around, side to side, up and down, or both, for a sensor that reads one "
 		"way backwards or to taste.",
 		NULL, "zapper", { { "Off", NULL }, { "Horizontal", NULL }, { "Vertical", NULL }, { "Both", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_motion_rotation", "Zapper Motion Sensor Rotation", "Motion Sensor Rotation",
+	{ "armnes_motion_rotation", "Zapper Motion Sensor Rotation", "Motion Sensor Rotation",
 		"Turns the motion sensor to match the screen if aiming goes the wrong way. Usually 0° in the "
 		"standalone app, often 90° in RetroArch.",
 		NULL, "zapper", { { "0", "0°" }, { "90", "90°" }, { "180", "180°" }, { "270", "270°" }, { NULL, NULL } }, "0" },
-	{ "magnes_vs_ppu", "PPU", NULL, "The board's PPU, which sets its colors. Auto follows an NES 2.0 header, or the RP2C03.",
+	{ "armnes_vs_ppu", "PPU", NULL, "The board's PPU, which sets its colors. Auto follows an NES 2.0 header, or the RP2C03.",
 		NULL, "vs", { { "Auto", NULL }, { "RP2C03", NULL }, { "RP2C04-0001", NULL }, { "RP2C04-0002", NULL }, { "RP2C04-0003", NULL },
 		{ "RP2C04-0004", NULL }, { "RC2C05-01", NULL }, { "RC2C05-02", NULL }, { "RC2C05-03", NULL }, { "RC2C05-04", NULL },
 		{ "RC2C05-05", NULL }, { NULL, NULL } }, "Auto" },
-	{ "magnes_vs_swap", "Swap Controllers", NULL,
+	{ "armnes_vs_swap", "Swap Controllers", NULL,
 		"Some cabinets wire player 1 to the second port. Auto follows an NES 2.0 header.",
 		NULL, "vs", { { "Auto", NULL }, { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Auto" },
-	{ "magnes_vs_dip1", "DIP Switch 1", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip2", "DIP Switch 2", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip3", "DIP Switch 3", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip4", "DIP Switch 4", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip5", "DIP Switch 5", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip6", "DIP Switch 6", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip7", "DIP Switch 7", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip8", "DIP Switch 8", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_screens", "DualSystem Screens", NULL,
+	{ "armnes_vs_dip1", "DIP Switch 1", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip2", "DIP Switch 2", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip3", "DIP Switch 3", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip4", "DIP Switch 4", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip5", "DIP Switch 5", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip6", "DIP Switch 6", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip7", "DIP Switch 7", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip8", "DIP Switch 8", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_screens", "DualSystem Screens", NULL,
 		"A DualSystem cabinet's two screens side by side, or one of them.",
 		NULL, "vs", { { "Both", NULL }, { "Main board", NULL }, { "Second board", NULL }, { NULL, NULL } }, "Both" },
-	{ "magnes_vs_dip9", "Second Board DIP Switch 1", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip10", "Second Board DIP Switch 2", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip11", "Second Board DIP Switch 3", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip12", "Second Board DIP Switch 4", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip13", "Second Board DIP Switch 5", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip14", "Second Board DIP Switch 6", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip15", "Second Board DIP Switch 7", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
-	{ "magnes_vs_dip16", "Second Board DIP Switch 8", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip9", "Second Board DIP Switch 1", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip10", "Second Board DIP Switch 2", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip11", "Second Board DIP Switch 3", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip12", "Second Board DIP Switch 4", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip13", "Second Board DIP Switch 5", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip14", "Second Board DIP Switch 6", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip15", "Second Board DIP Switch 7", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "armnes_vs_dip16", "Second Board DIP Switch 8", NULL, NULL, NULL, "vs", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 
@@ -705,18 +705,18 @@ static struct OptionChoice screenChoices[] = {
 
 // Applied at once: the line count follows the region (262 lines NTSC, 312 PAL and Dendy)
 static void readSpeedOptions(void) {
-	int overclock = optionChoice(environ_cb, "magnes_overclock", overclockChoices, 6, 0);
+	int overclock = optionChoice(environ_cb, "armnes_overclock", overclockChoices, 6, 0);
 	int frames = overclock < 0 ? -overclock : overclock;
 	nes.overclockLines = frames * (nes.region == REGION_NTSC ? 262 : 312);
 	nes.overclockPostRender = overclock < 0;
-	nes.noSpriteLimit = optionChoice(environ_cb, "magnes_sprite_limit", spriteChoices, 2, 0);
+	nes.noSpriteLimit = optionChoice(environ_cb, "armnes_sprite_limit", spriteChoices, 2, 0);
 }
 
 // Under Channel Selection, whether a channel or voice (its key) is switched off
 static bool muted(const char* key) {
 	char option[48];
-	snprintf(option, sizeof(option), "magnes_channel_%s", key);
-	return optionIs(environ_cb, "magnes_channel_selection", "On") && optionIs(environ_cb, option, "Off");
+	snprintf(option, sizeof(option), "armnes_channel_%s", key);
+	return optionIs(environ_cb, "armnes_channel_selection", "On") && optionIs(environ_cb, option, "Off");
 }
 
 // A side's gain falls as the channel moves to the other side
@@ -725,9 +725,9 @@ static void readSoundOptions(void) {
 	nes.mixer.custom = false;
 	for (int c = 0; c < MIX_CHANNELS; c++) {
 		char key[32];
-		snprintf(key, sizeof(key), "magnes_volume_%s", keys[c]);
+		snprintf(key, sizeof(key), "armnes_volume_%s", keys[c]);
 		int volume = muted(keys[c]) ? 0 : optionChoice(environ_cb, key, volumeChoices, 11, 100);
-		snprintf(key, sizeof(key), "magnes_pan_%s", keys[c]);
+		snprintf(key, sizeof(key), "armnes_pan_%s", keys[c]);
 		int pan = optionChoice(environ_cb, key, panChoices, 9, 0);
 		nes.mixer.gain[c][0] = volume / 100.0f * (pan > 0 ? 1 - pan / 100.0f : 1);
 		nes.mixer.gain[c][1] = volume / 100.0f * (pan < 0 ? 1 + pan / 100.0f : 1);
@@ -740,9 +740,9 @@ static void readSoundOptions(void) {
 		int volume = 100, pan = 0;
 		if (v < VOICE_FDS) {
 			char key[48];
-			snprintf(key, sizeof(key), "magnes_volume_%s", voiceKeys[v]);
+			snprintf(key, sizeof(key), "armnes_volume_%s", voiceKeys[v]);
 			volume = muted(voiceKeys[v]) ? 0 : optionChoice(environ_cb, key, volumeChoices, 11, 100);
-			snprintf(key, sizeof(key), "magnes_pan_%s", voiceKeys[v]);
+			snprintf(key, sizeof(key), "armnes_pan_%s", voiceKeys[v]);
 			pan = optionChoice(environ_cb, key, panChoices, 9, 0);
 		}
 		voiceGains[v][0] = volume / 100.0f * (pan > 0 ? 1 - pan / 100.0f : 1);
@@ -756,17 +756,17 @@ static void readSoundOptions(void) {
 }
 
 static void readVideoOptions(void) {
-	aspect = optionChoice(environ_cb, "magnes_aspect", aspectChoices, 3, ASPECT_TV);
-	cropVertical = optionChoice(environ_cb, "magnes_crop_vertical", cropChoices, 5, 8);
-	cropHorizontal = optionChoice(environ_cb, "magnes_crop_horizontal", cropChoices, 5, 0);
-	filter = nes.cart.vs || nes.cart.playchoice ? COMPOSITE_OFF : optionChoice(environ_cb, "magnes_filter", filterChoices, 3, COMPOSITE_OFF);
-	scanlines = optionChoice(environ_cb, "magnes_scanlines", scanlineChoices, 4, 256);
-	screens = optionChoice(environ_cb, "magnes_vs_screens", screenChoices, 3, SCREENS_BOTH);
-	bool const layers = optionIs(environ_cb, "magnes_layer_selection", "On");
+	aspect = optionChoice(environ_cb, "armnes_aspect", aspectChoices, 3, ASPECT_TV);
+	cropVertical = optionChoice(environ_cb, "armnes_crop_vertical", cropChoices, 5, 8);
+	cropHorizontal = optionChoice(environ_cb, "armnes_crop_horizontal", cropChoices, 5, 0);
+	filter = nes.cart.vs || nes.cart.playchoice ? COMPOSITE_OFF : optionChoice(environ_cb, "armnes_filter", filterChoices, 3, COMPOSITE_OFF);
+	scanlines = optionChoice(environ_cb, "armnes_scanlines", scanlineChoices, 4, 256);
+	screens = optionChoice(environ_cb, "armnes_vs_screens", screenChoices, 3, SCREENS_BOTH);
+	bool const layers = optionIs(environ_cb, "armnes_layer_selection", "On");
 	nesHiddenLayers = !layers ? 0 :
-		(optionIs(environ_cb, "magnes_layer_background", "Hidden") ? LAYER_BACKGROUND : 0) |
-		(optionIs(environ_cb, "magnes_layer_sprites_front", "Hidden") ? LAYER_SPRITES_FRONT : 0) |
-		(optionIs(environ_cb, "magnes_layer_sprites_behind", "Hidden") ? LAYER_SPRITES_BEHIND : 0);
+		(optionIs(environ_cb, "armnes_layer_background", "Hidden") ? LAYER_BACKGROUND : 0) |
+		(optionIs(environ_cb, "armnes_layer_sprites_front", "Hidden") ? LAYER_SPRITES_FRONT : 0) |
+		(optionIs(environ_cb, "armnes_layer_sprites_behind", "Hidden") ? LAYER_SPRITES_BEHIND : 0);
 }
 
 static void geometry(struct retro_game_geometry* g) {
@@ -910,9 +910,9 @@ static struct OptionChoice paletteChoices[PALETTE_CUSTOM + 1];
 static int palette = -1, paletteRegion = -1, paletteVs = -1;
 
 static void readPaletteOption(void) {
-	int which = optionChoice(environ_cb, "magnes_palette", paletteChoices, PALETTE_CUSTOM + 1, PALETTE_NTSC);
+	int which = optionChoice(environ_cb, "armnes_palette", paletteChoices, PALETTE_CUSTOM + 1, PALETTE_NTSC);
 	if (which == PALETTE_CUSTOM && !loadCustomPalette()) {
-		struct retro_message message = { "magNES: no nes.pal or custom.pal (192 or 1536 bytes) in the system folder", 300 };
+		struct retro_message message = { "armNES: no nes.pal or custom.pal (192 or 1536 bytes) in the system folder", 300 };
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 		which = PALETTE_NTSC;
 	}
@@ -928,7 +928,7 @@ static void readPaletteOption(void) {
 void retro_set_environment(retro_environment_t cb) {
 	environ_cb = cb;
 	for (struct retro_core_option_v2_definition* d = optionDefinitions; d->key; d++) {
-		if (!strcmp(d->key, "magnes_turbo_period")) {
+		if (!strcmp(d->key, "armnes_turbo_period")) {
 			static char periods[TURBO_MOST - TURBO_FEWEST + 1][4];
 			static char labels[TURBO_MOST - TURBO_FEWEST + 1][12];
 			d->values[0] = (struct retro_core_option_value) { "off", "Off" };
@@ -941,8 +941,8 @@ void retro_set_environment(retro_environment_t cb) {
 	}
 	// The palette option's values: ours, the table's, and the system folder's
 	for (struct retro_core_option_v2_definition* d = optionDefinitions; d->key; d++) {
-		if (!strcmp(d->key, "magnes_palette")) {
-			paletteChoices[0] = (struct OptionChoice) { "magNES NTSC", PALETTE_NTSC };
+		if (!strcmp(d->key, "armnes_palette")) {
+			paletteChoices[0] = (struct OptionChoice) { "armNES NTSC", PALETTE_NTSC };
 			for (int i = 1; i < PALETTE_CUSTOM; i++) {
 				paletteChoices[i] = (struct OptionChoice) { palettes[i - 1].name, i };
 			}
@@ -955,25 +955,25 @@ void retro_set_environment(retro_environment_t cb) {
 		}
 	}
 	for (struct retro_core_option_v2_definition* d = optionDefinitions; d->key; d++) {
-		if (!strcmp(d->key, "magnes_par_game")) {
+		if (!strcmp(d->key, "armnes_par_game")) {
 			parOption = d;
 		}
 		for (int i = 0; i < CART_SLOTS; i++) {
 			char key[32];
-			snprintf(key, sizeof(key), "magnes_cart_code_%d", i + 1);
+			snprintf(key, sizeof(key), "armnes_cart_code_%d", i + 1);
 			if (!strcmp(d->key, key)) {
 				cartCodeOptions[i] = d;
 			}
 		}
 	}
 	// Without a game: the console with no cartridge (not the arcade core)
-#ifdef MAGNES_ARCADE
+#ifdef ARMNES_ARCADE
 	bool noGame = false;
 #else
 	bool noGame = true;
 #endif
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &noGame);
-#ifdef MAGNES_ARCADE
+#ifdef ARMNES_ARCADE
 	// RetroArch 1.22.2 extracts archives despite block_extract unless asked for their path
 	static const struct retro_system_content_info_override zips[] = { { "zip|7z", true, false }, { NULL, false, false } };
 	cb(RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE, (void*) zips);
@@ -1034,15 +1034,15 @@ void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_version = "1.5";
 	info->need_fullpath = false;
-#ifdef MAGNES_ARCADE
+#ifdef ARMNES_ARCADE
 	// The arcade build takes archives unopened, so MAME's sets (and their parents') open here
-	info->library_name = "magNES Arcade";
+	info->library_name = "armNES Arcade";
 	info->valid_extensions = "zip|7z|nes|fds|unf|unif|nsf|sv|ws|bin";
 	info->block_extract = true;
 #else
 	// RetroArch unpacks archives itself, so achievements identify the game inside; a frontend that
 	// hands over a whole archive (an arcade set) still has it opened here
-	info->library_name = "magNES";
+	info->library_name = "armNES";
 	info->valid_extensions = "nes|fds|unf|unif|nsf|sv|ws|bin";
 	info->block_extract = false;
 #endif
@@ -1113,17 +1113,17 @@ static bool showOptions(void) {
 	// A Supervision or Gamate game: the controller's options and its own
 	if (svLoaded || gmLoaded) {
 		for (const struct retro_core_option_v2_definition* d = optionDefinitions; d->key; d++) {
-			bool const channel = !strncmp(d->key, svLoaded ? "magnes_channel_sv_" : "magnes_channel_gm_", 18);
-			bool const show = !strcmp(d->key, "magnes_left_stick_dpad") || !strcmp(d->key, "magnes_turbo_period") ||
-			                  !strcmp(d->key, "magnes_opposing") || !strcmp(d->key, "magnes_sv_palette") ||
-			                  !strcmp(d->key, "magnes_sv_ghosting") || !strcmp(d->key, "magnes_channel_selection") ||
-			                  (channel && optionIs(environ_cb, "magnes_channel_selection", "On")) ||
-			                  (!strcmp(d->key, "magnes_sv_game") && svLoaded && supervision.games > 1) ||
-			                  (!strcmp(d->key, "magnes_gm_link") && gmLoaded) ||
-			                  ((!strcmp(d->key, "magnes_gm_link_screen") || !strcmp(d->key, "magnes_gm_link_l2") ||
-			                    !strcmp(d->key, "magnes_gm_r2_follows") || !strcmp(d->key, "magnes_gm_switch_controller") ||
-			                    !strcmp(d->key, "magnes_gm_player_numbers")) && gmLoaded && gmLinked) ||
-			                  (!strcmp(d->key, "magnes_gm_link_timing") && gmLoaded && gmSeparate);
+			bool const channel = !strncmp(d->key, svLoaded ? "armnes_channel_sv_" : "armnes_channel_gm_", 18);
+			bool const show = !strcmp(d->key, "armnes_left_stick_dpad") || !strcmp(d->key, "armnes_turbo_period") ||
+			                  !strcmp(d->key, "armnes_opposing") || !strcmp(d->key, "armnes_sv_palette") ||
+			                  !strcmp(d->key, "armnes_sv_ghosting") || !strcmp(d->key, "armnes_channel_selection") ||
+			                  (channel && optionIs(environ_cb, "armnes_channel_selection", "On")) ||
+			                  (!strcmp(d->key, "armnes_sv_game") && svLoaded && supervision.games > 1) ||
+			                  (!strcmp(d->key, "armnes_gm_link") && gmLoaded) ||
+			                  ((!strcmp(d->key, "armnes_gm_link_screen") || !strcmp(d->key, "armnes_gm_link_l2") ||
+			                    !strcmp(d->key, "armnes_gm_r2_follows") || !strcmp(d->key, "armnes_gm_switch_controller") ||
+			                    !strcmp(d->key, "armnes_gm_player_numbers")) && gmLoaded && gmLinked) ||
+			                  (!strcmp(d->key, "armnes_gm_link_timing") && gmLoaded && gmSeparate);
 			struct retro_core_option_display display = { d->key, show };
 			environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
 		}
@@ -1132,62 +1132,62 @@ static bool showOptions(void) {
 	bool const vs = !loaded || nes.cart.vs;
 	bool const dual = !loaded || nes.dual;
 	bool const zapper = !loaded || portType(0) == DEVICE_ZAPPER || portType(1) == DEVICE_ZAPPER;
-	bool const motion = zapper && (optionIs(environ_cb, "magnes_zapper_aim", "Right stick (absolute)") ||
-		optionIs(environ_cb, "magnes_zapper_aim", "Right stick (pan)"));
-	bool const motionOn = motion && !optionIs(environ_cb, "magnes_motion_sensor", "Off");
-	bool const layers = optionIs(environ_cb, "magnes_layer_selection", "On");
-	bool const channels = optionIs(environ_cb, "magnes_channel_selection", "On");
+	bool const motion = zapper && (optionIs(environ_cb, "armnes_zapper_aim", "Right stick (absolute)") ||
+		optionIs(environ_cb, "armnes_zapper_aim", "Right stick (pan)"));
+	bool const motionOn = motion && !optionIs(environ_cb, "armnes_motion_sensor", "Off");
+	bool const layers = optionIs(environ_cb, "armnes_layer_selection", "On");
+	bool const channels = optionIs(environ_cb, "armnes_channel_selection", "On");
 	struct { const char* key; bool show; } const shown[] = {
-		{ "magnes_fds_fast", !loaded || nes.cart.disk },
-		{ "magnes_game_genie", !loaded || genieOver || genieOverFits() },
-		{ "magnes_par_game", !loaded || parLoaded },
-		{ "magnes_cart_code_1", !loaded || ((parLoaded || genieOver) && *parTop) },
-		{ "magnes_cart_code_2", !loaded || ((parLoaded || genieOver) && *parTop) },
-		{ "magnes_cart_code_3", !loaded || ((parLoaded || genieOver) && *parTop) },
-		{ "magnes_cart_code_4", !loaded || (parLoaded && *parTop && !parIsGenie) },
-		{ "magnes_cart_code_5", !loaded || (parLoaded && *parTop && !parIsGenie) },
-		{ "magnes_jumper", !loaded || nes.hasJumper || nes.cart.jumper >= 0 },
-		{ "magnes_sv_palette", !loaded },
-		{ "magnes_sv_ghosting", !loaded },
-		{ "magnes_sv_game", !loaded },
-		{ "magnes_gm_link", !loaded },
-		{ "magnes_gm_link_screen", !loaded },
-		{ "magnes_gm_link_l2", !loaded },
-		{ "magnes_gm_r2_follows", !loaded },
-		{ "magnes_gm_switch_controller", !loaded },
-		{ "magnes_gm_player_numbers", !loaded },
-		{ "magnes_gm_link_timing", !loaded },
-		{ "magnes_channel_sv_square1", !loaded && channels },
-		{ "magnes_channel_sv_square2", !loaded && channels },
-		{ "magnes_channel_sv_noise", !loaded && channels },
-		{ "magnes_channel_sv_samples", !loaded && channels },
-		{ "magnes_channel_gm_a", !loaded && channels },
-		{ "magnes_channel_gm_b", !loaded && channels },
-		{ "magnes_channel_gm_c", !loaded && channels },
-		{ "magnes_palette", !optionIs(environ_cb, "magnes_filter", "Composite") && !optionIs(environ_cb, "magnes_filter", "S-Video") },
-		{ "magnes_scanlines", optionIs(environ_cb, "magnes_filter", "Composite") || optionIs(environ_cb, "magnes_filter", "S-Video") },
-		{ "magnes_volume_cart", !loaded || cartSound() },
-		{ "magnes_pan_cart", !loaded || cartSound() },
-		{ "magnes_zapper_aim", zapper },
-		{ "magnes_zapper_sensitivity", zapper && !optionIs(environ_cb, "magnes_zapper_aim", "Light gun") },
-		{ "magnes_stick_invert", motion },
-		{ "magnes_motion_sensor", motion },
-		{ "magnes_motion_invert", motionOn },
-		{ "magnes_motion_range", motionOn },
-		{ "magnes_motion_sensitivity", motionOn },
-		{ "magnes_motion_rotation", motionOn },
-		{ "magnes_vs_ppu", vs },
-		{ "magnes_vs_swap", vs },
-		{ "magnes_vs_screens", dual },
-		{ "magnes_layer_background", layers },
-		{ "magnes_layer_sprites_front", layers },
-		{ "magnes_layer_sprites_behind", layers },
-		{ "magnes_channel_pulse1", channels },
-		{ "magnes_channel_pulse2", channels },
-		{ "magnes_channel_triangle", channels },
-		{ "magnes_channel_noise", channels },
-		{ "magnes_channel_dmc", channels },
-		{ "magnes_channel_cart", channels && (!loaded || cartSound()) },
+		{ "armnes_fds_fast", !loaded || nes.cart.disk },
+		{ "armnes_game_genie", !loaded || genieOver || genieOverFits() },
+		{ "armnes_par_game", !loaded || parLoaded },
+		{ "armnes_cart_code_1", !loaded || ((parLoaded || genieOver) && *parTop) },
+		{ "armnes_cart_code_2", !loaded || ((parLoaded || genieOver) && *parTop) },
+		{ "armnes_cart_code_3", !loaded || ((parLoaded || genieOver) && *parTop) },
+		{ "armnes_cart_code_4", !loaded || (parLoaded && *parTop && !parIsGenie) },
+		{ "armnes_cart_code_5", !loaded || (parLoaded && *parTop && !parIsGenie) },
+		{ "armnes_jumper", !loaded || nes.hasJumper || nes.cart.jumper >= 0 },
+		{ "armnes_sv_palette", !loaded },
+		{ "armnes_sv_ghosting", !loaded },
+		{ "armnes_sv_game", !loaded },
+		{ "armnes_gm_link", !loaded },
+		{ "armnes_gm_link_screen", !loaded },
+		{ "armnes_gm_link_l2", !loaded },
+		{ "armnes_gm_r2_follows", !loaded },
+		{ "armnes_gm_switch_controller", !loaded },
+		{ "armnes_gm_player_numbers", !loaded },
+		{ "armnes_gm_link_timing", !loaded },
+		{ "armnes_channel_sv_square1", !loaded && channels },
+		{ "armnes_channel_sv_square2", !loaded && channels },
+		{ "armnes_channel_sv_noise", !loaded && channels },
+		{ "armnes_channel_sv_samples", !loaded && channels },
+		{ "armnes_channel_gm_a", !loaded && channels },
+		{ "armnes_channel_gm_b", !loaded && channels },
+		{ "armnes_channel_gm_c", !loaded && channels },
+		{ "armnes_palette", !optionIs(environ_cb, "armnes_filter", "Composite") && !optionIs(environ_cb, "armnes_filter", "S-Video") },
+		{ "armnes_scanlines", optionIs(environ_cb, "armnes_filter", "Composite") || optionIs(environ_cb, "armnes_filter", "S-Video") },
+		{ "armnes_volume_cart", !loaded || cartSound() },
+		{ "armnes_pan_cart", !loaded || cartSound() },
+		{ "armnes_zapper_aim", zapper },
+		{ "armnes_zapper_sensitivity", zapper && !optionIs(environ_cb, "armnes_zapper_aim", "Light gun") },
+		{ "armnes_stick_invert", motion },
+		{ "armnes_motion_sensor", motion },
+		{ "armnes_motion_invert", motionOn },
+		{ "armnes_motion_range", motionOn },
+		{ "armnes_motion_sensitivity", motionOn },
+		{ "armnes_motion_rotation", motionOn },
+		{ "armnes_vs_ppu", vs },
+		{ "armnes_vs_swap", vs },
+		{ "armnes_vs_screens", dual },
+		{ "armnes_layer_background", layers },
+		{ "armnes_layer_sprites_front", layers },
+		{ "armnes_layer_sprites_behind", layers },
+		{ "armnes_channel_pulse1", channels },
+		{ "armnes_channel_pulse2", channels },
+		{ "armnes_channel_triangle", channels },
+		{ "armnes_channel_noise", channels },
+		{ "armnes_channel_dmc", channels },
+		{ "armnes_channel_cart", channels && (!loaded || cartSound()) },
 	};
 	for (size_t i = 0; i < sizeof(shown) / sizeof(*shown); i++) {
 		struct retro_core_option_display display = { shown[i].key, shown[i].show };
@@ -1206,18 +1206,18 @@ static bool showOptions(void) {
 		int const chip = v < VOICE_VRC7_1 ? 0 : v < VOICE_5B_A ? 1 : v < VOICE_N163_1 ? 2 : v < VOICE_MMC5_PULSE1 ? 3 : 4;
 		for (int side = 0; side < 2; side++) {
 			char key[48];
-			snprintf(key, sizeof(key), side ? "magnes_pan_%s" : "magnes_volume_%s", voiceKeys[v]);
+			snprintf(key, sizeof(key), side ? "armnes_pan_%s" : "armnes_volume_%s", voiceKeys[v]);
 			struct retro_core_option_display display = { key, chips[chip] };
 			environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
 		}
 		char key[48];
-		snprintf(key, sizeof(key), "magnes_channel_%s", voiceKeys[v]);
+		snprintf(key, sizeof(key), "armnes_channel_%s", voiceKeys[v]);
 		struct retro_core_option_display display = { key, channels && chips[chip] };
 		environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
 	}
 	for (int i = 1; i <= 16; i++) {
 		char key[32];
-		snprintf(key, sizeof(key), "magnes_vs_dip%d", i);
+		snprintf(key, sizeof(key), "armnes_vs_dip%d", i);
 		struct retro_core_option_display display = { key, i <= 8 ? vs : dual };
 		environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
 	}
@@ -1331,38 +1331,38 @@ static void giveDescriptors(void) {
 }
 
 static void readInputOptions(void) {
-	const char* period = optionValue(environ_cb, "magnes_turbo_period");
+	const char* period = optionValue(environ_cb, "armnes_turbo_period");
 	turboPeriod = period && !strcmp(period, "off") ? 0 : period ? atoi(period) : 4;
 	if (turboPeriod && (turboPeriod < TURBO_FEWEST || turboPeriod > TURBO_MOST)) {
 		turboPeriod = 4;
 	}
-	allowOpposing = optionChoice(environ_cb, "magnes_opposing", onOffChoices, 2, 0);
-	bool stickDpad = optionChoice(environ_cb, "magnes_left_stick_dpad", onOffChoices, 2, 1);
+	allowOpposing = optionChoice(environ_cb, "armnes_opposing", onOffChoices, 2, 0);
+	bool stickDpad = optionChoice(environ_cb, "armnes_left_stick_dpad", onOffChoices, 2, 1);
 	if (stickDpad != leftStickDpad) {
 		leftStickDpad = stickDpad;
 		giveDescriptors();
 	}
-	fourPlayers = optionChoice(environ_cb, "magnes_four_players", fourPlayerChoices, 4, AUTO);
-	zapperAim = optionChoice(environ_cb, "magnes_zapper_aim", aimChoices, 4, AIM_STICK_PAN);
-	motionRotation = optionChoice(environ_cb, "magnes_motion_rotation", rotationChoices, 4, 0);
-	stickInvert = optionChoice(environ_cb, "magnes_stick_invert", invertChoices, 4, 0);
-	motionInvert = optionChoice(environ_cb, "magnes_motion_invert", invertChoices, 4, 0);
-	zapperSpeed = optionChoice(environ_cb, "magnes_zapper_sensitivity", sensitivityChoices, 7, 100);
-	motionSensor = optionChoice(environ_cb, "magnes_motion_sensor", sensorChoices, 3, SENSOR_OFF);
-	motionSpeed = optionChoice(environ_cb, "magnes_motion_sensitivity", sensitivityChoices, 7, 100);
-	motionWhole = optionIs(environ_cb, "magnes_motion_range", "Whole screen");
-	fdsFast = optionChoice(environ_cb, "magnes_fds_fast", onOffChoices, 2, 0);
-	vsSwap = optionChoice(environ_cb, "magnes_vs_swap", autoOnOffChoices, 3, AUTO);
+	fourPlayers = optionChoice(environ_cb, "armnes_four_players", fourPlayerChoices, 4, AUTO);
+	zapperAim = optionChoice(environ_cb, "armnes_zapper_aim", aimChoices, 4, AIM_STICK_PAN);
+	motionRotation = optionChoice(environ_cb, "armnes_motion_rotation", rotationChoices, 4, 0);
+	stickInvert = optionChoice(environ_cb, "armnes_stick_invert", invertChoices, 4, 0);
+	motionInvert = optionChoice(environ_cb, "armnes_motion_invert", invertChoices, 4, 0);
+	zapperSpeed = optionChoice(environ_cb, "armnes_zapper_sensitivity", sensitivityChoices, 7, 100);
+	motionSensor = optionChoice(environ_cb, "armnes_motion_sensor", sensorChoices, 3, SENSOR_OFF);
+	motionSpeed = optionChoice(environ_cb, "armnes_motion_sensitivity", sensitivityChoices, 7, 100);
+	motionWhole = optionIs(environ_cb, "armnes_motion_range", "Whole screen");
+	fdsFast = optionChoice(environ_cb, "armnes_fds_fast", onOffChoices, 2, 0);
+	vsSwap = optionChoice(environ_cb, "armnes_vs_swap", autoOnOffChoices, 3, AUTO);
 	for (int board = 0; board < 2; board++) {
 		struct InputConfig* in = board ? &sub.input : &nes.input;
 		in->vsDip = 0;
 		for (int i = 0; i < 8; i++) {
 			char key[24];
-			snprintf(key, sizeof(key), "magnes_vs_dip%d", board * 8 + i + 1);
+			snprintf(key, sizeof(key), "armnes_vs_dip%d", board * 8 + i + 1);
 			in->vsDip |= optionChoice(environ_cb, key, onOffChoices, 2, 0) << i;
 		}
 	}
-	expansion = optionChoice(environ_cb, "magnes_expansion", expansionChoices, 5, AUTO);
+	expansion = optionChoice(environ_cb, "armnes_expansion", expansionChoices, 5, AUTO);
 }
 
 static uint8_t readPad(unsigned port) {
@@ -1908,7 +1908,7 @@ static void readFastForward(void) {
 }
 
 // The Supervision's picture in a palette's four shades, which LCD Ghosting fades between: levels 0-192
-// (a shade every 64). As magGBA has it, each pixel moves in linear light towards the new picture by a
+// (a shade every 64). As armGBA has it, each pixel moves in linear light towards the new picture by a
 // share each frame, set by the LCD's time constants to darken and to lighten (the first Game Boy's
 // STN estimates, 50 and 110 ms; the Supervision's own aren't measured); 25%, 50% and 75% take that
 // share of them. Its next level is read from a table, for each level now and shade wanted.
@@ -1958,7 +1958,7 @@ static void readSupervisionOptions(void) {
 		{ "Grey", 0 }, { "Game Boy", 1 }, { "Game Boy Pocket", 2 }, { "Game Boy Light", 3 }, { "Amber", 4 }, { "Gamate", 5 },
 	};
 	static const struct OptionChoice ghosting[] = { { "25", 1 }, { "half", 2 }, { "75", 3 }, { "enabled", 4 } };
-	int const which = optionChoice(environ_cb, "magnes_sv_palette", paletteNames, 6, 0);
+	int const which = optionChoice(environ_cb, "armnes_sv_palette", paletteNames, 6, 0);
 	if (which != svPaletteShown) {
 		svPaletteShown = which;
 		for (int level = 0; level < SV_LEVELS; level++) {
@@ -1976,7 +1976,7 @@ static void readSupervisionOptions(void) {
 		(muted("sv_noise") ? SV_NOISE : 0) | (muted("sv_samples") ? SV_SAMPLES : 0));
 	gamate.muted = (uint8_t) ((muted("gm_a") ? GM_CHANNEL_A : 0) | (muted("gm_b") ? GM_CHANNEL_B : 0) | (muted("gm_c") ? GM_CHANNEL_C : 0));
 	// A multicart's game chosen anew: the console restarts with it
-	const char* game = optionValue(environ_cb, "magnes_sv_game");
+	const char* game = optionValue(environ_cb, "armnes_sv_game");
 	int const chosen = game && atoi(game) > 0 ? atoi(game) : 1;
 	if (svLoaded && supervision.games > 1 && chosen != svGameChosen) {
 		svGameChosen = chosen;
@@ -1985,7 +1985,7 @@ static void readSupervisionOptions(void) {
 			svShowGame();
 		}
 	}
-	int const strength = optionChoice(environ_cb, "magnes_sv_ghosting", ghosting, 4, 0);
+	int const strength = optionChoice(environ_cb, "armnes_sv_ghosting", ghosting, 4, 0);
 	if (strength != svGhosting) {
 		svGhosting = strength;
 		svLevelsSet = false;
@@ -2005,7 +2005,7 @@ static void svShowGame(void) {
 	struct retro_message message = { text, 120 };
 	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 	snprintf(value, sizeof(value), "%u", supervision.m.game + 1u);
-	struct retro_variable variable = { "magnes_sv_game", value };
+	struct retro_variable variable = { "armnes_sv_game", value };
 	if (environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &variable)) {
 		svGameChosen = (int) supervision.m.game + 1;
 	}
@@ -2037,7 +2037,7 @@ static void setSupervisionMemoryMaps(void) {
 // The Multicart Game option's values: the cartridge's games
 static void svListGames(void) {
 	for (struct retro_core_option_v2_definition* d = optionDefinitions; d->key; d++) {
-		if (!strcmp(d->key, "magnes_sv_game")) {
+		if (!strcmp(d->key, "armnes_sv_game")) {
 			static const char* const values[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
 			static const char* const labels[8] = { "Game 1", "Game 2", "Game 3", "Game 4", "Game 5", "Game 6", "Game 7", "Game 8" };
 			uint32_t const count = supervision.games > 1 && supervision.games < 8 ? supervision.games : 8;
@@ -2126,24 +2126,24 @@ static unsigned gamateHeight(void) {
 // Link Mode and Screen Layout: Together in or out restarts both Gamates; the picture's shape follows.
 // Separate is set when the game starts.
 static void readGamateLink(bool loading) {
-	bool const linked = optionIs(environ_cb, "magnes_gm_link", "together");
+	bool const linked = optionIs(environ_cb, "armnes_gm_link", "together");
 	static const struct OptionChoice screens[] = {
 		{ "side by side", GM_SCREENS_SIDE }, { "top and bottom", GM_SCREENS_STACKED }, { "player 1", GM_SCREENS_ONE },
 		{ "player 2", GM_SCREENS_ONE + 1 },
 	};
 	// R2 and L2 change the screens too; the option wins only when it changes
-	int const chosen = optionChoice(environ_cb, "magnes_gm_link_screen", screens, 4, GM_SCREENS_SIDE);
+	int const chosen = optionChoice(environ_cb, "armnes_gm_link_screen", screens, 4, GM_SCREENS_SIDE);
 	int const screen = chosen != gmScreenOption ? chosen : gmScreen;
 	gmScreenOption = chosen;
-	gmL2FastForward = !optionIs(environ_cb, "magnes_gm_link_l2", "previous screens");
-	const char* follows = optionValue(environ_cb, "magnes_gm_r2_follows");
+	gmL2FastForward = !optionIs(environ_cb, "armnes_gm_link_l2", "previous screens");
+	const char* follows = optionValue(environ_cb, "armnes_gm_r2_follows");
 	gmR2Follows = follows && (*follows == '1' || *follows == '2') ? *follows - '1' : -1;
-	gmPlayerNumbers = !optionIs(environ_cb, "magnes_gm_player_numbers", "disabled");
+	gmPlayerNumbers = !optionIs(environ_cb, "armnes_gm_player_numbers", "disabled");
 	static const struct OptionChoice combos[] = {
 		{ "start l2 r2", GM_SWITCH_START_L2_R2 }, { "l r a b", GM_SWITCH_L_R_A_B }, { "l3 r3", GM_SWITCH_L3_R3 },
 		{ "start l3", GM_SWITCH_START_L3 }, { "start r3", GM_SWITCH_START_R3 }, { "off", GM_SWITCH_OFF },
 	};
-	gmSwitchCombo = optionChoice(environ_cb, "magnes_gm_switch_controller", combos, 6, GM_SWITCH_START_L2_R2);
+	gmSwitchCombo = optionChoice(environ_cb, "armnes_gm_switch_controller", combos, 6, GM_SWITCH_START_L2_R2);
 	unsigned const width = gamateWidth(), height = gamateHeight();
 	if (linked != gmLinked && !loading) {
 		gmReset(&gamate);
@@ -2327,11 +2327,11 @@ static void RETRO_CALLCONV gamateNetDisconnected(uint16_t player) {
 static void gamateNetplay(bool separate, bool exact) {
 	static const struct retro_netpacket_callback exactCallbacks = {
 		gamateNetStart, gamateNetReceive, gamateNetStop, NULL, gamateNetConnected, gamateNetDisconnected,
-		"magNES Gamate link 3 exact",
+		"armNES Gamate link 3 exact",
 	};
 	static const struct retro_netpacket_callback standardCallbacks = {
 		gamateNetStart, gamateNetReceive, gamateNetStop, NULL, gamateNetConnected, gamateNetDisconnected,
-		"magNES Gamate link 3 standard",
+		"armNES Gamate link 3 standard",
 	};
 	gmSeparate = separate;
 	gmExact = separate && exact;
@@ -2467,7 +2467,7 @@ static void readGamateScreenKeys(void) {
 }
 
 // Show Player Numbers: each player's number in a small badge, faintly, at the top left of their screen,
-// as magGBA draws it
+// as armGBA draws it
 static uint16_t blend565(uint16_t was, uint32_t color, int alpha) {
 	int const r = (was >> 11) << 3, g = (was >> 5 & 63) << 2, b = (was & 31) << 3;
 	int const cr = (int) (color >> 16 & 0xFF), cg = (int) (color >> 8 & 0xFF), cb = (int) (color & 0xFF);
@@ -2704,7 +2704,7 @@ static bool loadFdsBios(void) {
 
 // A .zip or .7z: the game file in it, or a MAME VS. System or PlayChoice-10 set, whose clones may keep
 // only their own chips and need the parent set's archive from the same folder. Read with RetroArch's
-// own archive code, as magGBA does; frontends hand archives over by their path (see
+// own archive code, as armGBA does; frontends hand archives over by their path (see
 // retro_set_environment).
 static uint8_t* unpacked;
 static char romDir[1024];
@@ -2877,7 +2877,7 @@ static int parNewestFirst(const void* a, const void* b) {
 // The file that keeps the Game on Top chosen, as RetroArch forgets a value its list didn't have
 static void parChoiceFile(char* out, size_t size) {
 	const char* dir = saveFolder();
-	snprintf(out, size, "%s/magNES %s.txt", dir ? dir : parFolder, parName());
+	snprintf(out, size, "%s/armNES %s.txt", dir ? dir : parFolder, parName());
 }
 
 static void parListGames(void) {
@@ -2942,7 +2942,7 @@ static void parListGames(void) {
 	}
 	for (size_t i = 0; *kept && i < parGameCount; i++) {
 		if (!strcmp(kept, parGames[i])) {
-			struct retro_variable variable = { "magnes_par_game", parGames[i] };
+			struct retro_variable variable = { "armnes_par_game", parGames[i] };
 			environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &variable);
 		}
 	}
@@ -2950,7 +2950,7 @@ static void parListGames(void) {
 
 // The Game on Top chosen, if it's one of those listed, else NULL
 static const char* parChosen(void) {
-	const char* value = optionValue(environ_cb, "magnes_par_game");
+	const char* value = optionValue(environ_cb, "armnes_par_game");
 	for (size_t i = 0; value && i < parGameCount; i++) {
 		if (!strcmp(value, parGames[i])) {
 			return parGames[i];
@@ -3334,7 +3334,7 @@ static void cartListCheats(void) {
 	}
 	for (int k = 0; k < CART_SLOTS; k++) {
 		char key[32];
-		snprintf(key, sizeof(key), "magnes_cart_code_%d", k + 1);
+		snprintf(key, sizeof(key), "armnes_cart_code_%d", k + 1);
 		struct retro_variable variable = { key, chosen[k] ? chosen[k] : "none" };
 		environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &variable);
 	}
@@ -3347,7 +3347,7 @@ static void cartImport(void) {
 	int n = 0;
 	for (int k = 0; k < CART_SLOTS; k++) {
 		char key[32];
-		snprintf(key, sizeof(key), "magnes_cart_code_%d", k + 1);
+		snprintf(key, sizeof(key), "armnes_cart_code_%d", k + 1);
 		const char* value = k < cartSlots() ? optionValue(environ_cb, key) : NULL;
 		*cartCodesIn[k] = '\0';
 		for (size_t i = 0; value && i < cartCheatCount; i++) {
@@ -3374,7 +3374,7 @@ static void cartImport(void) {
 static bool cartCodesChanged(void) {
 	for (int k = 0; k < cartSlots(); k++) {
 		char key[32];
-		snprintf(key, sizeof(key), "magnes_cart_code_%d", k + 1);
+		snprintf(key, sizeof(key), "armnes_cart_code_%d", k + 1);
 		const char* value = optionValue(environ_cb, key);
 		bool const chosen = value && strcmp(value, "none");
 		if (strcmp(chosen ? value : "", cartCodesIn[k])) {
@@ -3569,7 +3569,7 @@ static void checkOptions(void) {
 	bool updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
 		const char* top = parLoaded ? parChosen() : NULL;
-		bool const genieWanted = optionIs(environ_cb, "magnes_game_genie", "On");
+		bool const genieWanted = optionIs(environ_cb, "armnes_game_genie", "On");
 		bool const genieChanged = genieWanted != genieOptionWas;
 		genieOptionWas = genieWanted;
 		genieMissing = genieMissing && genieWanted;
@@ -3622,7 +3622,7 @@ static void checkOptions(void) {
 			geometry(&g);
 			environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
 		}
-		int jumper = optionChoice(environ_cb, "magnes_jumper", jumperChoices, 25, -1);
+		int jumper = optionChoice(environ_cb, "armnes_jumper", jumperChoices, 25, -1);
 		if (jumper != nes.jumper) {
 			nes.jumper = jumper;
 			if (nes.hasJumper) {
@@ -3757,7 +3757,7 @@ static bool genieOverPut(bool on) {
 	uint8_t* image = genieFind(&size);
 	genieMissing = !image;
 	if (!image) {
-		struct retro_message message = { "magNES: no Game Genie in the system folder ([BIOS] Game Genie (USA, Europe) (Unl).unh "
+		struct retro_message message = { "armNES: no Game Genie in the system folder ([BIOS] Game Genie (USA, Europe) (Unl).unh "
 			"or gamegenie.nes)", 480 };
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 		return false;
@@ -3831,7 +3831,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		free(unpacked);
 		unpacked = NULL;
 		if (!unpack(game, &data, &size) || !svLoad(&supervision, data, size)) {
-			struct retro_message message = { "magNES: this Supervision game couldn't be loaded", 360 };
+			struct retro_message message = { "armNES: this Supervision game couldn't be loaded", 360 };
 			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 			return false;
 		}
@@ -3856,7 +3856,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		unpacked = NULL;
 		uint8_t* bios = gamateBios();
 		if (!bios) {
-			struct retro_message message = { "magNES: the Gamate needs its BIOS in the system folder: gamate_bios_umc.bin, "
+			struct retro_message message = { "armNES: the Gamate needs its BIOS in the system folder: gamate_bios_umc.bin, "
 				"gamate.zip or [BIOS] Gamate (World).bin", 480 };
 			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 			return false;
@@ -3867,7 +3867,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		bool const ok = unpack(game, &data, &size) && gmLoad(&gamate, bios, data, size) && gmLoad(&gamateTwo, bios, data, size);
 		free(bios);
 		if (!ok) {
-			struct retro_message message = { "magNES: this Gamate game couldn't be loaded", 360 };
+			struct retro_message message = { "armNES: this Gamate game couldn't be loaded", 360 };
 			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 			return false;
 		}
@@ -3881,7 +3881,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		gmSessionTag = 0;
 		gmJoined = false;
 		readGamateLink(true);
-		gamateNetplay(optionIs(environ_cb, "magnes_gm_link", "separate"), optionIs(environ_cb, "magnes_gm_link_timing", "exact"));
+		gamateNetplay(optionIs(environ_cb, "armnes_gm_link", "separate"), optionIs(environ_cb, "armnes_gm_link_timing", "exact"));
 		readInputOptions();
 		readSupervisionOptions();
 		showOptions();
@@ -3898,7 +3898,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	if (empty) {
 		data = noCartridge(&size);
 	} else if (!unpack(game, &data, &size)) {
-		struct retro_message message = { "magNES: no game in this .zip, or not all of a MAME set's chips", 360 };
+		struct retro_message message = { "armNES: no game in this .zip, or not all of a MAME set's chips", 360 };
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 		return false;
 	}
@@ -3932,7 +3932,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	if (isDisk(data, size)) {
 		if (!loadFdsBios()) {
-			struct retro_message message = { "magNES: Disk System games need disksys.rom in the system folder", 360 };
+			struct retro_message message = { "armNES: Disk System games need disksys.rom in the system folder", 360 };
 			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 			return false;
 		}
@@ -3940,10 +3940,10 @@ bool retro_load_game(const struct retro_game_info* game) {
 		diskIndex = 0;
 		environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &diskControl);
 	}
-	nes.jumper = optionChoice(environ_cb, "magnes_jumper", jumperChoices, 25, -1);
+	nes.jumper = optionChoice(environ_cb, "armnes_jumper", jumperChoices, 25, -1);
 	jumperNoticed = false;
-	nes.exactPpu = optionIs(environ_cb, "magnes_ppu", "Exact");
-	nes.dotPpu = optionIs(environ_cb, "magnes_ppu", "Balanced");
+	nes.exactPpu = optionIs(environ_cb, "armnes_ppu", "Exact");
+	nes.dotPpu = optionIs(environ_cb, "armnes_ppu", "Balanced");
 	nesInit(&sub);
 	sub.exactPpu = nes.exactPpu;
 	sub.dotPpu = nes.dotPpu;
@@ -3965,14 +3965,14 @@ bool retro_load_game(const struct retro_game_info* game) {
 		nesFree(&sub);
 		if (!nesLoad(&nes, data, size)) {
 			if (nes.cart.mapper || nes.cart.prgSize) {
-				struct retro_message message = { "magNES: this game's board isn't supported yet", 360 };
+				struct retro_message message = { "armNES: this game's board isn't supported yet", 360 };
 				environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 			}
 			return false;
 		}
 	}
 	loaded = true;
-	genieOptionWas = optionIs(environ_cb, "magnes_game_genie", "On");
+	genieOptionWas = optionIs(environ_cb, "armnes_game_genie", "On");
 	if (genieOptionWas && genieOverFits()) {
 		genieOverPut(true);
 	} else if (!parLoaded) {
@@ -3981,11 +3981,11 @@ bool retro_load_game(const struct retro_game_info* game) {
 		cartListCheats();
 	}
 	readVideoOptions();
-	int vsPpu = optionChoice(environ_cb, "magnes_vs_ppu", vsPpuChoices, 11, -1);
+	int vsPpu = optionChoice(environ_cb, "armnes_vs_ppu", vsPpuChoices, 11, -1);
 	if (nes.cart.vs && vsPpu >= 0) {
 		nes.cart.vsPpu = sub.cart.vsPpu = (uint8_t) vsPpu;
 	}
-	int region = optionChoice(environ_cb, "magnes_region", regionChoices, 4, -1);
+	int region = optionChoice(environ_cb, "armnes_region", regionChoices, 4, -1);
 	if (region >= 0 && region != (int) nes.region) {
 		nesSetRegion(&nes, region);
 		if (nes.dual) {
@@ -4224,13 +4224,13 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 	(void) index;
 	if (svLoaded || gmLoaded) {
 		if (enabled && code && !handheldCheatAdd(code)) {
-			struct retro_message message = { "magNES: a cheat code wasn't understood (AAAA:VV writes VV to RAM at AAAA)", 240 };
+			struct retro_message message = { "armNES: a cheat code wasn't understood (AAAA:VV writes VV to RAM at AAAA)", 240 };
 			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 		}
 		return;
 	}
 	if (enabled && code && !nesCheatAdd(&nes, code)) {
-		struct retro_message message = { "magNES: a cheat code wasn't understood", 180 };
+		struct retro_message message = { "armNES: a cheat code wasn't understood", 180 };
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 	}
 }

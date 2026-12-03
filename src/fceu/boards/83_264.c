@@ -166,7 +166,7 @@ static void clockCounter (void) {
 static void FP_FASTAPASS(1) cycleCounter (int a) {
 	while (a--) if (~flags &0x40) clockCounter();
 }
-/* magNES: CPU cycles before cycleCounter can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before cycleCounter can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cycleCounterQuiet(void) {
 	uint16_t counter = reg[2] | reg[3] << 8;
 	if (flags & 0x40 || !(flags & 0x80) || !counter)

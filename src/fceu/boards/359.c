@@ -161,7 +161,7 @@ static void FP_FASTAPASS(1) M359CPUHook(int a) {
 		}
 	}
 }
-/* magNES: CPU cycles before M359CPUHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before M359CPUHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int M359CPUHookQuiet(void) {
 	if (irqPA12 || !IRQa || !IRQCount16)
 		return 0xFFFE;

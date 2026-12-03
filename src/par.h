@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 Magnominus
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
-#ifndef MAGNES_PAR_H
-#define MAGNES_PAR_H
+#ifndef ARMNES_PAR_H
+#define ARMNES_PAR_H
 
 #include <stdbool.h>
 #include <stddef.h>

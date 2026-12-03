@@ -20,7 +20,7 @@
 #include "unif.h"
 #include "fds_apu.h"
 
-// FCEUmm's board files on magNES, for the mappers magNES has no board of its own for. They bank into
+// FCEUmm's board files on armNES, for the mappers armNES has no board of its own for. They bank into
 // FCEUmm's Page and VPage tables, which are copied into the NES's page tables after each call into
 // a board. Their state is FCEUmm's globals, so there is one of these at a time.
 
@@ -93,7 +93,7 @@ static INLINE void setpageptr(int s, uint32_t A, uint8_t *p, int ram) {
 	uint32_t AB = A >> 11;
 	int x;
 
-	/* magNES: only a change needs the pages copied again (boards set their banks again on every
+	/* armNES: only a change needs the pages copied again (boards set their banks again on every
 	 * PPU_hook call) */
 	if (p)
 		for (x = (s >> 1) - 1; x >= 0; x--) {
@@ -923,7 +923,7 @@ static void fceuWrite(struct NES* n, uint16_t address, uint8_t value) {
 }
 
 // A board's handler on a PPU register (FFE's CHR RAM lock, 195's and 252's CHR RAM pages on $2007),
-// run on what the CPU writes there before magNES's PPU takes it; the board passes it on to FCEUmm's
+// run on what the CPU writes there before armNES's PPU takes it; the board passes it on to FCEUmm's
 // PPU, which here is nothing
 static void fceuRegisterWrite(struct NES* n, uint16_t address, uint8_t value) {
 	if (BWrite[address] == BNull) {

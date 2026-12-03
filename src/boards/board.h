@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 Magnominus
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
-#ifndef MAGNES_BOARD_H
-#define MAGNES_BOARD_H
+#ifndef ARMNES_BOARD_H
+#define ARMNES_BOARD_H
 
 // What every board file shares: its registers live in nes->boardState, it maps in banks of the
 // sizes the hardware uses, and the registry (list.c) finds it by iNES/NES 2.0 mapper number.
@@ -144,7 +144,7 @@ bool fdsBusy(struct NES*);
 // discrete.c
 const struct Board* discreteFind(int mapper, int submapper);
 
-// nsf.c: music files, played by a driver of magNES's own, as a mapper number past NES 2.0's
+// nsf.c: music files, played by a driver of armNES's own, as a mapper number past NES 2.0's
 #define NSF_MAPPER 0x1000
 BOARD(boardNsf);
 // The NSF player's own code ($4100 on), which reads the same whatever the file does

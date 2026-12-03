@@ -146,7 +146,7 @@ static void M272Hook(uint32_t A) {
 	}
 	last_pa13 = pa13;
 }
-/* magNES: PPU dots before M272Hook can raise the IRQ (FCEU_SetPPUHookQuiet()): it counts A13 falling,
+/* armNES: PPU dots before M272Hook can raise the IRQ (FCEU_SetPPUHookQuiet()): it counts A13 falling,
  * once a tile or sprite slot at most, so 8 dots apart. One slot less: the core catches the PPU up
  * on whole dots, and a bound to the last dot raised the IRQ a CPU cycle late. */
 static int M272HookQuiet(void) {
@@ -175,7 +175,7 @@ void Mapper272_Init(CartInfo *info) {
 	info->Reset = M272Reset;
 	PPU_hook = M272Hook;
 	FCEU_SetPPUHookQuiet(M272HookQuiet);
-	FCEU_PPUHookIgnoresRepeats(); /* magNES: it acts on A13 changing */
+	FCEU_PPUHookIgnoresRepeats(); /* armNES: it acts on A13 changing */
 	GameStateRestore = StateRestore;
 	AddExState(&StateRegs, ~0, 0, 0);
 }

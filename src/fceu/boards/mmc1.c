@@ -176,7 +176,7 @@ static void MMC1_Restore(int version) {
 	MMC1MIRROR();
 	MMC1CHR();
 	MMC1PRG();
-	/* magNES: the timestamps carry on through a load, so lreset stays as saved */
+	/* armNES: the timestamps carry on through a load, so lreset stays as saved */
 }
 
 static void MMC1CMReset(void) {
@@ -236,7 +236,7 @@ static void NWCIRQHook(int a) {
 		}
 	}
 }
-/* magNES: CPU cycles before NWCIRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before NWCIRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int NWCIRQHookQuiet(void) {
 	if (NWCRec & 0x10)
 		return 0xFFFE;

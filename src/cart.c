@@ -21,7 +21,7 @@ static uint32_t shiftSize(uint8_t shift) {
 	return shift ? 64u << shift : 0;
 }
 
-// Old headers known to be wrong, by the CRC-32 of PRG and CHR ROM: magNES's, then FCEUmm's list
+// Old headers known to be wrong, by the CRC-32 of PRG and CHR ROM: armNES's, then FCEUmm's list
 struct HeaderFix {
 	uint32_t crc;
 	int mapper, submapper, mirroring, battery, prgRam, chrRam, region, extra;

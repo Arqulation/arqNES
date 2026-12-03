@@ -1,15 +1,15 @@
-# What the standalone app (Magulators' app/) is for this core: its names, Android package, look and the
+# What the standalone app (Armulators' app/) is for this core: its names, Android package, look and the
 # games it opens. CMake writes them into app-info.h for the C code.
-set(APP_ID magnes)
-set(APP_NAME magNES)
-set(APP_WORDMARK MAGNES)
+set(APP_ID armnes)
+set(APP_NAME armNES)
+set(APP_WORDMARK ARMNES)
 set(APP_ACCENT Red)
-set(APP_JAVA_PACKAGE org.magnes.app)
-set(APP_JAVA_CLASS Magnes)
+set(APP_JAVA_PACKAGE org.armnes.app)
+set(APP_JAVA_CLASS Armnes)
 # Its version, and how it's built: the CMake option that turns it on, and its target.
 set(APP_VERSION 1.5)
-set(APP_BUILD_OPTION MAGNES_APP)
-set(APP_BUILD_TARGET magnes-app)
+set(APP_BUILD_OPTION ARMNES_APP)
+set(APP_BUILD_TARGET armnes-app)
 # For the desktop: what it is, and the files it opens.
 set(APP_COMMENT "NES, Famicom Disk System, Watara Supervision and Gamate emulator")
 set(APP_MIME application/x-nes-rom application/x-fds-disk application/zip)

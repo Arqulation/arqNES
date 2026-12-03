@@ -436,7 +436,7 @@ static void FP_FASTAPASS(1) cpuCycleFFE(int a) {
 		if (~extMode &0x08) clockSMCCounter();
 	}
 }
-/* magNES: CPU cycles before cpuCycleFFE can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before cpuCycleFFE can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cpuCycleFFEQuiet(void) {
 	int quiet = 0xFFFE;
 	/* the FDS-style timer: 3 a cycle, the IRQ at 448 while enabled */
@@ -456,7 +456,7 @@ static void FP_FASTAPASS(1) cpuCycleBung(int a) {
 		if (irqCounter <0 && !++irqCounter) X6502_IRQBegin(FCEU_IQEXT);
 	}
 }
-/* magNES: CPU cycles before cpuCycleBung can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before cpuCycleBung can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cpuCycleBungQuiet(void) {
 	int quiet = 0xFFFE;
 	/* the FDS-style timer: 3 a cycle, the IRQ at 448 while enabled */
@@ -481,7 +481,7 @@ static void FP_FASTAPASS(1) cpuCycleVenus(int a) {
 		}
 	}
 }
-/* magNES: CPU cycles before cpuCycleVenus can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before cpuCycleVenus can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cpuCycleVenusQuiet(void) {
 	int quiet = 0xFFFE;
 	/* the FDS-style timer: 3 a cycle, the IRQ at 448 while enabled */
@@ -585,8 +585,8 @@ void FFE_Init(CartInfo *info) {
 	FCEU_SetCPUHookQuiet(cpuCycleFFEQuiet);
 	GameHBIRQHook =pseudoScanlineFFE;
 	PPU_hook =trapPPUAddressChangeFFE;
-	FCEU_PPUHookNoIRQ(); /* magNES: it only latches CHR banks */
-	/* magNES: from tiles $FD and $FE of either pattern table */
+	FCEU_PPUHookNoIRQ(); /* armNES: it only latches CHR banks */
+	/* armNES: from tiles $FD and $FE of either pattern table */
 	FCEU_PPUHookWatch(0x2FF0, 0x0FD0);
 	FCEU_PPUHookWatch(0x2FF0, 0x0FE0);
 	FCEU_PPUHookOnFetch();

@@ -82,7 +82,7 @@ static void FP_FASTAPASS(1) UNL7017IRQ(int a) {
 		}
 	}
 }
-/* magNES: CPU cycles before UNL7017IRQ can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before UNL7017IRQ can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int UNL7017IRQQuiet(void) {
 	if (!IRQa)
 		return 0xFFFE;

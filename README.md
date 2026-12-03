@@ -1,8 +1,8 @@
-# magNES
+# armNES
 
 An NES and Famicom libretro core, with its own standalone app, for ARM and x86 handhelds.
 
-magNES aims to be accurate in everything a game shows and plays, and fast enough for low-power
+armNES aims to be accurate in everything a game shows and plays, and fast enough for low-power
 chips. Its PPU and APU timing follows TriCNES, and most of its cartridge boards beyond the common
 ones come from FCEUmm. See Credits for the full list.
 
@@ -12,11 +12,11 @@ desktops.
 
 ## Legal
 
-- **Your own games.** magNES comes with no games and doesn't download any. Play only games you own,
-  dumped from your own cartridges or bought legally. magNES doesn't support or promote piracy.
+- **Your own games.** armNES comes with no games and doesn't download any. Play only games you own,
+  dumped from your own cartridges or bought legally. armNES doesn't support or promote piracy.
 - **Nothing is shared in netplay.** Each player needs their own copy of the game, and of the Disk
   System BIOS for disk games or the Gamate BIOS for Gamate games.
-- **Not Nintendo.** magNES is an independent project, not affiliated with or endorsed by Nintendo.
+- **Not Nintendo.** armNES is an independent project, not affiliated with or endorsed by Nintendo.
   Nintendo Entertainment System, Famicom, Famicom Disk System, VS. System and PlayChoice-10 are
   trademarks of Nintendo, and the Disk System BIOS is Nintendo's copyright.
 
@@ -30,8 +30,8 @@ desktops.
   frontend's disc menu.
 - VS. System and PlayChoice-10 arcade games, from MAME's `.zip` or `.7z` sets (a clone finds its
   parent beside it), with each board's PPU colors, protection chips, coins and DIP switches. A
-  DualSystem's two boards run together, their screens side by side. The magNES app opens these sets.
-  In RetroArch, use the `magnes_arcade` core for them (see Building).
+  DualSystem's two boards run together, their screens side by side. The armNES app opens these sets.
+  In RetroArch, use the `armnes_arcade` core for them (see Building).
 - NSF music files, with a small player.
 - Cheat cartridges, run as themselves:
   - The Game Genie option plugs the Game Genie in between the console and any cart game you load,
@@ -74,16 +74,16 @@ desktops.
   LCD with its scrolling and window (each bit plane read as the LCD takes it), the AY-3-8910's three
   channels, noise and 16-step envelope in stereo, the timer, and plain, banked and 4 in 1 cartridges
   with their protection check, ported from MAME's driver and Kevin Horton's notes. Link Mode links
-  two Gamates for the games two can play over the cable, as magGBA does (Off by default). Together,
+  two Gamates for the games two can play over the cable, as armGBA does (Off by default). Together,
   the mode for netplay, runs both Gamates on every device, the second on controller 2 or the second
-  netplay player. As magGBA does: Screen Layout shows both side by side (the default), top and
+  netplay player. As armGBA does: Screen Layout shows both side by side (the default), top and
   bottom, or one player's; R2 goes to the next layout and L2 back (or fast-forwards, as L2 Button
   says), each change named on screen; in netplay each device changes its own screens with its own
   player's L2 and R2 (RetroArch after 1.22.2 says which player; with 1.22.2 and before, a device that
   joined is player 2), or one chosen player's with Screen Layout Control. Switch Controller Combo
   (Start + L2 + R2) moves controller 1 to the other Gamate outside netplay, and Show Player Numbers
   marks each screen P1 or P2. Separate runs one Gamate per device over netplay's packets
-  (both players pick it before the game starts), with Gamate Link Timing as magGBA's Game Boy has
+  (both players pick it before the game starts), with Gamate Link Timing as armGBA's Game Boy has
   it: Standard, each at its own pace, smooth for games that wait for each other; or Exact, the two
   kept within a frame of each other like a real cable, slower over Wi-Fi. LCD Palette, LCD Ghosting
   and Channel Selection work as for the Supervision, and save states, run-ahead and netplay as for
@@ -131,7 +131,7 @@ only with Layer Selection or Channel Selection on.
 | | Game on Top (restarts the console) | With a Pro Action Replay or Game Genie loaded as the game: None, or a game from the same folder (most recently played first, up to 126) |
 | | Cheat Code 1 to 5 (restarts the console) | With the Game Genie option, or a cheat cartridge and a game on top: None, or one of RetroArch's cheats for the game that fits the cartridge (up to 126), kept for each game |
 | | Cart Jumper (restarts the console) | Auto (the setting known for the dump), 0 to 23 |
-| Video | Palette (without the filter, which makes its own colors) | magNES NTSC (decoded from the video signal), 23 measured or tuned palettes from FCEUmm's set, Custom |
+| Video | Palette (without the filter, which makes its own colors) | armNES NTSC (decoded from the video signal), 23 measured or tuned palettes from FCEUmm's set, Custom |
 | | NTSC/PAL Filter | Off, Composite, S-Video (not used on arcade boards, whose PPU outputs RGB) |
 | | Scanlines (with the filter) | Off, Light, Medium, Dark |
 | | Sprite Limit | 8 per line, No limit (games still see the console's limit) |
@@ -180,40 +180,40 @@ and netplay, run-ahead and save states aren't affected.
 ## Building
 
     cmake -S . -B build
-    cmake --build build --target magnes_libretro
+    cmake --build build --target armnes_libretro
 
-This makes `magnes_libretro.so`; `libretro/magnes_libretro.info` goes in RetroArch's info directory.
-The `magnes_arcade_libretro` target builds the same core for RetroArch's arcade folders: `magnes`
-lets RetroArch unpack archives, so achievements recognize zipped games, while `magnes_arcade` takes
+This makes `armnes_libretro.so`; `libretro/armnes_libretro.info` goes in RetroArch's info directory.
+The `armnes_arcade_libretro` target builds the same core for RetroArch's arcade folders: `armnes`
+lets RetroArch unpack archives, so achievements recognize zipped games, while `armnes_arcade` takes
 `.zip` and `.7z` files unopened, so MAME's VS. System and PlayChoice-10 sets load. Each release
 carries both cores for x86-64 and 64-bit ARM Linux, with the AppImages and the APK.
 
-For RetroArch on Android, build with the NDK. The cores are then named `magnes_libretro_android.so`
-and `magnes_arcade_libretro_android.so`:
+For RetroArch on Android, build with the NDK. The cores are then named `armnes_libretro_android.so`
+and `armnes_arcade_libretro_android.so`:
 
     cmake -S . -B build-android -DCMAKE_TOOLCHAIN_FILE=<NDK>/build/cmake/android.toolchain.cmake \
         -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
-    cmake --build build-android --target magnes_libretro
+    cmake --build build-android --target armnes_libretro
 
 The test tools are the `nesrun`, `coretest` and `selfdiff` targets (see Diagnostics).
 
 ## Standalone app
 
-`magnes` runs games in a window without RetroArch. It is Magulators' app (the `magulators`
-submodule), which magGBA and magN64 share; magNES gives it its names and systems (`app.cmake`) and
+`armnes` runs games in a window without RetroArch. It is Armulators' app (the `armulators`
+submodule), which armGBA and armN64 share; armNES gives it its names and systems (`app.cmake`) and
 its Disk System and achievement hooks (`app/`):
 
     git submodule update --init
-    cmake -S . -B build -DMAGNES_APP=ON
-    cmake --build build --target magnes-app
+    cmake -S . -B build -DARMNES_APP=ON
+    cmake --build build --target armnes-app
 
-`magulators/package/appimage/build.sh`, then `package.sh` beside it, make AppImages for x86-64 and
+`armulators/package/appimage/build.sh`, then `package.sh` beside it, make AppImages for x86-64 and
 64-bit ARM Linux in a Debian 11 container (Docker), with SDL2 built in.
-`magulators/package/android/build.sh` makes the Android APK.
+`armulators/package/android/build.sh` makes the Android APK.
 
 ### Running and controls
 
-Run `magnes game.nes` (or a `.fds`, `.unf`, `.nsf`, `.zip` or `.7z` file), or drop a game on the
+Run `armnes game.nes` (or a `.fds`, `.unf`, `.nsf`, `.zip` or `.7z` file), or drop a game on the
 window. Esc, a controller's Hotkey + X or a right-click opens the menu, where all of these can be
 changed.
 
@@ -251,16 +251,16 @@ L2 and R2 jump by letter.
 
 ### Netplay
 
-The app's netplay connects magnes to magnes. Every device runs the game, kept in step, with each
+The app's netplay connects armnes to armnes. Every device runs the game, kept in step, with each
 controller on a device a player, up to four. The host's game loads from the other devices' folders
 by its file name. Achievements need the system's libcurl, and recording needs its ffmpeg.
 
 ### Files
 
-The app's settings are in `~/.config/magnes/frontend.cfg`, the core's options in
-`~/.config/magnes/magnes.cfg` and the recent games in `~/.config/magnes/recent.txt`. `disksys.rom`
-goes in `~/.config/magnes/system`, and saves, states, screenshots and cheats in
-`~/.local/share/magnes`. On ROCKNIX, the app follows ROCKNIX's other standalone emulators: BIOS
+The app's settings are in `~/.config/armnes/frontend.cfg`, the core's options in
+`~/.config/armnes/armnes.cfg` and the recent games in `~/.config/armnes/recent.txt`. `disksys.rom`
+goes in `~/.config/armnes/system`, and saves, states, screenshots and cheats in
+`~/.local/share/armnes`. On ROCKNIX, the app follows ROCKNIX's other standalone emulators: BIOS
 files come from `roms/bios`, saves sit beside the games, and states and screenshots go in
 `roms/savestates` and `roms/screenshots`. Saves and Folders in the app's settings changes each of
 these.
@@ -313,9 +313,9 @@ raster splits and many sprites, and an MMC1 action game. AccuracyCoin scores are
 
 | Core | NROM platformer | MMC3 game 1 | MMC3 game 2 | MMC1 game | AccuracyCoin |
 | --- | --- | --- | --- | --- | --- |
-| magNES, Fast | 2330 | 1770 | 1519 | 2139 | 132 |
-| magNES, Balanced | 1301 | 1095 | 1004 | 1282 | 147 |
-| magNES, Exact | 146 | 139 | 140 | 145 | 147 |
+| armNES, Fast | 2330 | 1770 | 1519 | 2139 | 132 |
+| armNES, Balanced | 1301 | 1095 | 1004 | 1282 | 147 |
+| armNES, Exact | 146 | 139 | 140 | 145 | 147 |
 | Nestopia (built from its source, October 2026) | 1264 | 919 | 906 | 1159 | 147 |
 | Nestopia 1.53, as Batocera ships it | 1546 | 1157 | 1126 | 1518 | doesn't finish |
 | FCEUmm, as Batocera ships it | 2424 | 2414 | 2322 | 2389 | 84 |
@@ -378,7 +378,7 @@ the last frame; `coretest <core> <rom>` drives any libretro core and checks its 
 - Three of blargg's APU reset tests fail: what a soft reset leaves in the frame counter and length
   counters.
 - Overclock gives games extra CPU time each frame; a few games misbehave with it.
-- The app's netplay connects only to another magnes, not to RetroArch.
+- The app's netplay connects only to another armnes, not to RetroArch.
 - Supervision: how a multicart without a menu picks its game on the hardware isn't known, so the
   Multicart Game option and Reset pick it. There's no link cable.
 - Gamate: Link Mode Separate can't stand in for the cable over Wi-Fi. The games expect each byte
@@ -406,11 +406,11 @@ Code taken from other projects, each under its own license (see License):
   screen and sound, in `src/supervision/supervision.c`.
 - **MAME's Gamate driver** (Peter Trauner, GPL-2.0-or-later) and its video, cartridge and protection
   devices (David Haywood, Peter Wilhelmsen, Kevin Horton; BSD-3-Clause): the Gamate's memory map,
-  timer, screen, banking and protection, in `src/gamate/gamate.c`. Its sound is magNES's AY-3-8910
+  timer, screen, banking and protection, in `src/gamate/gamate.c`. Its sound is armNES's AY-3-8910
   (the Sunsoft 5B's), with the AY's own levels and 16-step envelope.
 - **RetroArch** (MIT, public domain): libretro-common and the LZMA SDK in `libretro/deps/`, and
-  rcheevos in Magulators' `deps/`.
-- **stb_truetype** (Sean Barrett, public domain or MIT): the app's text, in Magulators' `app/`.
+  rcheevos in Armulators' `deps/`.
+- **stb_truetype** (Sean Barrett, public domain or MIT): the app's text, in Armulators' `app/`.
 - **Inter** (The Inter Project Authors) and **Chakra Petch** (The Chakra Petch Project Authors),
   OFL-1.1: the app's and the NSF player's fonts.
 
@@ -426,7 +426,7 @@ the Gamate's NMOS 6502, the functional test).
 
 ## AI assistance
 
-magNES was written with heavy use of an AI coding assistant, Anthropic's Claude (through Claude
+armNES was written with heavy use of an AI coding assistant, Anthropic's Claude (through Claude
 Code). Most of the code, comments and documentation were drafted by it at Magnominus's direction. He
 chose what to build and decides what goes in. Each change was tested on his PCs and handhelds first,
 and the accuracy and speed claims here come from those tests, listed above, not from the
@@ -435,7 +435,7 @@ assistant's word.
 ## License
 
 Distributed under the GNU General Public License, version 2 or (at your option) any later version
-(`LICENSE`), as magNES's own files and FCEUmm's boards are. Each part keeps its own notice:
+(`LICENSE`), as armNES's own files and FCEUmm's boards are. Each part keeps its own notice:
 
 | Part | License |
 | --- | --- |
@@ -443,5 +443,5 @@ Distributed under the GNU General Public License, version 2 or (at your option) 
 | `src/fceu/` | GPL-2.0-or-later, from FCEUmm |
 | `src/sound/emu2413.*` | MIT (`LICENSES/MIT-emu2413.txt`) |
 | `libretro/deps/` | MIT and public domain, as each file states |
-| `shared/` | copies of the Magulators files the cores build from, so they build without the submodule (`tools/check-shared.sh` compares them): GPL-2.0-or-later, `libretro.h` MIT |
-| `magulators/` | its own notices, needed for the standalone app only: GPL-2.0-or-later, with the fonts under the SIL Open Font License 1.1 and its `deps/` MIT and public domain |
+| `shared/` | copies of the Armulators files the cores build from, so they build without the submodule (`tools/check-shared.sh` compares them): GPL-2.0-or-later, `libretro.h` MIT |
+| `armulators/` | its own notices, needed for the standalone app only: GPL-2.0-or-later, with the fonts under the SIL Open Font License 1.1 and its `deps/` MIT and public domain |

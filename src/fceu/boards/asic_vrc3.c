@@ -80,7 +80,7 @@ static void FP_FASTAPASS(1) VRC3_cpuCycle (int a) {
 		}
 	}
 }
-/* magNES: CPU cycles before VRC3_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before VRC3_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int VRC3_cpuCycleQuiet(void) {
 	int const mask = VRC3_irq & 4 ? 0xFF : 0xFFFF;
 	/* the IRQ comes as the counter, masked, passes the top */

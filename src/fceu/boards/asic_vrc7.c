@@ -127,7 +127,7 @@ void FP_FASTAPASS(1) VRC7_cpuCycle (int a) {
 		}
 	}
 }
-/* magNES: CPU cycles before VRC7_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* armNES: CPU cycles before VRC7_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int VRC7_cpuCycleQuiet(void) {
 	int first, clocks;
 	if (!(VRC7_mode & 0x02))

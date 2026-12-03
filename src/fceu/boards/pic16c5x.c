@@ -824,7 +824,7 @@ void pic16c5x_run(void)
 	}
 }
 
-/* magNES: how many CPU cycles can pass, from the state the PIC is in, before it runs an instruction that
+/* armNES: how many CPU cycles can pass, from the state the PIC is in, before it runs an instruction that
  * reads or writes a port (or might: through INDF, after a computed jump, or asleep), for a board that
  * calls pic16c5x_run() once a CPU cycle and catches it up in batches (FCEU_SetCPUHookQuiet()): the
  * board's sync then falls on the cycle of that instruction, with that cycle's address on the bus.
