@@ -408,8 +408,8 @@ Code taken from other projects, each under its own license (see License):
   devices (David Haywood, Peter Wilhelmsen, Kevin Horton; BSD-3-Clause): the Gamate's memory map,
   timer, screen, banking and protection, in `src/gamate/gamate.c`. Its sound is arqNES's AY-3-8910
   (the Sunsoft 5B's), with the AY's own levels and 16-step envelope.
-- **RetroArch** (MIT, public domain): libretro-common and the LZMA SDK in `libretro/deps/`, and
-  rcheevos in Arqulators' `deps/`.
+- **RetroArch** (MIT, public domain): libretro-common, the LZMA SDK and rcheevos, in Arqulators'
+  `deps/`.
 - **stb_truetype** (Sean Barrett, public domain or MIT): the app's text, in Arqulators' `app/`.
 - **Inter** (The Inter Project Authors) and **Chakra Petch** (The Chakra Petch Project Authors),
   OFL-1.1: the app's and the NSF player's fonts.
@@ -442,6 +442,4 @@ Distributed under the GNU General Public License, version 2 or (at your option) 
 | `src/`, `libretro/`, `tests/`, `app/`, `app.cmake` | GPL-2.0-or-later; `src/ppu.c` and `src/apu.c` follow TriCNES (MIT, `LICENSES/MIT.txt`) |
 | `src/fceu/` | GPL-2.0-or-later, from FCEUmm |
 | `src/sound/emu2413.*` | MIT (`LICENSES/MIT-emu2413.txt`) |
-| `libretro/deps/` | MIT and public domain, as each file states |
-| `shared/` | copies of the Arqulators files the cores build from, so they build without the submodule (`tools/check-shared.sh` compares them): GPL-2.0-or-later, `libretro.h` MIT |
-| `arqulators/` | its own notices, needed for the standalone app only: GPL-2.0-or-later, with the fonts under the SIL Open Font License 1.1 and its `deps/` MIT and public domain |
+| `arqulators/` | its own notices: GPL-2.0-or-later, `libretro/libretro.h` MIT, with the fonts under the SIL Open Font License 1.1 and its `deps/` MIT and public domain |

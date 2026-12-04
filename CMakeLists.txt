@@ -57,12 +57,19 @@ int main(void) { return 0; }" ARQ_NES_THUMB2)
 	endif()
 endif()
 
+# Arqulators, from the arqulators submodule (git submodule update --init): libretro.h and the libretro core's
+# options, RetroArch's archive reading, and the app.
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
+	message(FATAL_ERROR "arqNES builds with the arqulators submodule: git submodule update --init")
+endif()
+add_subdirectory(arqulators)
+
 # FCEUmm's board files, for the mappers without a board of arqNES's own
 file(GLOB FCEU_BOARDS src/fceu/boards/*.c)
 set_source_files_properties(${FCEU_BOARDS} PROPERTIES COMPILE_OPTIONS "-w")
 add_library(arq_nes STATIC ${CORE_SOURCES} src/fceu/bridge.c ${FCEU_BOARDS})
 target_include_directories(arq_nes PUBLIC src src/boards)
-target_include_directories(arq_nes PRIVATE src/fceu src/fceu/boards shared/libretro)
+target_include_directories(arq_nes PRIVATE src/fceu src/fceu/boards arqulators/libretro)
 target_link_libraries(arq_nes PUBLIC ZLIB::ZLIB m)
 target_compile_options(arq_nes PRIVATE -O3 -falign-functions=64)
 set_source_files_properties(src/sound/emu2413.c PROPERTIES COMPILE_OPTIONS "-w")
@@ -81,26 +88,16 @@ target_link_libraries(nesrun arq_nes m)
 add_executable(selfdiff tests/selfdiff.c)
 target_link_libraries(selfdiff arq_nes)
 
-# The libretro core, with the Arqulators pieces it uses (libretro.h, core options) copied into shared/
-# (tools/check-shared.sh compares them with the submodule)
-add_library(arq_nes-shared STATIC shared/libretro/options.c)
-target_include_directories(arq_nes-shared PUBLIC shared/libretro)
-set_target_properties(arq_nes-shared PROPERTIES POSITION_INDEPENDENT_CODE ON)
-# RetroArch's archive reading (libretro/deps), for games in a .zip or .7z, as arqGBA has it
-file(GLOB_RECURSE ARCHIVE_SOURCES libretro/deps/libretro-common/*.c libretro/deps/7zip/*.c)
-add_library(retro-archive STATIC ${ARCHIVE_SOURCES})
-target_include_directories(retro-archive PUBLIC libretro/deps/libretro-common/include PRIVATE libretro/deps)
-target_compile_definitions(retro-archive PRIVATE HAVE_ZLIB HAVE_7ZIP)
-target_compile_options(retro-archive PRIVATE -w -O2)
-set_target_properties(retro-archive PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
+# games in a .zip or .7z (arqulators-archive)
 
 add_library(arq_nes_libretro SHARED libretro/libretro.c libretro/composite.c)
 if(ANDROID)
 	set_target_properties(arq_nes_libretro PROPERTIES OUTPUT_NAME arq_nes_libretro_android)
 endif()
-target_link_libraries(arq_nes_libretro arq_nes arq_nes-shared retro-archive ZLIB::ZLIB m)
+target_link_libraries(arq_nes_libretro arq_nes arqulators-libretro arqulators-archive ZLIB::ZLIB m)
 set_target_properties(arq_nes_libretro PROPERTIES PREFIX "")
-target_link_options(arq_nes_libretro PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/shared/libretro/link.T -Wl,--no-undefined)
+target_link_options(arq_nes_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
 
 # arq_nes_arcade, the same core for RetroArch's arcade folders: it takes .zip and .7z unopened, so MAME's
 # VS. System and PlayChoice-10 sets load (arq_nes leaves archives to RetroArch, for achievements)
@@ -109,15 +106,13 @@ target_compile_definitions(arq_nes_arcade_libretro PRIVATE ARQ_NES_ARCADE)
 if(ANDROID)
 	set_target_properties(arq_nes_arcade_libretro PROPERTIES OUTPUT_NAME arq_nes_arcade_libretro_android)
 endif()
-target_link_libraries(arq_nes_arcade_libretro arq_nes arq_nes-shared retro-archive ZLIB::ZLIB m)
+target_link_libraries(arq_nes_arcade_libretro arq_nes arqulators-libretro arqulators-archive ZLIB::ZLIB m)
 set_target_properties(arq_nes_arcade_libretro PROPERTIES PREFIX "")
-target_link_options(arq_nes_arcade_libretro PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/shared/libretro/link.T -Wl,--no-undefined)
+target_link_options(arq_nes_arcade_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
 
-# arq_nes, the standalone app: Arqulators' (arqulators/app, the only part that needs the submodule) with
-# the core linked in, named by app.cmake
+# arq_nes, the standalone app: Arqulators' (arqulators/app) with the core linked in, named by app.cmake
 option(ARQ_NES_APP "Build arq_nes, the standalone SDL2 app" OFF)
 if(ARQ_NES_APP)
-	add_subdirectory(arqulators)
 	arqulators_app(arq_nes-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
 		SOURCES libretro/libretro.c libretro/composite.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
 		LIBS arq_nes arqulators-libretro)
@@ -125,5 +120,5 @@ endif()
 
 # Drives the libretro core like a frontend and checks save states replay exactly
 add_executable(coretest tests/coretest.c)
-target_include_directories(coretest PRIVATE shared/libretro)
+target_include_directories(coretest PRIVATE arqulators/libretro)
 target_link_libraries(coretest ZLIB::ZLIB dl)
