@@ -9,6 +9,7 @@
 #include "genie.h"
 #include "composite.h"
 #include "options.h"
+#include "migrate.h"
 #include "arcade.h"
 #include "supervision/supervision.h"
 #include "gamate/gamate.h"
@@ -2877,6 +2878,7 @@ static int parNewestFirst(const void* a, const void* b) {
 // The file that keeps the Game on Top chosen, as RetroArch forgets a value its list didn't have
 static void parChoiceFile(char* out, size_t size) {
 	const char* dir = saveFolder();
+	arqMigrateFolder(dir ? dir : parFolder, "arq_nes");  // What armNES kept there.
 	snprintf(out, size, "%s/arqNES %s.txt", dir ? dir : parFolder, parName());
 }
 
