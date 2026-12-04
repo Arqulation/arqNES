@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 Magnominus
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
-#ifndef ARMNES_MMC3_H
-#define ARMNES_MMC3_H
+#ifndef ARQ_NES_MMC3_H
+#define ARQ_NES_MMC3_H
 
 #include "board.h"
 

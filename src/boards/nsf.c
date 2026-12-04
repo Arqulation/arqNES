@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <zlib.h>
 
-// NSF music files: a tune's code and data with its INIT and PLAY routines. A driver of armNES's own
+// NSF music files: a tune's code and data with its INIT and PLAY routines. A driver of arqNES's own
 // at $4100 calls INIT for the song, then PLAY from a timer IRQ at the file's rate. The code sits in
 // 4 KB banks at $8000-$FFFF switched at $5FF8-$5FFF ($6000-$7FFF too, in RAM, for the Disk
 // System's), and the file names the sound chips it plays.
@@ -20,7 +20,7 @@ enum {
 	CHIP_5B = 32,
 };
 
-// Assembled by armnes-kit/devtest/nsfdriver.py. At reset: the APU silenced, RAM cleared, INIT called
+// Assembled by arq_nes-kit/devtest/nsfdriver.py. At reset: the APU silenced, RAM cleared, INIT called
 // with the song in A and the region in X ($41F0, $41F1, a JMP at $41F4), the timer started ($41F2)
 // and the CPU left waiting. Each timer IRQ ($41F3 reads and clears it) calls PLAY (a JMP at $41F7).
 static const uint8_t driver[] = {

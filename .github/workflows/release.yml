@@ -1,5 +1,5 @@
-# For each release: the standalone app's AppImages and APK, built by Armulators' workflow, and the
-# libretro cores (armnes and armnes_arcade) for x86-64 and 64-bit ARM Linux.
+# For each release: the standalone app's AppImages and APK, built by Arqulators' workflow, and the
+# libretro cores (arq_nes and arq_nes_arcade) for x86-64 and 64-bit ARM Linux.
 name: release
 
 on:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   app:
-    uses: MagnominusGit/Armulators/.github/workflows/app.yml@main
+    uses: MagnominusGit/Arqulators/.github/workflows/app.yml@main
     with:
       release: ${{ github.event.release.tag_name }}
     secrets:
@@ -42,10 +42,10 @@ jobs:
           mkdir files
           for arch in x86_64 aarch64; do
             toolchain=
-            [ $arch = aarch64 ] && toolchain=-DCMAKE_TOOLCHAIN_FILE=$PWD/armulators/package/appimage/aarch64.cmake
+            [ $arch = aarch64 ] && toolchain=-DCMAKE_TOOLCHAIN_FILE=$PWD/arqulators/package/appimage/aarch64.cmake
             cmake -S . -B build-$arch $toolchain -DCMAKE_BUILD_TYPE=Release
-            cmake --build build-$arch -j"$(nproc)" --target armnes_libretro armnes_arcade_libretro
-            for core in armnes armnes_arcade; do
+            cmake --build build-$arch -j"$(nproc)" --target arq_nes_libretro arq_nes_arcade_libretro
+            for core in arq_nes arq_nes_arcade; do
               strip -s build-$arch/${core}_libretro.so 2>/dev/null || aarch64-linux-gnu-strip -s build-$arch/${core}_libretro.so
               zip -j files/${core}_libretro-$version-$arch.zip build-$arch/${core}_libretro.so libretro/${core}_libretro.info
             done

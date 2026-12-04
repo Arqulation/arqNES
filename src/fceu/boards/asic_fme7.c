@@ -83,7 +83,7 @@ void FP_FASTAPASS(1) FME7_cpuCycle (int a) {
 		FME7_reg[15] = counter >>8;
 	}
 }
-/* armNES: CPU cycles before FME7_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* arqNES: CPU cycles before FME7_cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int FME7_cpuCycleQuiet(void) {
 	uint16_t const counter = FME7_reg[14] | FME7_reg[15] << 8;
 	if (!(FME7_reg[13] & 0x80) || !(FME7_reg[13] & 0x01))

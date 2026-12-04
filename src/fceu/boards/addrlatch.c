@@ -25,7 +25,7 @@ static uint16_t addrreg0, addrreg1;
 static uint8_t dipswitch;
 static void (*WSync)(void);
 static readfunc defread;
-/* armNES: when defread reads the ROM as CartBR does, for FCEU_SetPlainRead() */
+/* arqNES: when defread reads the ROM as CartBR does, for FCEU_SetPlainRead() */
 static int (*defplain)(int page);
 static uint8_t *WRAM = NULL;
 static uint32_t WRAMSIZE;

@@ -73,7 +73,7 @@ static void FP_FASTAPASS(1) UNLSMB2JIRQHook(int a) {
 		}
 	}
 }
-/* armNES: CPU cycles before UNLSMB2JIRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* arqNES: CPU cycles before UNLSMB2JIRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int UNLSMB2JIRQHookQuiet(void) {
 	if (!IRQa)
 		return 0xFFFE;

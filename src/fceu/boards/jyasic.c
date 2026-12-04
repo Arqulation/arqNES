@@ -234,7 +234,7 @@ static void FP_FASTAPASS(1) trapPPUAddressChange (uint32_t A)
    lastPPUAddress =A;
 }
 
-/* armNES: PPU dots before trapPPUAddressChange can raise the IRQ (FCEU_SetPPUHookQuiet()): only
+/* arqNES: PPU dots before trapPPUAddressChange can raise the IRQ (FCEU_SetPPUHookQuiet()): only
  * while the IRQ counts PPU address changes; otherwise it only latches CHR banks */
 static int trapPPUAddressChangeQuiet(void)
 {
@@ -257,7 +257,7 @@ static void FP_FASTAPASS(1) cpuCycle(int a)
       while (a--)
          clockIRQ();
 }
-/* armNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* arqNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cpuCycleQuiet(void) {
 	uint8_t const mask = irqControl & 0x04 ? 0x07 : 0xFF;
 	uint8_t p = irqPrescaler, c = irqCounter;
@@ -478,7 +478,7 @@ static void JYASIC_init (CartInfo *info)
    info->Close = JYASIC_close;
    PPU_hook = trapPPUAddressChange;
    FCEU_SetPPUHookQuiet(trapPPUAddressChangeQuiet);
-   FCEU_PPUHookIgnoresRepeats(); /* armNES: it counts address changes and latches from the address */
+   FCEU_PPUHookIgnoresRepeats(); /* arqNES: it counts address changes and latches from the address */
    MapIRQHook = cpuCycle;
    FCEU_SetCPUHookQuiet(cpuCycleQuiet);
    GameHBIRQHook2 = ppuScanline;
@@ -799,7 +799,7 @@ static void Mapper394_restore (int version)
 	}
 	else
 	{
-		/* armNES: $5000-$7FFF as Mapper394_power() leaves them, not the ASIC's: a state saved in MMC3
+		/* arqNES: $5000-$7FFF as Mapper394_power() leaves them, not the ASIC's: a state saved in MMC3
 		 * mode may be loaded over the ASIC's (run-ahead going past the switch) */
 		SetReadHandler(0x5000, 0x7FFF, NULL);
 		SetWriteHandler(0x5000, 0x7FFF, NULL);

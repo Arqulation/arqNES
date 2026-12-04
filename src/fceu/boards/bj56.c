@@ -71,7 +71,7 @@ static void FP_FASTAPASS(1) UNLBJ56IRQHook(int a) {
 	if (IRQCount & 4096)
 		X6502_IRQBegin(FCEU_IQEXT);
 }
-/* armNES: CPU cycles before UNLBJ56IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* arqNES: CPU cycles before UNLBJ56IRQHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int UNLBJ56IRQHookQuiet(void) {
 	/* once bit 12 sets the line it stays */
 	if ((IRQCount + 1) & 4096)

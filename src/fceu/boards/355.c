@@ -26,7 +26,7 @@ static uint32_t address;
 static uint8_t *picrom = NULL;
 
 static uint8_t pci16c5x_read(int port) {
-	/* armNES: the PIC reads the address on the CPU's bus that cycle (FCEU_CPUAddressBus()), RAM and
+	/* arqNES: the PIC reads the address on the CPU's bus that cycle (FCEU_CPUAddressBus()), RAM and
 	 * registers included, not the last access the board's handlers saw (only those from $4020 here);
 	 * address is kept for states */
 	address = FCEU_CPUAddressBus();
@@ -65,7 +65,7 @@ static void M355CPUIRQHook(int a) {
 	}
 }
 
-/* armNES: the PIC only meets the CPU at its ports, so it runs in batches up to its next port access
+/* arqNES: the PIC only meets the CPU at its ports, so it runs in batches up to its next port access
  * (FCEU_SetCPUHookQuiet()) */
 static int M355Quiet(void) {
 	return picrom ? pic16c5x_quiet() : 0xFFFE;

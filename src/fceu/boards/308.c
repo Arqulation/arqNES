@@ -57,7 +57,7 @@ static void FP_FASTAPASS(1) cpuCycle (int a) {
 		if (!irqCounterHigh && (irqCounterLow &4095) <2048) X6502_IRQBegin(FCEU_IQEXT);
 	}
 }
-/* armNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* arqNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cpuCycleQuiet(void) {
 	uint16_t low = irqCounterLow;
 	uint8_t high = irqCounterHigh;

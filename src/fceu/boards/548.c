@@ -70,7 +70,7 @@ static void FP_FASTAPASS(1) cpuCycle (int a) {
 		}
 	}
 }
-/* armNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* arqNES: CPU cycles before cpuCycle can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int cpuCycleQuiet(void) {
 	/* the line goes up as the counter passes 23680 and down at 24320 */
 	if (!counting)

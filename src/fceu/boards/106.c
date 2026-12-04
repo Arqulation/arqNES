@@ -87,7 +87,7 @@ static void FP_FASTAPASS(1) M106CpuHook(int a) {
 		}
 	}
 }
-/* armNES: CPU cycles before M106CpuHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
+/* arqNES: CPU cycles before M106CpuHook can change the IRQ line (FCEU_SetCPUHookQuiet()) */
 static int M106CpuHookQuiet(void) {
 	if (!IRQa)
 		return 0xFFFE;

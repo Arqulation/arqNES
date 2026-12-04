@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 Magnominus
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
-#ifndef ARMNES_PAR_H
-#define ARMNES_PAR_H
+#ifndef ARQ_NES_PAR_H
+#define ARQ_NES_PAR_H
 
 #include <stdbool.h>
 #include <stddef.h>
