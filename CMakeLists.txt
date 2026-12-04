@@ -9,8 +9,6 @@ endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 
-find_package(ZLIB REQUIRED)
-
 set(CORE_SOURCES
 	src/apu.c
 	src/boards/asic.c
