@@ -3698,6 +3698,7 @@ static uint8_t* gamateBios(void) {
 		{ "gamate_bios_bit.bin", "gamate.zip" },
 		{ "[BIOS] Gamate (World).bin", "[BIOS] Gamate (World).zip" },
 		{ "[BIOS] Gamate (World) (Rev 1).bin", "[BIOS] Gamate (World) (Rev 1).zip" },
+		{ "gamate_bios_swk.bin", "gamate.zip" },
 	};
 	char path[4096];
 	for (size_t i = 0; i < sizeof(places) / sizeof(*places); i++) {
@@ -3859,7 +3860,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		uint8_t* bios = gamateBios();
 		if (!bios) {
 			struct retro_message message = { "arqNES: the Gamate needs its BIOS in the system folder: gamate_bios_umc.bin, "
-				"gamate.zip or [BIOS] Gamate (World).bin", 480 };
+				"gamate_bios_bit.bin, gamate_bios_swk.bin or [BIOS] Gamate (World).bin", 480 };
 			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 			return false;
 		}
