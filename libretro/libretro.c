@@ -11,8 +11,6 @@
 #include "options.h"
 #include "migrate.h"
 #include "arcade.h"
-#include "supervision/supervision.h"
-#include "gamate/gamate.h"
 
 #include <file/archive_file.h>
 #include <file/file_path.h>
@@ -39,27 +37,6 @@ static retro_input_state_t input_state_cb;
 
 static struct NES nes;
 static bool loaded;
-// A Watara Supervision game (src/supervision), run in place of the NES while it's loaded.
-static struct Supervision supervision;
-static bool svLoaded;
-// A Bit Corporation Gamate game (src/gamate), likewise. Link Mode Together: a second Gamate with the
-// same game on controller 2, and how they're shown (0 side by side, 1 top and bottom, 2 or 3 player 1's
-// or 2's). Separate: the other player's Gamate over netplay.
-static struct Gamate gamate, gamateTwo;
-static bool gmLoaded, gmLinked, gmSeparate;
-// The screens as shown now (GM_SCREENS_*), which R2 and L2 change, and as Screen Layout last said
-enum { GM_SCREENS_SIDE, GM_SCREENS_STACKED, GM_SCREENS_ONE };
-static int gmScreen, gmScreenOption = -1;
-// L2 Button's fast-forward, Screen Layout Control's player (-1 Auto), Show Player Numbers, the Switch
-// Controller Combo, and the console controller 1 plays
-enum { GM_SWITCH_START_L2_R2, GM_SWITCH_L_R_A_B, GM_SWITCH_L3_R3, GM_SWITCH_START_L3, GM_SWITCH_START_R3, GM_SWITCH_OFF };
-static bool gmL2FastForward = true, gmPlayerNumbers = true;
-static int gmR2Follows = -1, gmSwitchCombo, gmControllerFocus;
-// A tag of this device's own in the states it saves: one from another device's session, loaded by
-// netplay, means this device joined it (so with Auto its player is 2 even where RetroArch doesn't say)
-static uint32_t gmSessionTag;
-static bool gmJoined;
-
 // Pro Action Replay (see the game on top, further down)
 enum { PAR_CHOICES = RETRO_NUM_CORE_OPTION_VALUES_MAX - 2, PAR_NAME = 256 };
 static struct retro_core_option_v2_definition* parOption;
@@ -107,18 +84,6 @@ static bool parPutGame(const char* name);
 static const char* parChosen(void);
 static void parWriteSave(bool now);
 static void setMemoryMaps(void);
-static void svShowGame(void);
-static void handheldCheatsApply(void);
-static unsigned gamateWidth(void);
-static unsigned gamateHeight(void);
-
-// The Supervision's and Gamate's cheats: RAM bytes written before each frame
-enum { HANDHELD_CHEATS = 64 };
-static struct {
-	uint16_t address;
-	uint8_t value;
-} handheldCheats[HANDHELD_CHEATS];
-static int handheldCheatCount;
 
 static uint16_t palette565[512];
 
@@ -438,15 +403,6 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"The colors. arqNES NTSC decodes the console's video signal; the others are measured or tuned. "
 		"Custom loads nes.pal (or custom.pal) from the system folder.",
 		NULL, "video", { { NULL, NULL } }, "arqNES NTSC" },
-	{ "arq_nes_sv_palette", "LCD Palette", NULL,
-		"The Supervision's or Gamate's four shades: greys, the Gamate's green, or a Game Boy's screen.",
-		NULL, "video", { { "Grey", NULL }, { "Game Boy", NULL }, { "Game Boy Pocket", NULL }, { "Game Boy Light", NULL },
-		{ "Amber", NULL }, { "Gamate", NULL }, { NULL, NULL } }, "Grey" },
-	{ "arq_nes_sv_ghosting", "LCD Ghosting", NULL,
-		"Changes fade in over a few frames, as on the Supervision's and Gamate's slow LCDs. Flickering sprites "
-		"need it.",
-		NULL, "video", { { "disabled", "Off" }, { "25", "25%" }, { "half", "50%" }, { "75", "75%" }, { "enabled", "100%" },
-		{ NULL, NULL } }, "disabled" },
 	{ "arq_nes_filter", "NTSC/PAL Filter", NULL,
 		"The picture as a TV decoded it: Composite, with its color fringes and blended dithering, or the "
 		"sharper S-Video. It makes its own colors. Takes more CPU time. Not used on arcade boards, whose "
@@ -557,35 +513,6 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"Turns the motion sensor to match the screen if aiming goes the wrong way. Usually 0° in the "
 		"standalone app, often 90° in RetroArch.",
 		NULL, "input_guns", { { "0", "0°" }, { "90", "90°" }, { "180", "180°" }, { "270", "270°" }, { NULL, NULL } }, "0" },
-	{ "arq_nes_gm_link", "Link Mode", NULL,
-		"The Gamate's link cable, for its two-player games. Together, for netplay: both Gamates on every device, "
-		"the second on controller 2 or the second player; changing it restarts them. Separate: one Gamate per "
-		"device over netplay's packets, set when the game starts; over Wi-Fi most link games play badly this "
-		"way. Off: one Gamate.",
-		NULL, "link", { { "together", "Together" }, { "separate", "Separate" }, { "off", "Off" }, { NULL, NULL } }, "off" },
-	{ "arq_nes_gm_link_timing", "Gamate Link Timing", NULL,
-		"Standard: smooth over Wi-Fi, for games that wait for each other. Exact: in step like a real cable, "
-		"slower over Wi-Fi. Both players pick the same; applies when the game starts.",
-		NULL, "link", { { "standard", "Standard" }, { "exact", "Exact" }, { NULL, NULL } }, "standard" },
-	{ "arq_nes_gm_link_screen", "Screen Layout", NULL,
-		"How the screens are arranged. R2 changes it while playing.",
-		NULL, "link", { { "side by side", "Side by Side" }, { "top and bottom", "Top and Bottom" },
-		{ "player 1", "Player 1 Only" }, { "player 2", "Player 2 Only" }, { NULL, NULL } }, "side by side" },
-	{ "arq_nes_gm_link_l2", "L2 Button", NULL,
-		"Outside netplay, L2 fast-forwards or goes back a layout. In netplay it always goes back.",
-		NULL, "link", { { "fast forward", "Fast-Forward" }, { "previous screens", "Previous Layout" }, { NULL, NULL } },
-		"fast forward" },
-	{ "arq_nes_gm_r2_follows", "Screen Layout Control", NULL,
-		"In netplay, whose L2 and R2 change this device's screens. Auto: this device's player.",
-		NULL, "link", { { "auto", "Auto" }, { "1", "Player 1" }, { "2", "Player 2" }, { NULL, NULL } }, "auto" },
-	{ "arq_nes_gm_switch_controller", "Switch Controller Combo", NULL,
-		"Moves controller 1 to the next console (not in netplay).",
-		NULL, "link",
-		{ { "start l2 r2", "Start + L2 + R2" }, { "l r a b", "L + R + A + B" }, { "l3 r3", "L3 + R3" }, { "start l3", "Start + L3" },
-		{ "start r3", "Start + R3" }, { "off", "Off" }, { NULL, NULL } }, "start l2 r2" },
-	{ "arq_nes_gm_player_numbers", "Show Player Numbers", NULL,
-		"Each player's number, faintly, at the top left of their screen.",
-		NULL, "link", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "enabled" },
 	{ "arq_nes_fds_fast", "Disk System Fast Loading", NULL,
 		"Runs up to 16 times as fast while the disk drive reads or writes, without its sound.",
 		NULL, "media", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
@@ -614,11 +541,6 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"The cart's solder pads or DIP switches, which pick its menu, games, language or timing. Auto uses "
 		"the setting known for the dump. Changing it restarts the console.",
 		NULL, "media", { { "Auto", NULL }, { "0", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { "6", NULL }, { "7", NULL }, { "8", NULL }, { "9", NULL }, { "10", NULL }, { "11", NULL }, { "12", NULL }, { "13", NULL }, { "14", NULL }, { "15", NULL }, { "16", NULL }, { "17", NULL }, { "18", NULL }, { "19", NULL }, { "20", NULL }, { "21", NULL }, { "22", NULL }, { "23", NULL }, { NULL, NULL } }, "Auto" },
-	{ "arq_nes_sv_game", "Multicart Game", NULL,
-		"The game a Supervision multicart without a menu plays. Reset moves on to the next one. Changing it "
-		"restarts the console.",
-		NULL, "media", { { "1", "Game 1" }, { "2", "Game 2" }, { "3", "Game 3" }, { "4", "Game 4" }, { "5", "Game 5" },
-		{ "6", "Game 6" }, { "7", "Game 7" }, { "8", "Game 8" }, { NULL, NULL } }, "1" },
 	{ "arq_nes_layer_selection", "Layer Selection", NULL,
 		"Shows switches below that hide the background or sprites, to see one on its own: for ripping "
 		"graphics or a closer look. Only the picture changes; the game plays on the same, so netplay, "
@@ -644,13 +566,6 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_nes_channel_dmc", "DMC (Samples)", NULL, NULL, NULL, "advanced", CHANNEL_VALUES, "On" },
 	{ "arq_nes_channel_cart", "Cart Sound", NULL, "The sound chip in the cart or the Disk System, all of it.",
 		NULL, "advanced", CHANNEL_VALUES, "On" },
-	{ "arq_nes_channel_sv_square1", "Square 1", NULL, "The Supervision's first square channel.", NULL, "advanced", CHANNEL_VALUES, "On" },
-	{ "arq_nes_channel_sv_square2", "Square 2", NULL, "The Supervision's second square channel.", NULL, "advanced", CHANNEL_VALUES, "On" },
-	{ "arq_nes_channel_sv_noise", "Noise", NULL, "The Supervision's noise channel.", NULL, "advanced", CHANNEL_VALUES, "On" },
-	{ "arq_nes_channel_sv_samples", "Samples", NULL, "The Supervision's sample DMA.", NULL, "advanced", CHANNEL_VALUES, "On" },
-	{ "arq_nes_channel_gm_a", "Channel A", NULL, "The Gamate's first square (with noise), on the left.", NULL, "advanced", CHANNEL_VALUES, "On" },
-	{ "arq_nes_channel_gm_b", "Channel B", NULL, "The Gamate's second square (with noise), on the right.", NULL, "advanced", CHANNEL_VALUES, "On" },
-	{ "arq_nes_channel_gm_c", "Channel C", NULL, "The Gamate's third square (with noise), in the middle.", NULL, "advanced", CHANNEL_VALUES, "On" },
 	CHANNEL_OPTION("vrc6_pulse1", "VRC6 Pulse 1"),
 	CHANNEL_OPTION("vrc6_pulse2", "VRC6 Pulse 2"),
 	CHANNEL_OPTION("vrc6_saw", "VRC6 Sawtooth"),
@@ -686,8 +601,7 @@ static struct retro_core_option_v2_category categories[] = {
 	{ "audio", "Audio", "Each channel's volume and where it sits between the speakers (the console mixes in mono)." },
 	{ "input", "Input", "Extra players, the expansion port, turbo and the D-pad." },
 	{ "input_guns", "Input: Light Guns and Mice", "How the Zapper aims: the stick, a light gun, the mouse or the device's motion. Shown when a Zapper is plugged in." },
-	{ "link", "Link", "Two Gamates on a link cable: Link Mode, its timing, and the two screens." },
-	{ "media", "Media and Saves", "The Disk System's loading, cheat cartridges, and a cart's jumpers or multicart game." },
+	{ "media", "Media and Saves", "The Disk System's loading, cheat cartridges, and a cart's jumpers." },
 	{ "advanced", "Advanced", "Switches to hide picture layers and mute sound channels, for ripping graphics and music." },
 	{ NULL, NULL, NULL },
 };
@@ -1044,32 +958,19 @@ void retro_get_system_info(struct retro_system_info* info) {
 #ifdef ARQ_NES_ARCADE
 	// The arcade build takes archives unopened, so MAME's sets (and their parents') open here
 	info->library_name = "arqNES Arcade";
-	info->valid_extensions = "zip|7z|nes|fds|unf|unif|nsf|sv|ws|bin";
+	info->valid_extensions = "zip|7z|nes|fds|unf|unif|nsf";
 	info->block_extract = true;
 #else
 	// RetroArch unpacks archives itself, so achievements identify the game inside; a frontend that
 	// hands over a whole archive (an arcade set) still has it opened here
 	info->library_name = "arqNES";
-	info->valid_extensions = "nes|fds|unf|unif|nsf|sv|ws|bin";
+	info->valid_extensions = "nes|fds|unf|unif|nsf";
 	info->block_extract = false;
 #endif
 }
 
 void retro_get_system_av_info(struct retro_system_av_info* info) {
 	memset(info, 0, sizeof(*info));
-	if (svLoaded) {
-		info->geometry = (struct retro_game_geometry) { SV_WIDTH, SV_HEIGHT, SV_WIDTH, SV_HEIGHT, 1.0f };
-		info->timing.fps = SV_FPS;
-		info->timing.sample_rate = SV_SOUND_RATE;
-		return;
-	}
-	if (gmLoaded) {
-		info->geometry = (struct retro_game_geometry) { gamateWidth(), gamateHeight(), 2 * GM_WIDTH, 2 * GM_HEIGHT,
-			(float) gamateWidth() / gamateHeight() };
-		info->timing.fps = GM_FPS;
-		info->timing.sample_rate = GM_SOUND_RATE;
-		return;
-	}
 	geometry(&info->geometry);
 	info->timing.fps = nes.region == REGION_NTSC ? 60.0988 : (nes.region == REGION_PAL ? 50.0070 : 50.0070);
 	info->timing.sample_rate = 48000;
@@ -1117,25 +1018,6 @@ static bool genieOverPut(bool on);
 // Shows only the options that do something for the game loaded, with the controllers plugged in and
 // the other options' values. Without a game, all of them.
 static bool showOptions(void) {
-	// A Supervision or Gamate game: the controller's options and its own
-	if (svLoaded || gmLoaded) {
-		for (const struct retro_core_option_v2_definition* d = optionDefinitions; d->key; d++) {
-			bool const channel = !strncmp(d->key, svLoaded ? "arq_nes_channel_sv_" : "arq_nes_channel_gm_", 18);
-			bool const show = !strcmp(d->key, "arq_nes_left_stick_dpad") || !strcmp(d->key, "arq_nes_turbo_period") ||
-			                  !strcmp(d->key, "arq_nes_opposing") || !strcmp(d->key, "arq_nes_sv_palette") ||
-			                  !strcmp(d->key, "arq_nes_sv_ghosting") || !strcmp(d->key, "arq_nes_channel_selection") ||
-			                  (channel && optionIs(environ_cb, "arq_nes_channel_selection", "On")) ||
-			                  (!strcmp(d->key, "arq_nes_sv_game") && svLoaded && supervision.games > 1) ||
-			                  (!strcmp(d->key, "arq_nes_gm_link") && gmLoaded) ||
-			                  ((!strcmp(d->key, "arq_nes_gm_link_screen") || !strcmp(d->key, "arq_nes_gm_link_l2") ||
-			                    !strcmp(d->key, "arq_nes_gm_r2_follows") || !strcmp(d->key, "arq_nes_gm_switch_controller") ||
-			                    !strcmp(d->key, "arq_nes_gm_player_numbers")) && gmLoaded && gmLinked) ||
-			                  (!strcmp(d->key, "arq_nes_gm_link_timing") && gmLoaded && gmSeparate);
-			struct retro_core_option_display display = { d->key, show };
-			environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
-		}
-		return true;
-	}
 	bool const vs = !loaded || nes.cart.vs;
 	bool const dual = !loaded || nes.dual;
 	bool const zapper = !loaded || portType(0) == DEVICE_ZAPPER || portType(1) == DEVICE_ZAPPER;
@@ -1154,23 +1036,6 @@ static bool showOptions(void) {
 		{ "arq_nes_cart_code_4", !loaded || (parLoaded && *parTop && !parIsGenie) },
 		{ "arq_nes_cart_code_5", !loaded || (parLoaded && *parTop && !parIsGenie) },
 		{ "arq_nes_jumper", !loaded || nes.hasJumper || nes.cart.jumper >= 0 },
-		{ "arq_nes_sv_palette", !loaded },
-		{ "arq_nes_sv_ghosting", !loaded },
-		{ "arq_nes_sv_game", !loaded },
-		{ "arq_nes_gm_link", !loaded },
-		{ "arq_nes_gm_link_screen", !loaded },
-		{ "arq_nes_gm_link_l2", !loaded },
-		{ "arq_nes_gm_r2_follows", !loaded },
-		{ "arq_nes_gm_switch_controller", !loaded },
-		{ "arq_nes_gm_player_numbers", !loaded },
-		{ "arq_nes_gm_link_timing", !loaded },
-		{ "arq_nes_channel_sv_square1", !loaded && channels },
-		{ "arq_nes_channel_sv_square2", !loaded && channels },
-		{ "arq_nes_channel_sv_noise", !loaded && channels },
-		{ "arq_nes_channel_sv_samples", !loaded && channels },
-		{ "arq_nes_channel_gm_a", !loaded && channels },
-		{ "arq_nes_channel_gm_b", !loaded && channels },
-		{ "arq_nes_channel_gm_c", !loaded && channels },
 		{ "arq_nes_palette", !optionIs(environ_cb, "arq_nes_filter", "Composite") && !optionIs(environ_cb, "arq_nes_filter", "S-Video") },
 		{ "arq_nes_scanlines", optionIs(environ_cb, "arq_nes_filter", "Composite") || optionIs(environ_cb, "arq_nes_filter", "S-Video") },
 		{ "arq_nes_volume_cart", !loaded || cartSound() },
@@ -1246,16 +1111,6 @@ void retro_set_controller_port_device(unsigned port, unsigned device) {
 }
 
 void retro_reset(void) {
-	if (svLoaded) {
-		svReset(&supervision);
-		svShowGame();
-		return;
-	}
-	if (gmLoaded) {
-		gmReset(&gamate);
-		gmReset(&gamateTwo);
-		return;
-	}
 	if (loaded) {
 		if (nes.dual) {
 			nesResetDual(&nes, false);
@@ -1893,19 +1748,9 @@ static void checkNetplay(void) {
 }
 
 // R2 held fast-forwards at the frontend's maximum run speed, outside netplay
-static bool gamateSwitchStart(int port);
-
 static void readFastForward(void) {
 	static bool held;
 	bool now = !netplaySeen && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2) != 0;
-	// Gamates together: R2 changes the screens, and L2 fast-forwards as the L2 Button option says
-	if (gmLoaded && gmLinked) {
-		now = false;
-		for (int port = 0; port < 2; port++) {
-			now |= !netplaySeen && gmL2FastForward && !gamateSwitchStart(port) &&
-			       input_state_cb((unsigned) port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2) != 0;
-		}
-	}
 	if (now == held) {
 		return;
 	}
@@ -1914,696 +1759,7 @@ static void readFastForward(void) {
 	environ_cb(RETRO_ENVIRONMENT_SET_FASTFORWARDING_OVERRIDE, &override);
 }
 
-// The Supervision's picture in a palette's four shades, which LCD Ghosting fades between: levels 0-192
-// (a shade every 64). As arqGBA has it, each pixel moves in linear light towards the new picture by a
-// share each frame, set by the LCD's time constants to darken and to lighten (the first Game Boy's
-// STN estimates, 50 and 110 ms; the Supervision's own aren't measured); 25%, 50% and 75% take that
-// share of them. Its next level is read from a table, for each level now and shade wanted.
-enum { SV_LEVELS = 3 * 64 + 1 };
-static uint16_t svColors[SV_LEVELS];
-// (Room for the widest picture: two Gamates side by side)
-static uint8_t svLevel[2 * GM_WIDTH * SV_HEIGHT], svNext[SV_LEVELS][4];
-static int svGhosting, svPaletteShown = -1, svGameChosen;
-static bool svLevelsSet;
-
-static void buildSupervisionFade(int strength) {
-	// Each level's light, from MAME's greys
-	static const int greys[4] = { 0xE0, 0xB9, 0x54, 0x12 };
-	float linear[SV_LEVELS];
-	for (int level = 0; level < SV_LEVELS; level++) {
-		int const shade = level >> 6 < 3 ? level >> 6 : 2, within = level - shade * 64;
-		float const grey = (greys[shade] * (64 - within) + greys[shade + 1] * within) / 64.0f;
-		linear[level] = powf(grey / 255.0f, 2.2f);
-	}
-	float const frame = 1000.0f / SV_FPS;
-	float const darken = 1 - expf(-frame * 4 / strength / 50), lighten = 1 - expf(-frame * 4 / strength / 110);
-	for (int now = 0; now < SV_LEVELS; now++) {
-		for (int shade = 0; shade < 4; shade++) {
-			int const wanted = shade * 64, way = wanted > now ? 1 : -1;
-			float const moved = linear[now] + (linear[wanted] - linear[now]) * (wanted > now ? darken : lighten);
-			// The level nearest that light, at least one step on
-			int next = now;
-			while (next != wanted && fabsf(linear[next + way] - moved) <= fabsf(linear[next] - moved)) {
-				next += way;
-			}
-			svNext[now][shade] = (uint8_t) (next == now && now != wanted ? now + way : next);
-		}
-	}
-}
-
-static void readSupervisionOptions(void) {
-	// Lightest to darkest, as 0xRRGGBB; the first is MAME's Supervision greys, the last its Gamate
-	static const uint32_t palettes[][4] = {
-		{ 0xE0E0E0, 0xB9B9B9, 0x545454, 0x121212 },
-		{ 0x9BBC0F, 0x8BAC0F, 0x306230, 0x0F380F },
-		{ 0xC4CFA1, 0x8B956D, 0x4D533C, 0x1F1F1F },
-		{ 0x00B581, 0x009A71, 0x00694A, 0x004F3B },
-		{ 0xF8B800, 0xC08000, 0x704800, 0x281800 },
-		{ 0x6BA64A, 0x437A63, 0x255955, 0x12424C },
-	};
-	static const struct OptionChoice paletteNames[] = {
-		{ "Grey", 0 }, { "Game Boy", 1 }, { "Game Boy Pocket", 2 }, { "Game Boy Light", 3 }, { "Amber", 4 }, { "Gamate", 5 },
-	};
-	static const struct OptionChoice ghosting[] = { { "25", 1 }, { "half", 2 }, { "75", 3 }, { "enabled", 4 } };
-	int const which = optionChoice(environ_cb, "arq_nes_sv_palette", paletteNames, 6, 0);
-	if (which != svPaletteShown) {
-		svPaletteShown = which;
-		for (int level = 0; level < SV_LEVELS; level++) {
-			int const shade = level >> 6 < 3 ? level >> 6 : 2, within = level - shade * 64;
-			uint32_t const from = palettes[which][shade], to = palettes[which][shade + 1];
-			int rgb[3];
-			for (int c = 0; c < 3; c++) {
-				int const a = (int) (from >> (16 - 8 * c) & 0xFF), b = (int) (to >> (16 - 8 * c) & 0xFF);
-				rgb[c] = (a * (64 - within) + b * within + 32) / 64;
-			}
-			svColors[level] = (uint16_t) ((rgb[0] >> 3) << 11 | (rgb[1] >> 2) << 5 | rgb[2] >> 3);
-		}
-	}
-	supervision.muted = (uint8_t) ((muted("sv_square1") ? SV_SQUARE1 : 0) | (muted("sv_square2") ? SV_SQUARE2 : 0) |
-		(muted("sv_noise") ? SV_NOISE : 0) | (muted("sv_samples") ? SV_SAMPLES : 0));
-	gamate.muted = (uint8_t) ((muted("gm_a") ? GM_CHANNEL_A : 0) | (muted("gm_b") ? GM_CHANNEL_B : 0) | (muted("gm_c") ? GM_CHANNEL_C : 0));
-	// A multicart's game chosen anew: the console restarts with it
-	const char* game = optionValue(environ_cb, "arq_nes_sv_game");
-	int const chosen = game && atoi(game) > 0 ? atoi(game) : 1;
-	if (svLoaded && supervision.games > 1 && chosen != svGameChosen) {
-		svGameChosen = chosen;
-		if ((uint32_t) (chosen - 1) % supervision.games != supervision.m.game) {
-			svPlay(&supervision, (uint32_t) (chosen - 1));
-			svShowGame();
-		}
-	}
-	int const strength = optionChoice(environ_cb, "arq_nes_sv_ghosting", ghosting, 4, 0);
-	if (strength != svGhosting) {
-		svGhosting = strength;
-		svLevelsSet = false;
-		if (strength) {
-			buildSupervisionFade(strength);
-		}
-	}
-}
-
-// A multicart's game playing: shown, and kept as the Multicart Game option (which then changes nothing)
-static void svShowGame(void) {
-	if (supervision.games < 2) {
-		return;
-	}
-	static char text[40], value[4];
-	snprintf(text, sizeof(text), "Game %u of %u", supervision.m.game + 1u, supervision.games);
-	struct retro_message message = { text, 120 };
-	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-	snprintf(value, sizeof(value), "%u", supervision.m.game + 1u);
-	struct retro_variable variable = { "arq_nes_sv_game", value };
-	if (environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &variable)) {
-		svGameChosen = (int) supervision.m.game + 1;
-	}
-}
-
-// The Gamate's memory for achievements, as the CPU sees it (player 1's with two together): its 1 KiB of
-// RAM at $0000, mirrored to $1FFF. rcheevos has no Gamate yet; this is ready for when it does.
-static void setGamateMemoryMaps(void) {
-	static struct retro_memory_descriptor descriptors[1];
-	static struct retro_memory_map map = { descriptors, 1 };
-	descriptors[0] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SYSTEM_RAM, gamate.m.ram, 0, 0x0000, 0xE000, 0x1C00, sizeof(gamate.m.ram), NULL };
-	environ_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
-	bool achievements = true;
-	environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
-}
-
-// The Supervision's memory for achievements, where rcheevos has it: RAM, registers and video RAM
-static void setSupervisionMemoryMaps(void) {
-	static struct retro_memory_descriptor descriptors[3];
-	static struct retro_memory_map map = { descriptors, 3 };
-	descriptors[0] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SYSTEM_RAM, supervision.m.ram, 0, 0x0000, 0, 0, 0x2000, NULL };
-	descriptors[1] = (struct retro_memory_descriptor) { 0, supervision.m.reg, 0, 0x2000, 0, 0, 0x2000, NULL };
-	descriptors[2] = (struct retro_memory_descriptor) { RETRO_MEMDESC_VIDEO_RAM, supervision.m.vram, 0, 0x4000, 0, 0, 0x2000, NULL };
-	environ_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
-	bool achievements = true;
-	environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
-}
-
-// The Multicart Game option's values: the cartridge's games
-static void svListGames(void) {
-	for (struct retro_core_option_v2_definition* d = optionDefinitions; d->key; d++) {
-		if (!strcmp(d->key, "arq_nes_sv_game")) {
-			static const char* const values[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
-			static const char* const labels[8] = { "Game 1", "Game 2", "Game 3", "Game 4", "Game 5", "Game 6", "Game 7", "Game 8" };
-			uint32_t const count = supervision.games > 1 && supervision.games < 8 ? supervision.games : 8;
-			for (uint32_t i = 0; i < 8; i++) {
-				d->values[i] = i < count ? (struct retro_core_option_value) { values[i], labels[i] } : (struct retro_core_option_value) { NULL, NULL };
-			}
-			optionsGive(environ_cb, &options);
-			return;
-		}
-	}
-}
-
-// A handheld's four-shade picture in the LCD Palette, faded by LCD Ghosting. A frame the frontend
-// won't show (run-ahead, fast-forward) isn't drawn, nor does it fade the LCD.
-static void showLcd(const uint8_t* picture, int width, int height, void (*decorate)(void)) {
-	int av = RETRO_AV_ENABLE_VIDEO;
-	bool dupe = false;
-	if (environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av) && !(av & RETRO_AV_ENABLE_VIDEO) &&
-		environ_cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &dupe) && dupe) {
-		video_cb(NULL, (unsigned) width, (unsigned) height, (size_t) width * sizeof(uint16_t));
-		return;
-	}
-	int const count = width * height;
-	if (!svGhosting || !svLevelsSet) {
-		for (int i = 0; i < count; i++) {
-			svLevel[i] = (uint8_t) (picture[i] * 64);
-			video[i] = svColors[svLevel[i]];
-		}
-		svLevelsSet = svGhosting != 0;
-	} else {
-		for (int i = 0; i < count; i++) {
-			svLevel[i] = svNext[svLevel[i]][picture[i]];
-			video[i] = svColors[svLevel[i]];
-		}
-	}
-	if (decorate) {
-		decorate();
-	}
-	video_cb(video, (unsigned) width, (unsigned) height, (size_t) width * sizeof(uint16_t));
-}
-
-// A Supervision frame: the NES pad's buttons (with turbo and the left stick) as the Supervision's.
-static void runSupervision(void) {
-	input_poll_cb();
-	turboFrame++;
-	readFastForward();
-	bool updated = false;
-	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
-		readInputOptions();
-		readSupervisionOptions();
-	}
-	uint8_t pad = readPad(0), buttons = 0;
-	static const uint8_t to[8] = { SV_A, SV_B, SV_SELECT, SV_START, SV_UP, SV_DOWN, SV_LEFT, SV_RIGHT };
-	for (int i = 0; i < 8; i++) {
-		buttons |= pad >> i & 1 ? to[i] : 0;
-	}
-	handheldCheatsApply();
-	svRunFrame(&supervision, buttons);
-	if (supervision.soundFrames) {
-		audio_batch_cb(supervision.sound, supervision.soundFrames);
-	}
-	showLcd(supervision.picture, SV_WIDTH, SV_HEIGHT, NULL);
-}
-
-// A Gamate's buttons: the NES pad's as the Gamate's, as for the Supervision, from the controller that
-// plays it (controller 1 plays the console the Switch Controller Combo moved it to)
-static uint8_t gamateButtons(unsigned console) {
-	unsigned const port = gmLinked && !netplaySeen ? (console + 2 - (unsigned) gmControllerFocus) % 2 : console;
-	uint8_t pad = readPad(port), buttons = 0;
-	static const uint8_t to[8] = { GM_A, GM_B, GM_SELECT, GM_START, GM_UP, GM_DOWN, GM_LEFT, GM_RIGHT };
-	for (int i = 0; i < 8; i++) {
-		buttons |= pad >> i & 1 ? to[i] : 0;
-	}
-	return buttons;
-}
-
-// The Gamate's frame picture's size: one screen, or two side by side or top and bottom
-static unsigned gamateWidth(void) {
-	return gmLinked && gmScreen == GM_SCREENS_SIDE ? 2 * GM_WIDTH : GM_WIDTH;
-}
-
-static unsigned gamateHeight(void) {
-	return gmLinked && gmScreen == GM_SCREENS_STACKED ? 2 * GM_HEIGHT : GM_HEIGHT;
-}
-
-// Link Mode and Screen Layout: Together in or out restarts both Gamates; the picture's shape follows.
-// Separate is set when the game starts.
-static void readGamateLink(bool loading) {
-	bool const linked = optionIs(environ_cb, "arq_nes_gm_link", "together");
-	static const struct OptionChoice screens[] = {
-		{ "side by side", GM_SCREENS_SIDE }, { "top and bottom", GM_SCREENS_STACKED }, { "player 1", GM_SCREENS_ONE },
-		{ "player 2", GM_SCREENS_ONE + 1 },
-	};
-	// R2 and L2 change the screens too; the option wins only when it changes
-	int const chosen = optionChoice(environ_cb, "arq_nes_gm_link_screen", screens, 4, GM_SCREENS_SIDE);
-	int const screen = chosen != gmScreenOption ? chosen : gmScreen;
-	gmScreenOption = chosen;
-	gmL2FastForward = !optionIs(environ_cb, "arq_nes_gm_link_l2", "previous screens");
-	const char* follows = optionValue(environ_cb, "arq_nes_gm_r2_follows");
-	gmR2Follows = follows && (*follows == '1' || *follows == '2') ? *follows - '1' : -1;
-	gmPlayerNumbers = !optionIs(environ_cb, "arq_nes_gm_player_numbers", "disabled");
-	static const struct OptionChoice combos[] = {
-		{ "start l2 r2", GM_SWITCH_START_L2_R2 }, { "l r a b", GM_SWITCH_L_R_A_B }, { "l3 r3", GM_SWITCH_L3_R3 },
-		{ "start l3", GM_SWITCH_START_L3 }, { "start r3", GM_SWITCH_START_R3 }, { "off", GM_SWITCH_OFF },
-	};
-	gmSwitchCombo = optionChoice(environ_cb, "arq_nes_gm_switch_controller", combos, 6, GM_SWITCH_START_L2_R2);
-	unsigned const width = gamateWidth(), height = gamateHeight();
-	if (linked != gmLinked && !loading) {
-		gmReset(&gamate);
-		gmReset(&gamateTwo);
-		struct retro_message message = { linked ? "Link Mode Together: both Gamates restart" : "Link Mode Off: the Gamate restarts", 180 };
-		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-	}
-	bool const shown = linked != gmLinked;
-	gmLinked = linked;
-	gmScreen = screen;
-	bool const reshaped = gamateWidth() != width || gamateHeight() != height;
-	svLevelsSet = svLevelsSet && !reshaped;
-	if (!loading && reshaped) {
-		struct retro_game_geometry g = { gamateWidth(), gamateHeight(), 2 * GM_WIDTH, 2 * GM_HEIGHT,
-			(float) gamateWidth() / gamateHeight() };
-		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
-	}
-	if (shown && !loading) {
-		showOptions();
-	}
-}
-
-// Link Mode Separate: this Gamate's cable to the other player's over netplay's packets. The host and
-// the first player to join are linked. Each side counts link time from when they paired and sends
-// every byte with the time it went. With Exact timing each also says how far it has got eight times a
-// frame, and neither runs more than GM_LEAD past the other: a byte from the one ahead arrives at its
-// time, one from the one behind at most GM_LEAD late (its spacing kept), as the link games need. A
-// side held at the limit waits within its frame for the other, slowing the game rather than
-// breaking it. Standard leaves each side at its own pace, a byte arriving as soon as it comes.
-static retro_netpacket_send_t gmSend;
-static retro_netpacket_poll_receive_t gmPoll;
-static bool gmPartnered, gmExact;
-static uint16_t gmPartner;
-// This Gamate's time when the two paired, and the frames run without getting past the limit
-static uint32_t gmOrigin;
-static int gmStalled;
-enum { GM_PACKET_BYTE = 1, GM_PACKET_TIME = 2 };
-enum { GM_LEAD = GM_FRAME_CYCLES };
-// Frames held at the limit before running on alone (the other player paused or gone): 3 seconds
-enum { GM_STALL_FRAMES = 180 };
-// Waiting at the limit, up to this long a frame (ms)
-enum { GM_WAIT_MS = 50 };
-
-static void put32(uint8_t* to, uint32_t value) {
-	to[0] = (uint8_t) value;
-	to[1] = (uint8_t) (value >> 8);
-	to[2] = (uint8_t) (value >> 16);
-	to[3] = (uint8_t) (value >> 24);
-}
-
-static uint32_t get32(const uint8_t* from) {
-	return (uint32_t) from[0] | (uint32_t) from[1] << 8 | (uint32_t) from[2] << 16 | (uint32_t) from[3] << 24;
-}
-
-static void gamateNetSend(void* context, uint8_t byte, uint32_t sent) {
-	(void) context;
-	if (gmSend && gmPartnered) {
-		uint8_t packet[6] = { GM_PACKET_BYTE, byte };
-		put32(packet + 2, sent - gmOrigin);
-		gmSend(RETRO_NETPACKET_RELIABLE | RETRO_NETPACKET_FLUSH_HINT, packet, sizeof(packet), gmPartner);
-	}
-}
-
-static void gamateNetTime(void) {
-	if (gmSend && gmPartnered && gmExact) {
-		uint8_t packet[5] = { GM_PACKET_TIME };
-		put32(packet + 1, gmNow(&gamate) - gmOrigin);
-		gmSend(RETRO_NETPACKET_RELIABLE | RETRO_NETPACKET_FLUSH_HINT, packet, sizeof(packet), gmPartner);
-	}
-}
-
-// Linked from now: link time starts here, and with Exact the limit waits for the other's first word
-static void gamatePaired(void) {
-	gmPartnered = true;
-	gmOrigin = gmNow(&gamate);
-	gmStalled = 0;
-	gamate.incomingCount = 0;
-	gamate.haveLast = false;
-	gamate.limited = gmExact;
-	gamate.limit = gmNow(&gamate) + GM_LEAD;
-	gamateNetTime();
-}
-
-static void gamateUnpaired(void) {
-	gmPartnered = false;
-	gamate.incomingCount = 0;
-	gamate.limited = false;
-}
-
-static void gamateNetPoll(void* context) {
-	(void) context;
-	if (gmPoll) {
-		gmPoll();
-	}
-	gamateNetTime();
-}
-
-// At the limit: waiting for the other Gamate, up to GM_WAIT_MS in a frame
-static struct timespec gmWaitStart;
-static bool gmWaitStarted;
-
-static bool gamateNetWait(void* context) {
-	(void) context;
-	if (!gmPoll) {
-		return false;
-	}
-	struct timespec now;
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	if (!gmWaitStarted) {
-		gmWaitStart = now;
-		gmWaitStarted = true;
-	}
-	long const waited = (now.tv_sec - gmWaitStart.tv_sec) * 1000000L + (now.tv_nsec - gmWaitStart.tv_nsec) / 1000;
-	if (waited > GM_WAIT_MS * 1000L) {
-		return false;
-	}
-	struct timespec const nap = { 0, 200000 };
-	nanosleep(&nap, NULL);
-	gmPoll();
-	return true;
-}
-
-static void RETRO_CALLCONV gamateNetStart(uint16_t self, retro_netpacket_send_t send, retro_netpacket_poll_receive_t poll) {
-	gmSend = send;
-	gmPoll = poll;
-	gmPartner = 0;
-	// A player who joins is linked to the host; the host waits for the first to join
-	if (self != 0) {
-		gamatePaired();
-	} else {
-		gamateUnpaired();
-	}
-	struct retro_message message = { self ? "Gamate link cable: joined to the host's Gamate" : "Gamate link cable: waiting for a player to join", 240 };
-	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-}
-
-static void RETRO_CALLCONV gamateNetReceive(const void* data, size_t size, uint16_t from) {
-	const uint8_t* packet = data;
-	if (!gmPartnered || from != gmPartner || !size) {
-		return;
-	}
-	if (packet[0] == GM_PACKET_BYTE && size >= 6) {
-		uint32_t const sent = gmOrigin + get32(packet + 2);
-		gmLinkReceive(&gamate, packet[1], sent, gmExact ? sent : gmNow(&gamate));
-	} else if (packet[0] == GM_PACKET_TIME && size >= 5 && gmExact) {
-		uint32_t const limit = gmOrigin + get32(packet + 1) + GM_LEAD;
-		if (!gamate.limited || (int32_t) (limit - gamate.limit) > 0) {
-			gamate.limit = limit;
-		}
-		gamate.limited = true;
-	}
-}
-
-static void RETRO_CALLCONV gamateNetStop(void) {
-	gmSend = NULL;
-	gmPoll = NULL;
-	gamateUnpaired();
-}
-
-static bool RETRO_CALLCONV gamateNetConnected(uint16_t player) {
-	if (gmPartnered) {
-		return false;
-	}
-	gmPartner = player;
-	gamatePaired();
-	struct retro_message message = { "Gamate link cable: a player joined", 180 };
-	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-	return true;
-}
-
-static void RETRO_CALLCONV gamateNetDisconnected(uint16_t player) {
-	if (gmPartnered && player == gmPartner) {
-		gamateUnpaired();
-		struct retro_message message = { "Gamate link cable: the other player left", 180 };
-		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-	}
-}
-
-// Netplay's packets for Link Mode Separate, else (NULL) its usual netplay. The version names the
-// timing, so RetroArch pairs only players who chose the same.
-static void gamateNetplay(bool separate, bool exact) {
-	static const struct retro_netpacket_callback exactCallbacks = {
-		gamateNetStart, gamateNetReceive, gamateNetStop, NULL, gamateNetConnected, gamateNetDisconnected,
-		"arqNES Gamate link 3 exact",
-	};
-	static const struct retro_netpacket_callback standardCallbacks = {
-		gamateNetStart, gamateNetReceive, gamateNetStop, NULL, gamateNetConnected, gamateNetDisconnected,
-		"arqNES Gamate link 3 standard",
-	};
-	gmSeparate = separate;
-	gmExact = separate && exact;
-	gamate.send = separate ? gamateNetSend : NULL;
-	gamate.poll = separate ? gamateNetPoll : NULL;
-	gamate.wait = gmExact ? gamateNetWait : NULL;
-	gamate.limited = false;
-	gamate.midFrame = false;
-	environ_cb(RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE, !separate ? NULL : exact ? (void*) &exactCallbacks : (void*) &standardCallbacks);
-}
-
-// RetroArch after 1.22.2 says which netplay client this device is: 0 the host, then the devices that
-// joined, each playing the player of its number. Not asked again in a game once it hasn't known.
-#ifndef RETRO_ENVIRONMENT_GET_NETPLAY_CLIENT_INDEX
-#define RETRO_ENVIRONMENT_GET_NETPLAY_CLIENT_INDEX (82 | RETRO_ENVIRONMENT_EXPERIMENTAL)
-#endif
-static bool gmClientUnknown;
-
-// This device's session tag, made once netplay is seen: the time, the processor time used and where this
-// core sits in memory, which differ from one device to the next
-static void gamateTagSession(void) {
-	while (netplaySeen && !gmSessionTag) {
-		gmSessionTag = (uint32_t) time(NULL) * 2654435761u ^ (uint32_t) clock() ^ (uint32_t) (uintptr_t) &gmSessionTag;
-	}
-}
-
-// A frame RetroArch runs again and doesn't show (run-ahead): buttons aren't taken as new presses
-static bool gamateRerunning(void) {
-	int av = RETRO_AV_ENABLE_VIDEO;
-	return environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av) && !(av & RETRO_AV_ENABLE_VIDEO);
-}
-
-// The Switch Controller Combo's buttons, and whether controller 1 holds them (outside netplay)
-static const struct {
-	int count;
-	unsigned buttons[3];
-} gmCombos[] = {
-	[GM_SWITCH_START_L2_R2] = { 3, { RETRO_DEVICE_ID_JOYPAD_START, RETRO_DEVICE_ID_JOYPAD_L2, RETRO_DEVICE_ID_JOYPAD_R2 } },
-	[GM_SWITCH_L_R_A_B] = { 3, { RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_R, RETRO_DEVICE_ID_JOYPAD_A } },
-	[GM_SWITCH_L3_R3] = { 2, { RETRO_DEVICE_ID_JOYPAD_L3, RETRO_DEVICE_ID_JOYPAD_R3 } },
-	[GM_SWITCH_START_L3] = { 2, { RETRO_DEVICE_ID_JOYPAD_START, RETRO_DEVICE_ID_JOYPAD_L3 } },
-	[GM_SWITCH_START_R3] = { 2, { RETRO_DEVICE_ID_JOYPAD_START, RETRO_DEVICE_ID_JOYPAD_R3 } },
-};
-
-static bool gamateSwitchHeld(void) {
-	if (gmSwitchCombo == GM_SWITCH_OFF || netplaySeen) {
-		return false;
-	}
-	for (int k = 0; k < gmCombos[gmSwitchCombo].count; k++) {
-		if (!input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, gmCombos[gmSwitchCombo].buttons[k])) {
-			return false;
-		}
-	}
-	// L + R + A + B: B too
-	return gmSwitchCombo != GM_SWITCH_L_R_A_B || input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B);
-}
-
-// Controller 1 holding Start with the combo on Start + L2 + R2: its L2 and R2 only switch
-static bool gamateSwitchStart(int port) {
-	return gmSwitchCombo == GM_SWITCH_START_L2_R2 && port == 0 && !netplaySeen &&
-	       input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START);
-}
-
-static void gamateNotify(const char* text) {
-	struct retro_message message = { text, 120 };
-	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-}
-
-// The Switch Controller Combo on controller 1 moves it to the next console
-static void readGamateControllerSwitch(void) {
-	static bool held;
-	if (gamateRerunning()) {
-		return;
-	}
-	if (netplaySeen) {
-		gmControllerFocus = 0;
-	}
-	bool const now = gamateSwitchHeld();
-	bool const pressed = now && !held;
-	held = now;
-	if (pressed) {
-		gmControllerFocus = (gmControllerFocus + 1) % 2;
-		static char name[48];
-		snprintf(name, sizeof(name), "Controller 1: Player %d's Console", gmControllerFocus + 1);
-		gamateNotify(name);
-	}
-}
-
-// R2 moves to the next way of showing the screens, and L2 back unless it fast-forwards. In netplay
-// each device shows the screens its own way, changed by one player's L2 and R2: Screen Layout
-// Control's player, or with Auto this device's own, which RetroArch after 1.22.2 says; with one that
-// doesn't, the host's player 1, or player 2 on a device that joined.
-static void readGamateScreenKeys(void) {
-	static bool held[2][2];
-	if (gamateRerunning()) {
-		return;
-	}
-	bool const netplay = netplaySeen;
-	int here = gmJoined ? 1 : 0;
-	unsigned client = 0;
-	if (gmR2Follows >= 0) {
-		here = gmR2Follows;
-	} else if (netplay && !gmClientUnknown) {
-		if (environ_cb(RETRO_ENVIRONMENT_GET_NETPLAY_CLIENT_INDEX, &client)) {
-			here = client < 2 && !(client == 0 && gmJoined) ? (int) client : here;
-		} else {
-			gmClientUnknown = true;
-		}
-	}
-	int step = 0;
-	for (int port = 0; port < 2; port++) {
-		if (netplay && port != here) {
-			continue;
-		}
-		for (int k = netplay || !gmL2FastForward ? 0 : 1; k < 2; k++) {
-			bool const now = !gamateSwitchStart(port) &&
-			                 input_state_cb((unsigned) port, RETRO_DEVICE_JOYPAD, 0, k ? RETRO_DEVICE_ID_JOYPAD_R2 : RETRO_DEVICE_ID_JOYPAD_L2);
-			if (now && !held[port][k]) {
-				step += k ? 1 : -1;
-			}
-			held[port][k] = now;
-		}
-	}
-	if (!step) {
-		return;
-	}
-	gmScreen = ((gmScreen + step) % 4 + 4) % 4;
-	svLevelsSet = false;
-	struct retro_game_geometry g = { gamateWidth(), gamateHeight(), 2 * GM_WIDTH, 2 * GM_HEIGHT, (float) gamateWidth() / gamateHeight() };
-	environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
-	static const char* const names[4] = { "Side by Side", "Top and Bottom", "Player 1 Only", "Player 2 Only" };
-	gamateNotify(names[gmScreen]);
-}
-
-// Show Player Numbers: each player's number in a small badge, faintly, at the top left of their screen,
-// as arqGBA draws it
-static uint16_t blend565(uint16_t was, uint32_t color, int alpha) {
-	int const r = (was >> 11) << 3, g = (was >> 5 & 63) << 2, b = (was & 31) << 3;
-	int const cr = (int) (color >> 16 & 0xFF), cg = (int) (color >> 8 & 0xFF), cb = (int) (color & 0xFF);
-	int const nr = (r * (256 - alpha) + cr * alpha) >> 8, ng = (g * (256 - alpha) + cg * alpha) >> 8, nb = (b * (256 - alpha) + cb * alpha) >> 8;
-	return (uint16_t) ((nr >> 3) << 11 | (ng >> 2) << 5 | nb >> 3);
-}
-
-static void numberScreen(uint16_t* corner, int pitch, int player) {
-	static const uint8_t glyphs[3][7] = {
-		{ 0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10 }, { 0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E },
-		{ 0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F },
-	};
-	static const uint32_t colors[2] = { 0x2F6FE0, 0xD83C3C };
-	uint32_t const fill = colors[player], edge = (fill >> 1) & 0x7F7F7F;
-	int const width = 15, height = 11;
-	for (int y = 0; y < height; y++) {
-		for (int x = 0; x < width; x++) {
-			if ((x == 0 || x == width - 1) && (y == 0 || y == height - 1)) {
-				continue;
-			}
-			bool const border = x == 0 || y == 0 || x == width - 1 || y == height - 1;
-			int const gx = x - 2, gy = y - 2, glyph = gx < 5 ? 0 : 1, column = glyph ? gx - 6 : gx;
-			bool const dot = !border && gy >= 0 && gy < 7 && column >= 0 && column < 5 && (gx < 5 || gx > 5) &&
-			                 glyphs[glyph ? player + 1 : 0][gy] >> (4 - column) & 1;
-			uint16_t* at = corner + (y + 2) * pitch + (x + 2);
-			*at = dot ? blend565(*at, 0xFFFFFF, 170) : blend565(*at, border ? edge : fill, border ? 110 : 90);
-		}
-	}
-}
-
-static void numberGamates(void) {
-	if (!gmPlayerNumbers) {
-		return;
-	}
-	switch (gmScreen) {
-	case GM_SCREENS_SIDE:
-		numberScreen(video, 2 * GM_WIDTH, 0);
-		numberScreen(video + GM_WIDTH, 2 * GM_WIDTH, 1);
-		break;
-	case GM_SCREENS_STACKED:
-		numberScreen(video, GM_WIDTH, 0);
-		numberScreen(video + GM_WIDTH * GM_HEIGHT, GM_WIDTH, 1);
-		break;
-	default:
-		numberScreen(video, GM_WIDTH, gmScreen - GM_SCREENS_ONE);
-		break;
-	}
-}
-
-// A Gamate frame: the NES pad's buttons as the Gamate's, as for the Supervision; with the link cable,
-// both Gamates, controller 2 the second's
-static void runGamate(void) {
-	input_poll_cb();
-	turboFrame++;
-	readFastForward();
-	bool updated = false;
-	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
-		readInputOptions();
-		readSupervisionOptions();
-		readGamateLink(false);
-	}
-	if (gmLinked) {
-		readGamateControllerSwitch();
-		readGamateScreenKeys();
-	}
-	handheldCheatsApply();
-	if (!gmLinked) {
-		gmWaitStarted = false;
-		bool const whole = gmRunFrame(&gamate, gamateButtons(0));
-		if (gamate.soundFrames) {
-			audio_batch_cb(gamate.sound, gamate.soundFrames);
-		}
-		// Held at Exact timing's limit: the last picture again; and if that lasts, on alone
-		gmStalled = whole ? 0 : gmStalled + 1;
-		if (gmStalled > GM_STALL_FRAMES) {
-			gamate.limited = false;
-			gmStalled = 0;
-			struct retro_message message = { "Gamate link cable: the other player isn't answering", 180 };
-			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-		}
-		bool dupe = false;
-		if (!whole && environ_cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &dupe) && dupe) {
-			video_cb(NULL, GM_WIDTH, GM_HEIGHT, GM_WIDTH * sizeof(uint16_t));
-			return;
-		}
-		showLcd(gamate.picture, GM_WIDTH, GM_HEIGHT, NULL);
-		return;
-	}
-	gmRunLinked(&gamate, &gamateTwo, gamateButtons(0), gamateButtons(1));
-	if (gmScreen >= GM_SCREENS_ONE) {
-		const struct Gamate* shown = gmScreen == GM_SCREENS_ONE ? &gamate : &gamateTwo;
-		if (shown->soundFrames) {
-			audio_batch_cb(shown->sound, (size_t) shown->soundFrames);
-		}
-		showLcd(shown->picture, GM_WIDTH, GM_HEIGHT, numberGamates);
-		return;
-	}
-	// Both: the sound mixed, the screens side by side or top and bottom
-	static int16_t mixed[sizeof(gamate.sound) / sizeof(*gamate.sound)];
-	int const frames = gamate.soundFrames < gamateTwo.soundFrames ? gamate.soundFrames : gamateTwo.soundFrames;
-	for (int i = 0; i < 2 * frames; i++) {
-		mixed[i] = (int16_t) ((gamate.sound[i] + gamateTwo.sound[i]) / 2);
-	}
-	if (frames) {
-		audio_batch_cb(mixed, (size_t) frames);
-	}
-	static uint8_t both[2 * GM_WIDTH * GM_HEIGHT];
-	if (gmScreen == GM_SCREENS_STACKED) {
-		memcpy(both, gamate.picture, sizeof(gamate.picture));
-		memcpy(both + GM_WIDTH * GM_HEIGHT, gamateTwo.picture, sizeof(gamateTwo.picture));
-		showLcd(both, GM_WIDTH, 2 * GM_HEIGHT, numberGamates);
-		return;
-	}
-	for (int y = 0; y < GM_HEIGHT; y++) {
-		memcpy(both + y * 2 * GM_WIDTH, gamate.picture + y * GM_WIDTH, GM_WIDTH);
-		memcpy(both + y * 2 * GM_WIDTH + GM_WIDTH, gamateTwo.picture + y * GM_WIDTH, GM_WIDTH);
-	}
-	showLcd(both, 2 * GM_WIDTH, GM_HEIGHT, numberGamates);
-}
-
 void retro_run(void) {
-	if (svLoaded) {
-		runSupervision();
-		return;
-	}
-	if (gmLoaded) {
-		runGamate();
-		return;
-	}
 	saveBlockSync();
 	if (parLoaded) {
 		parWriteSave(false);
@@ -3691,39 +2847,6 @@ static uint8_t* cartridgeRead(const char* path, size_t* size) {
 	return data;
 }
 
-// The Gamate's BIOS (4 KiB) from the system folder: either of its two versions, by MAME's names (loose
-// or in its gamate.zip) or No-Intro's (loose or each in its own zip); NULL without it
-static uint8_t* gamateBios(void) {
-	const char* system = NULL;
-	if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system) || !system) {
-		return NULL;
-	}
-	// Each file, and the archive it may be in
-	static const char* const places[][2] = {
-		{ "gamate_bios_umc.bin", "gamate.zip" },
-		{ "gamate_bios_bit.bin", "gamate.zip" },
-		{ "[BIOS] Gamate (World).bin", "[BIOS] Gamate (World).zip" },
-		{ "[BIOS] Gamate (World) (Rev 1).bin", "[BIOS] Gamate (World) (Rev 1).zip" },
-		{ "gamate_bios_swk.bin", "gamate.zip" },
-	};
-	char path[4096];
-	for (size_t i = 0; i < sizeof(places) / sizeof(*places); i++) {
-		size_t size = 0;
-		snprintf(path, sizeof(path), "%s/%s", system, places[i][0]);
-		uint8_t* data = path_is_valid(path) ? readFile(path, &size) : NULL;
-		if (!data || size != GM_BIOS_SIZE) {
-			free(data);
-			snprintf(path, sizeof(path), "%s/%s", system, places[i][1]);
-			data = path_is_valid(path) ? archiveRead(path, places[i][0], &size) : NULL;
-		}
-		if (data && size == GM_BIOS_SIZE) {
-			return data;
-		}
-		free(data);
-	}
-	return NULL;
-}
-
 // The Game Genie in the system folder, or NULL
 static uint8_t* genieFind(size_t* size) {
 	static const char* const names[] = {
@@ -3828,74 +2951,6 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	giveDescriptors();
-
-	// A Supervision game, by its extension (.sv, or .ws as MAME also takes)
-	svLoaded = false;
-	gmLoaded = false;
-	handheldCheatCount = 0;
-	const char* dot = strrchr(contentName, '.');
-	if (!empty && dot && (!strcasecmp(dot, ".sv") || !strcasecmp(dot, ".ws"))) {
-		const uint8_t* data;
-		size_t size;
-		free(unpacked);
-		unpacked = NULL;
-		if (!unpack(game, &data, &size) || !svLoad(&supervision, data, size)) {
-			struct retro_message message = { "arqNES: this Supervision game couldn't be loaded", 360 };
-			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-			return false;
-		}
-		svLoaded = true;
-		svLevelsSet = false;
-		svGameChosen = 0;
-		if (supervision.games > 1) {
-			svListGames();
-		}
-		setSupervisionMemoryMaps();
-		readInputOptions();
-		readSupervisionOptions();
-		showOptions();
-		return true;
-	}
-
-	// A Gamate game, by its extension (.bin, as No-Intro and MAME's lists have them), with the BIOS
-	if (!empty && dot && !strcasecmp(dot, ".bin")) {
-		const uint8_t* data;
-		size_t size;
-		free(unpacked);
-		unpacked = NULL;
-		uint8_t* bios = gamateBios();
-		if (!bios) {
-			struct retro_message message = { "arqNES: the Gamate needs its BIOS in the system folder: gamate_bios_umc.bin, "
-				"gamate_bios_bit.bin, gamate_bios_swk.bin, gamate.zip or [BIOS] Gamate (World).bin", 480 };
-			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-			return false;
-		}
-		// The second Gamate switched on 65536 cycles (1.8 frames) after the first: half the BIOS's
-		// 8-tick wait, which a game's link handshake can have to fall within either way
-		gamateTwo.switchedOnLater = 65536;
-		bool const ok = unpack(game, &data, &size) && gmLoad(&gamate, bios, data, size) && gmLoad(&gamateTwo, bios, data, size);
-		free(bios);
-		if (!ok) {
-			struct retro_message message = { "arqNES: this Gamate game couldn't be loaded", 360 };
-			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-			return false;
-		}
-		gmLoaded = true;
-		setGamateMemoryMaps();
-		svLevelsSet = false;
-		gmLinked = false;
-		gmClientUnknown = false;
-		gmScreenOption = -1;
-		gmControllerFocus = 0;
-		gmSessionTag = 0;
-		gmJoined = false;
-		readGamateLink(true);
-		gamateNetplay(optionIs(environ_cb, "arq_nes_gm_link", "separate"), optionIs(environ_cb, "arq_nes_gm_link_timing", "exact"));
-		readInputOptions();
-		readSupervisionOptions();
-		showOptions();
-		return true;
-	}
 
 	nesInit(&nes);
 	nes.audioOut = audio;
@@ -4032,24 +3087,6 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 }
 
 void retro_unload_game(void) {
-	if (gmLoaded) {
-		gamateNetplay(false, false);
-		gmUnload(&gamate);
-		gmUnload(&gamateTwo);
-		gmLoaded = false;
-		free(unpacked);
-		unpacked = NULL;
-		showOptions();
-		return;
-	}
-	if (svLoaded) {
-		svUnload(&supervision);
-		svLoaded = false;
-		free(unpacked);
-		unpacked = NULL;
-		showOptions();
-		return;
-	}
 	useSensor(-1);
 	if (parLoaded) {
 		parWriteSave(true);
@@ -4075,21 +3112,12 @@ void retro_unload_game(void) {
 }
 
 unsigned retro_get_region(void) {
-	if (svLoaded || gmLoaded) {
-		return RETRO_REGION_NTSC;
-	}
 	return nes.region == REGION_NTSC ? RETRO_REGION_NTSC : RETRO_REGION_PAL;
 }
 
 // A DualSystem's state: both boards', then the RAM they share, the second's last picture and the one
 // it's drawing (its frames run out of step with the main board's)
 size_t retro_serialize_size(void) {
-	if (svLoaded) {
-		return svStateSize();
-	}
-	if (gmLoaded) {
-		return 2 * gmStateSize() + sizeof(gmSessionTag);
-	}
 	if (!loaded) {
 		return 0;
 	}
@@ -4098,23 +3126,6 @@ size_t retro_serialize_size(void) {
 
 bool retro_serialize(void* data, size_t size) {
 	checkNetplay();
-	if (svLoaded) {
-		if (size < svStateSize()) {
-			return false;
-		}
-		svSave(&supervision, data);
-		return true;
-	}
-	if (gmLoaded) {
-		if (size < 2 * gmStateSize() + sizeof(gmSessionTag)) {
-			return false;
-		}
-		gamateTagSession();
-		gmSave(&gamate, data);
-		gmSave(&gamateTwo, (uint8_t*) data + gmStateSize());
-		memcpy((uint8_t*) data + 2 * gmStateSize(), &gmSessionTag, sizeof(gmSessionTag));
-		return true;
-	}
 	if (!loaded || size < retro_serialize_size()) {
 		return false;
 	}
@@ -4130,27 +3141,6 @@ bool retro_serialize(void* data, size_t size) {
 
 bool retro_unserialize(const void* data, size_t size) {
 	checkNetplay();
-	if (svLoaded) {
-		return svLoadState(&supervision, data, size);
-	}
-	if (gmLoaded) {
-		if (size < 2 * gmStateSize() + sizeof(gmSessionTag) || !gmLoadState(&gamate, data, gmStateSize()) ||
-			!gmLoadState(&gamateTwo, (const uint8_t*) data + gmStateSize(), gmStateSize())) {
-			return false;
-		}
-		// A state of another device's session, loaded by netplay: this device joined it. One loaded by
-		// hand in netplay keeps this device's own tag.
-		uint32_t tag;
-		memcpy(&tag, (const uint8_t*) data + 2 * gmStateSize(), sizeof(tag));
-		int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
-		bool const byNetplay = environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context) && context == RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
-		if (!netplaySeen || byNetplay) {
-			gamateTagSession();
-			gmJoined |= netplaySeen && tag != gmSessionTag;
-			gmSessionTag = tag;
-		}
-		return true;
-	}
 	if (!loaded) {
 		return false;
 	}
@@ -4176,68 +3166,12 @@ bool retro_unserialize(const void* data, size_t size) {
 	return true;
 }
 
-// A code's writes, each "AAAA:VV" (or with a space or =, or "AAAAVV" alone), several joined by +; false
-// if one isn't understood or there's no room
-static bool handheldCheatAdd(const char* code) {
-	while (*code) {
-		char* end;
-		unsigned long address = strtoul(code, &end, 16), value;
-		if (end - code == 6 && address <= 0xffffff) {
-			value = address & 0xff;
-			address >>= 8;
-		} else if (end - code >= 1 && end - code <= 4 && (*end == ':' || *end == ' ' || *end == '=')) {
-			const char* digits = end + 1;
-			value = strtoul(digits, &end, 16);
-			if (end == digits || end - digits > 2) {
-				return false;
-			}
-		} else {
-			return false;
-		}
-		if (address > 0xffff || handheldCheatCount == HANDHELD_CHEATS) {
-			return false;
-		}
-		handheldCheats[handheldCheatCount].address = (uint16_t) address;
-		handheldCheats[handheldCheatCount++].value = (uint8_t) value;
-		while (*end == ' ' || *end == '+') {
-			end++;
-		}
-		code = end;
-	}
-	return true;
-}
-
-// Before a frame: the cheats into RAM, the only memory they can change
-static void handheldCheatsApply(void) {
-	for (int i = 0; i < handheldCheatCount; i++) {
-		uint16_t const a = handheldCheats[i].address;
-		if (a < 0x2000) {
-			if (svLoaded) {
-				supervision.m.ram[a] = handheldCheats[i].value;
-			} else {
-				gamate.m.ram[a & 0x3ff] = gamateTwo.m.ram[a & 0x3ff] = handheldCheats[i].value;
-			}
-		}
-	}
-}
-
 void retro_cheat_reset(void) {
-	if (svLoaded || gmLoaded) {
-		handheldCheatCount = 0;
-		return;
-	}
 	nesCheatClear(&nes);
 }
 
 void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 	(void) index;
-	if (svLoaded || gmLoaded) {
-		if (enabled && code && !handheldCheatAdd(code)) {
-			struct retro_message message = { "arqNES: a cheat code wasn't understood (AAAA:VV writes VV to RAM at AAAA)", 240 };
-			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-		}
-		return;
-	}
 	if (enabled && code && !nesCheatAdd(&nes, code)) {
 		struct retro_message message = { "arqNES: a cheat code wasn't understood", 180 };
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
@@ -4245,12 +3179,6 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 }
 
 void* retro_get_memory_data(unsigned id) {
-	if (svLoaded) {
-		return id == RETRO_MEMORY_SYSTEM_RAM ? supervision.m.ram : id == RETRO_MEMORY_VIDEO_RAM ? supervision.m.vram : NULL;
-	}
-	if (gmLoaded) {
-		return id == RETRO_MEMORY_SYSTEM_RAM ? gamate.m.ram : id == RETRO_MEMORY_VIDEO_RAM ? gamate.m.vram : NULL;
-	}
 	switch (id) {
 	case RETRO_MEMORY_SAVE_RAM:
 		// The game on top under a Pro Action Replay keeps its own save
@@ -4273,12 +3201,6 @@ void* retro_get_memory_data(unsigned id) {
 }
 
 size_t retro_get_memory_size(unsigned id) {
-	if (svLoaded) {
-		return id == RETRO_MEMORY_SYSTEM_RAM ? sizeof(supervision.m.ram) : id == RETRO_MEMORY_VIDEO_RAM ? sizeof(supervision.m.vram) : 0;
-	}
-	if (gmLoaded) {
-		return id == RETRO_MEMORY_SYSTEM_RAM ? sizeof(gamate.m.ram) : id == RETRO_MEMORY_VIDEO_RAM ? sizeof(gamate.m.vram) : 0;
-	}
 	switch (id) {
 	case RETRO_MEMORY_SAVE_RAM:
 		if (parLoaded) {

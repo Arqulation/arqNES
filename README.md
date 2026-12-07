@@ -15,7 +15,7 @@ desktops.
 - **Your own games.** arqNES comes with no games and doesn't download any. Play only games you own,
   dumped from your own cartridges or bought legally. arqNES doesn't support or promote piracy.
 - **Nothing is shared in netplay.** Each player needs their own copy of the game, and of the Disk
-  System BIOS for disk games or the Gamate BIOS for Gamate games.
+  System BIOS for disk games.
 - **Not Nintendo.** arqNES is an independent project, not affiliated with or endorsed by Nintendo.
   Nintendo Entertainment System, Famicom, Famicom Disk System, VS. System and PlayChoice-10 are
   trademarks of Nintendo, and the Disk System BIOS is Nintendo's copyright.
@@ -61,33 +61,9 @@ desktops.
     starts the game again with them, as on the hardware), including the bus conflicts some codes rely
     on (NESdev, Game Genie).
 - Games inside `.zip` and `.7z` archives. RetroArch unpacks them, so achievements recognize the game.
-- Watara Supervision games (`.sv`, or `.ws`): its 65C02, 160x160 four-shade LCD, two square channels,
-  noise, sample DMA, video DMA and timer, ported from MAME's driver, and cartridges up to 512 KB. A
-  multicart without a menu (a game in every 64 KB) starts on the Multicart Game chosen, and Reset moves
-  to the next. Its shades come in greys, the Gamate's green, a Game Boy's colors or amber (LCD
-  Palette), with optional LCD ghosting, and Channel Selection switches its four sound channels.
-  Achievements see its RAM, registers and video RAM. Turbo A and B, Left Stick as D-Pad, save states,
-  run-ahead and netplay work as for the NES; the NES options are hidden while one runs.
-- Gamate games (`.bin`), with its BIOS in the system folder: MAME's `gamate_bios_umc.bin` or
-  `gamate_bios_bit.bin` or `gamate_bios_swk.bin` (loose or in `gamate.zip`), or No-Intro's
-  `[BIOS] Gamate (World).bin` or its Rev 1 (loose or zipped). Its CPU (an NCR 65CX02, which acts as an NMOS 6502), 160x150 four-shade
-  LCD with its scrolling and window (each bit plane read as the LCD takes it), the AY-3-8910's three
-  channels, noise and 16-step envelope in stereo, the timer, and plain, banked and 4 in 1 cartridges
-  with their protection check, ported from MAME's driver and Kevin Horton's notes. Link Mode links
-  two Gamates for the games two can play over the cable, as arqGBA does (Off by default). Together,
-  the mode for netplay, runs both Gamates on every device, the second on controller 2 or the second
-  netplay player. As arqGBA does: Screen Layout shows both side by side (the default), top and
-  bottom, or one player's; R2 goes to the next layout and L2 back (or fast-forwards, as L2 Button
-  says), each change named on screen; in netplay each device changes its own screens with its own
-  player's L2 and R2 (RetroArch after 1.22.2 says which player; with 1.22.2 and before, a device that
-  joined is player 2), or one chosen player's with Screen Layout Control. Switch Controller Combo
-  (Start + L2 + R2) moves controller 1 to the other Gamate outside netplay, and Show Player Numbers
-  marks each screen P1 or P2. Separate runs one Gamate per device over netplay's packets
-  (both players pick it before the game starts), with Gamate Link Timing as arqGBA's Game Boy has
-  it: Standard, each at its own pace, smooth for games that wait for each other; or Exact, the two
-  kept within a frame of each other like a real cable, slower over Wi-Fi. LCD Palette, LCD Ghosting
-  and Channel Selection work as for the Supervision, and save states, run-ahead and netplay as for
-  the NES. Cheats for both handhelds write RAM: `AAAA:VV` (or `AAAAVV`), several joined by `+`.
+
+Up to 1.5, armNES also ran Watara Supervision and Gamate games. They're now in
+[arqMOS](https://github.com/Arqulation/arqMOS), which plays them exactly as armNES did.
 
 ## Controls
 
@@ -97,8 +73,8 @@ desktops.
 | X, Y | Turbo A, turbo B, once every Turbo Button Period |
 | R | Zapper trigger, when it aims with the right stick |
 | L | Zapper trigger off the screen, when it aims with the right stick |
-| R2 | Fast-forward while held; with two Gamates together, the next screen layout |
-| L2 | Zapper fine aim: the further it's pulled, the slower the crosshair moves; with two Gamates together, fast-forward or the previous screen layout (L2 Button) |
+| R2 | Fast-forward while held |
+| L2 | Zapper fine aim: the further it's pulled, the slower the crosshair moves |
 | R3 | Zapper: centers the crosshair; with Zapper Motion, how the device is held becomes the middle |
 | L3 | On Disk System games, takes the disk out, then puts the next side in; VS. System service button; on controller 2, the Famicom's microphone; on Datach games, a barcode swipe |
 | Left stick | The D-pad too, unless Left Stick as D-Pad is off |
@@ -379,16 +355,6 @@ the last frame; `coretest <core> <rom>` drives any libretro core and checks its 
   counters.
 - Overclock gives games extra CPU time each frame; a few games misbehave with it.
 - The app's netplay connects only to another arq_nes, not to RetroArch.
-- Supervision: how a multicart without a menu picks its game on the hardware isn't known, so the
-  Multicart Game option and Reset pick it. There's no link cable.
-- Gamate: Link Mode Separate can't stand in for the cable over Wi-Fi. The games expect each byte
-  within about a frame, and the network takes about that long. Between a Raspberry Pi 5 and a handheld
-  (16-49 ms ping), a game that waits for every answer played at about 79% speed with Standard timing
-  and 90% with Exact; one that trades bytes every frame lost its two Gamates' agreement mid-match with
-  either; and one that gives the other Gamate about 3.6 frames to answer the start of a two-player
-  game started two players 1 time in 3 with Exact, never with Standard. Together, which runs both
-  Gamates on each device and sends only the buttons through netplay's rollback, played all of them at
-  full speed.
 
 ## Credits
 
@@ -402,12 +368,6 @@ Code taken from other projects, each under its own license (see License):
 - **emu2413** (Mitsutaka Okazaki, MIT): VRC7 sound, in `src/sound/`.
 - **MAME** (BSD-3-Clause): the chip layouts of the VS. System and PlayChoice-10 sets, in
   `src/arcade-sets.inc`.
-- **MAME's Supervision driver** (Peter Trauner, GPL-2.0-or-later): the Supervision's registers,
-  screen and sound, in `src/supervision/supervision.c`.
-- **MAME's Gamate driver** (Peter Trauner, GPL-2.0-or-later) and its video, cartridge and protection
-  devices (David Haywood, Peter Wilhelmsen, Kevin Horton; BSD-3-Clause): the Gamate's memory map,
-  timer, screen, banking and protection, in `src/gamate/gamate.c`. Its sound is arqNES's AY-3-8910
-  (the Sunsoft 5B's), with the AY's own levels and 16-step envelope.
 - **RetroArch** (MIT, public domain): libretro-common, the LZMA SDK and rcheevos, in Arqulators'
   `deps/`.
 - **stb_truetype** (Sean Barrett, public domain or MIT): the app's text, in Arqulators' `app/`.
@@ -415,14 +375,9 @@ Code taken from other projects, each under its own license (see License):
   OFL-1.1: the app's and the NSF player's fonts.
 
 Read for how the hardware behaves, without code taken: **Mesen** (the VS. System boards and their
-protection, DualSystem wiring, and several unlicensed boards), the **NESdev Wiki**, and **Nestopia**;
-for the Supervision, Kevin Horton's reverse engineering notes (the video DMA) and the **MiSTer
-SuperVision core** (how cartridges over 128 KB bank); for the Gamate, Kevin Horton's "Gamate Inside"
-(open bus, the timer's acknowledge, the LCD's passes, the AY's envelope and the link port's UART).
+protection, DualSystem wiring, and several unlicensed boards), the **NESdev Wiki**, and **Nestopia**.
 
-Test ROMs: AccuracyCoin, blargg's NES tests and the nes-test-roms collection; for the Supervision's
-65C02, Klaus Dormann's 6502 functional and 65C02 extended opcodes tests, which it passes (and, as
-the Gamate's NMOS 6502, the functional test).
+Test ROMs: AccuracyCoin, blargg's NES tests and the nes-test-roms collection.
 
 ## AI assistance
 

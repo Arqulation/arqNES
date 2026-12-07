@@ -1,6 +1,6 @@
 display_name = "Nintendo - NES / Famicom (arqNES)"
 authors = "Magnominus"
-supported_extensions = "nes|fds|unf|unif|nsf|sv|ws|bin"
+supported_extensions = "nes|fds|unf|unif|nsf"
 corename = "arqNES"
 manufacturer = "Nintendo"
 categories = "Emulator"
