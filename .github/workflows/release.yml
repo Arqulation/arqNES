@@ -1,10 +1,9 @@
-# For each release: the standalone app's AppImages and APK, built by Arqulators' workflow, and the
-# libretro cores (arq_nes and arq_nes_arcade) for x86-64 and 64-bit ARM Linux.
+# The standalone app's AppImages and APK, built by Arqulators' workflow, and the libretro cores
+# (arq_nes and arq_nes_arcade) for x86-64 and 64-bit ARM Linux, when run by hand. Releases carry the
+# files built and checked beforehand, so publishing one doesn't run it.
 name: release
 
 on:
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
