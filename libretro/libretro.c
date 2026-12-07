@@ -554,10 +554,9 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_nes_layer_sprites_behind", "Sprites Behind the Background", NULL,
 		"Sprites a game puts behind the background, showing only where it's empty.", NULL, "advanced", SHOWN_VALUES, "Shown" },
 	{ "arq_nes_channel_selection", "Channel Selection", NULL,
-		"Shows a switch below for each channel, to hear one or a few on their own: for ripping music or "
-		"a closer listen. A channel switched off keeps its volume for when it's back on. Only the sound "
-		"changes; the game plays on the same, so netplay, run-ahead and states aren't affected. Off plays "
-		"everything.",
+		"Shows a switch below for each channel, to hear one or a few on their own for ripping music or a "
+		"closer listen; Off plays everything. Only the sound changes, so netplay, run-ahead and states aren't "
+		"affected, and a channel switched off keeps its volume for when it's back on.",
 		NULL, "advanced", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
 	{ "arq_nes_channel_pulse1", "Pulse 1", NULL, NULL, NULL, "advanced", CHANNEL_VALUES, "On" },
 	{ "arq_nes_channel_pulse2", "Pulse 2", NULL, NULL, NULL, "advanced", CHANNEL_VALUES, "On" },
