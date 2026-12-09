@@ -31,7 +31,7 @@ static void sync () {
 }
 
 static DECLFW (writeReg) {
-	if (!(A &0x7FF)) { /* Exclude 8 Bit Xmas 2008's writes to second APU (also at 7001-7015) */
+	if (!(A &0x7FF)) { /* Exclude a 2008 Christmas homebrew's writes to second APU (also at 7001-7015) */
 		reg[A >>11 &3] = V;
 		sync();
 	}

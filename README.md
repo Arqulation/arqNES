@@ -79,7 +79,7 @@ Up to 1.5, armNES also ran Watara Supervision and Gamate games. They're now in
 | L3 | On Disk System games, takes the disk out, then puts the next side in; VS. System service button; on controller 2, the Famicom's microphone; on Datach games, a barcode swipe |
 | Left stick | The D-pad too, unless Left Stick as D-Pad is off |
 
-Plug in a Zapper, Arkanoid paddle or Power Pad through the frontend's controller port types. With
+Plug in a Zapper, Taito paddle or Power Pad through the frontend's controller port types. With
 Auto, the default, a game whose NES 2.0 header names one gets it, and Controller always plugs in a
 pad. The Zapper aims with a light gun or mouse pointer, a mouse-moved crosshair, or the right stick,
 and a touch screen aims and fires wherever it's touched. Zapper Motion (off by default) adds the

@@ -18,7 +18,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-/* Missing feature: MP3 playback, used by Haratyler MP */
+/* Missing feature: MP3 playback, used by a homebrew game's MP3 edition */
 
 #include "mapinc.h"
 #include "mmc3.h"

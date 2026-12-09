@@ -980,7 +980,7 @@ static bool portChosen[2];
 
 // What's plugged into a port: the frontend's choice, or with Auto (RetroArch's default) or until it
 // makes one (the standalone app never does), what an NES 2.0 header names: a Zapper (a VS. System's in the first), two, a Power Pad or an
-// Arkanoid paddle.
+// Taito paddle.
 static uint8_t portType(unsigned port) {
 	if (portChosen[port] || !loaded || !nes.cart.nes2) {
 		return portDevice[port];
