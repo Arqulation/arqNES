@@ -618,6 +618,7 @@ void apuCycle(struct NES*);
 void apuRun(struct NES*, int cycles);
 int apuQuietCycles(struct NES*);
 void apuFlushAudio(struct NES*);
+void apuSettleAudio(struct NES*);
 uint8_t apuReadStatus(struct NES*);
 void apuWrite(struct NES*, uint16_t address, uint8_t value);
 void apuDmcDmaGet(struct NES*);
