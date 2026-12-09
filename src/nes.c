@@ -273,7 +273,8 @@ void nesRunFrame(struct NES* nes) {
 }
 
 // A DualSystem starts with the main board's $4016 bit 1 low and the second's high, so the second
-// board's IRQ is raised and it has the shared RAM (behaviour per Mesen)
+// board's IRQ is raised (bit 1 low raises the other board's, as MAME's vsnes.cpp has it) and it has
+// the shared RAM (as Mesen starts it; no other source says)
 static void dualStart(struct NES* nes) {
 	struct NES* sub = nes->dual;
 	nes->inputState.lastWrite &= ~2;

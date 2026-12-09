@@ -32,7 +32,8 @@ static void jySyncPrg(struct NES* nes, int and, int or) {
 	uint8_t last = (j->mode[0] & 4) ? j->prg[3] : 0xFF;
 	uint8_t bank6000 = 0;
 	switch (j->mode[0] & 3) {
-	// In the 32 and 16 KB modes the registers count banks of that size (behaviour per Mesen)
+	// In the 32 and 16 KB modes the registers count banks of that size (FCEUmm's jyasic.c, whose
+	// shifts bind before its masks; Mesen too)
 	case 0:
 		prg32(nes, (last & (and >> 2)) | (or >> 2));
 		bank6000 = (j->prg[3] << 2) | 3;

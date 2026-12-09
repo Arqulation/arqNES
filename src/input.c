@@ -26,8 +26,8 @@ static bool zapperLight(struct NES* nes);
 
 // A port's serial report as the APU's shift register holds it, first bit at the top: a pad's 8 bits
 // then 1s, or with the Four Score players 1 and 3 (2 and 4), its signature, then 1s. The VS. System's
-// Zapper reports 0, 0, 0, 0, 1, 0, light, trigger, then 0s, its light as it is at the strobe
-// (behaviour per Mesen).
+// Zapper reports 0, 0, 0, 0, 1, 0, light, trigger, then 0s, its light as it is at the strobe (the
+// NESdev Wiki's Zapper page and MAME's vsnes.cpp; Mesen too).
 uint32_t inputReport(struct NES* nes, int port) {
 	const struct InputConfig* in = &nes->input;
 	if (in->device[port] == DEVICE_ZAPPER && nes->cart.vs) {
@@ -37,7 +37,7 @@ uint32_t inputReport(struct NES* nes, int port) {
 		return 0;
 	}
 	uint8_t pad = nes->pads[port];
-	// Two VS. boards wire the pads' fourth bit high (behaviour per Mesen)
+	// Two VS. boards wire the pads' fourth bit high (MAME's vsnes.cpp; Mesen too)
 	if (nes->cart.vsHardware == 4 || nes->cart.vsHardware == 6) {
 		pad |= 0x08;
 	}
@@ -49,8 +49,8 @@ uint32_t inputReport(struct NES* nes, int port) {
 }
 
 // The protection chips on three VS. boards: two give a sequence of bytes from $5E01 after a $5E00
-// read (behaviour per Mesen), the third answers at four addresses, two ways that a read of $5567
-// switches between (behaviour per FCEUmm)
+// read (the tables as FCEUmm's vsuni.c has them; Mesen too), the third answers at four addresses,
+// two ways that a read of $5567 switches between (behaviour per FCEUmm)
 uint8_t vsProtectionRead(struct NES* nes, uint16_t address) {
 	static const uint8_t sequences[2][32] = {
 		{ 0x00, 0x00, 0x00, 0x00, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x6F, 0x00, 0x00, 0x00, 0x00, 0x94 },
@@ -258,8 +258,8 @@ void inputWrite(struct NES* nes, uint8_t value) {
 	if (nes->board->out) {
 		nes->board->out(nes, value);
 	}
-	// A VS. DualSystem: bit 1 low raises the other board's IRQ, and the main board's gives the shared
-	// RAM to the second (behaviour per Mesen)
+	// A VS. DualSystem: bit 1 low raises the other board's IRQ (MAME's vsnes.cpp), and the main
+	// board's gives the shared RAM to the second (as Mesen has it; no other source says)
 	if (nes->dual && ((st->lastWrite ^ value) & 2)) {
 		nesSetIrq(nes->dual, IRQ_DUAL, !(value & 2));
 		nes->dual->quietBudget = nes->dual->quietGranted = 0;

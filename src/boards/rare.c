@@ -629,7 +629,8 @@ const struct Board boardVs99 = {
 	.name = "VS. System", .reset = vs99Reset, .out = vs99Out, .sync = vs99Sync, .stateSize = sizeof(struct Vs99),
 };
 
-// Kaiser KS-7030 (347), behaviour per Mesen: an FDS conversion mapping 1 KB pieces. ROM: two
+// Kaiser KS-7030 (347): an FDS conversion mapping 1 KB pieces (RAM pieces as FCEUmm's KS7030.c has
+// them; the banks in the newer images' order, as Mesen reads them). ROM: two
 // registers set by the address written to $8000 and $9000 pick banks at $7000 and at $C000 plus
 // $6C00; the last 32 KB fill the rest of $8000-$FFFF. RAM shows through at $6000-$6BFF,
 // $B800-$BFFF and $CC00-$D7FF. Pages that mix them go through here.

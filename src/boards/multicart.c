@@ -76,7 +76,8 @@ static void fkSyncPrg(struct NES* nes) {
 	uint32_t base = f->regs[1] & 0x7F;
 	switch (f->subType) {
 	case 1:
-		// All 8 bank bits in mode 0 (behaviour per Mesen)
+		// All 8 bank bits in mode 0, outside the extended MMC3 mode too (behaviour per Mesen; FCEUmm's
+		// fk23c.c gives them only inside it)
 		if (mode == 0) {
 			mask = 0xFF;
 		}
