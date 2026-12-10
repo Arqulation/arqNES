@@ -89,7 +89,7 @@ size_t nesStateSize(const struct NES* nes) {
 // The sound as it goes out follows the frontend's mixer (each player's volumes, positions and mutes),
 // so states leave it out and are the same whatever those are. Run-ahead and netplay load back states
 // this run saved a moment ago: their sound comes back from here, so it goes on as it did. Any other
-// state goes on with the run's sound.
+// state starts its sound settled (apuSettleAudio).
 struct AudioOut {
 	int32_t lastMix, level, accum, accumCount, hpPrev, hpOut, lpOut;
 	int64_t phase;
@@ -312,16 +312,21 @@ bool nesLoadState(struct NES* nes, const void* data, size_t size) {
 	nes->noSpriteLimit = noSpriteLimit;
 	nes->mixer = mixer;
 	nes->apu.stereo = mixer.custom;
-	// The sound saved with it this run, newest first, or the run's
+	// The sound saved with it this run, newest first, or settled on the state's
 	unsigned const saved = sizeof(savedAudio) / sizeof(savedAudio[0]);
+	bool found = false;
 	for (unsigned i = 0; i < saved && i < savedAudioCount; i++) {
 		unsigned const slot = (savedAudioCount - 1 - i) % saved;
 		if (savedAudio[slot].nes == nes && savedAudio[slot].clock == nes->masterClock) {
 			audio = savedAudio[slot].out;
+			found = true;
 			break;
 		}
 	}
 	audioOutPut(nes, &audio);
+	if (!found) {
+		apuSettleAudio(nes);
+	}
 	// The board ran every cycle before the state was saved; what it may skip is worked out again
 	nes->boardPending = 0;
 	nes->boardQuiet = board->cpuCycles ? 0 : 0xFFFF;
