@@ -560,11 +560,15 @@ __attribute__((noinline, cold)) static int mixStereo(struct NES* nes, int* right
 	return mixSide(&nes->mixer, 0, levels, cart[0]);
 }
 
-// A filter's hpPrev while it waits to settle (apuSettleAudio): the levels of the flush's samples are kept
-// here, unfiltered, until settleFilters() starts the filters on their mean
+// A loaded state's first samples (apuSettleAudio): while hpPrev reads FILTER_SETTLE they're held here,
+// unfiltered, until settleFilters() starts the filters on their mean. One hold does for the process:
+// apuFlushAudio() settles what its flush held before it returns, so a VS. DualSystem's two boards
+// never hold at once.
 enum { FILTER_SETTLE = INT32_MIN, SETTLE_MAX = 4096 };
-static int32_t settleLevels[2][SETTLE_MAX];
-static unsigned settleCount;
+static struct {
+	uint32_t count;
+	int32_t levels[SETTLE_MAX][2];
+} settle;
 
 static inline int16_t filter(int32_t* hpPrev, int32_t* hpOut, int32_t* lpOut, int32_t in) {
 	// The console's filters: high-pass at about 37 Hz, low-pass at about 14 kHz
@@ -575,19 +579,12 @@ static inline int16_t filter(int32_t* hpPrev, int32_t* hpOut, int32_t* lpOut, in
 	return (int16_t) (s > 32767 ? 32767 : s < -32768 ? -32768 : s);
 }
 
-static void settleFilters(struct NES* nes, bool stereo);
+static void settleSample(struct NES* nes, int32_t left, int32_t right, bool stereo);
 
 static inline void emitSample(struct NES* nes, int32_t left, int32_t right, bool stereo) {
-	if (nes->hpPrev == FILTER_SETTLE && nes->audioCount + 2 <= nes->audioCapacity) {
-		if (settleCount < SETTLE_MAX) {
-			settleLevels[0][settleCount] = left;
-			settleLevels[1][settleCount++] = right;
-			nes->audioCount += 2;
-			return;
-		}
-		settleFilters(nes, stereo);
-	}
-	if (nes->audioCount + 2 <= nes->audioCapacity) {
+	if (nes->hpPrev == FILTER_SETTLE) {
+		settleSample(nes, left, right, stereo);
+	} else if (nes->audioCount + 2 <= nes->audioCapacity) {
 		int16_t l = filter(&nes->hpPrev, &nes->hpOut, &nes->lpOut, left);
 		struct Mixer* m = &nes->mixer;
 		nes->audioOut[nes->audioCount++] = l;
@@ -659,25 +656,35 @@ static inline void flush(struct NES* nes, bool stereo) {
 	nes->audioChangeCount = 0;
 }
 
-// The filters as if the sound had sat at the mean of the levels kept, then those samples through them.
+// The filters as if the sound had sat at the mean of the levels held, then those samples through them.
 // The first level alone is a point on the wave, not its middle: for a sound with no DC (a wavetable,
 // FM) the output would step by up to the wave's height.
 static void settleFilters(struct NES* nes, bool stereo) {
-	unsigned const n = settleCount;
+	uint32_t const n = settle.count;
 	int64_t left = 0, right = 0;
-	for (unsigned i = 0; i < n; i++) {
-		left += settleLevels[0][i];
-		right += settleLevels[1][i];
+	for (uint32_t i = 0; i < n; i++) {
+		left += settle.levels[i][0];
+		right += settle.levels[i][1];
 	}
 	nes->hpPrev = (int32_t) (left / n);
 	nes->mixer.hpPrev = stereo ? (int32_t) (right / n) : nes->hpPrev;
 	// The low-pass already where the first sample takes the high-pass
-	nes->lpOut = settleLevels[0][0] - nes->hpPrev;
-	nes->mixer.lpOut = stereo ? settleLevels[1][0] - nes->mixer.hpPrev : nes->lpOut;
-	settleCount = 0;
-	nes->audioCount -= 2 * n;
-	for (unsigned i = 0; i < n; i++) {
-		emitSample(nes, settleLevels[0][i], settleLevels[1][i], stereo);
+	nes->lpOut = settle.levels[0][0] - nes->hpPrev;
+	nes->mixer.lpOut = stereo ? settle.levels[0][1] - nes->mixer.hpPrev : nes->lpOut;
+	settle.count = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		emitSample(nes, settle.levels[i][0], settle.levels[i][1], stereo);
+	}
+}
+
+// A sample while the filters wait: held, or once the hold is full, the filters settle and it follows
+__attribute__((noinline, cold)) static void settleSample(struct NES* nes, int32_t left, int32_t right, bool stereo) {
+	if (settle.count < SETTLE_MAX) {
+		settle.levels[settle.count][0] = left;
+		settle.levels[settle.count++][1] = right;
+	} else {
+		settleFilters(nes, stereo);
+		emitSample(nes, left, right, stereo);
 	}
 }
 
@@ -691,7 +698,7 @@ void apuFlushAudio(struct NES* nes) {
 	} else {
 		flush(nes, false);
 	}
-	if (settleCount) {
+	if (settle.count) {
 		settleFilters(nes, nes->mixer.custom);
 	}
 }
@@ -709,6 +716,7 @@ void apuSettleAudio(struct NES* nes) {
 	nes->audioPhase = (int64_t) ((uint64_t) nes->sampleRate * nes->audioCycle % (uint64_t) clockRateOf(nes));
 	nes->hpPrev = nes->mixer.hpPrev = FILTER_SETTLE;
 	nes->hpOut = nes->lpOut = nes->mixer.hpOut = nes->mixer.lpOut = 0;
+	settle.count = 0;
 }
 
 static inline void levelChange(struct NES* nes, int32_t level, int32_t right) {
