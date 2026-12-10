@@ -333,31 +333,42 @@ void nesResetDual(struct NES* nes, bool hard) {
 	dualStart(nes);
 }
 
-// A frame of the main board of a VS. DualSystem, the second's CPU kept within a few cycles of the
-// first's (behaviour per Mesen). The boards' frames drift apart, so the second's last whole picture
-// goes to subPicture.
+// How far the second board's CPU may trail the main one's at the end of a pass, in CPU cycles. Both
+// run from one clock (MAME's vsnes.cpp); keeping them this close, rather than in perfect step, is
+// arqNES's own choice.
+enum { DUAL_SLACK = 5 };
+
+// One step of a board with its quiet cycles counted, so its cycle count is up to date, and its PPU
+// caught up once it has fallen far enough behind
+static void dualStep(struct NES* nes) {
+	cpuStep(nes);
+	cpuSettle(nes);
+	if (nes->ppuLag >= nes->ppuQuietTicks) {
+		nesPpuSync(nes);
+	}
+}
+
+// A DualSystem's frame: the main board's, ending at its vertical blank, with the second board's CPU
+// brought up to within DUAL_SLACK cycles after every main step. It runs whole steps, so it can end
+// up ahead (by a sprite DMA's length) and then waits. Each picture the second board finishes is
+// copied to subPicture then, so that always holds a whole one (arqNES's own choice)
 void nesRunFrameDual(struct NES* nes, uint16_t* subPicture) {
 	struct NES* sub = nes->dual;
+	// Cheats are for the main board's game alone
 	if (nes->cheatCount) {
 		nesCheatFrame(nes);
 	}
+	// The second board's frameDone is only cleared as its picture is taken
 	nes->frameDone = false;
-	nes->audioCount = sub->audioCount = 0;
+	nes->audioCount = 0;
+	sub->audioCount = 0;
 	while (!nes->frameDone) {
-		cpuStep(nes);
-		cpuSettle(nes);
-		if (nes->ppuLag >= nes->ppuQuietTicks) {
-			nesPpuSync(nes);
-		}
-		while (sub->cpu.cycles + 5 < nes->cpu.cycles) {
-			cpuStep(sub);
-			cpuSettle(sub);
-			if (sub->ppuLag >= sub->ppuQuietTicks) {
-				nesPpuSync(sub);
-			}
+		dualStep(nes);
+		while (nes->cpu.cycles > sub->cpu.cycles + DUAL_SLACK) {
+			dualStep(sub);
 			if (sub->frameDone) {
 				sub->frameDone = false;
-				memcpy(subPicture, sub->frameBuffer, NES_WIDTH * NES_HEIGHT * sizeof(uint16_t));
+				memcpy(subPicture, sub->frameBuffer, NES_WIDTH * NES_HEIGHT * sizeof(*subPicture));
 			}
 		}
 	}

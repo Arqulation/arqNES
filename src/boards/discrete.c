@@ -413,42 +413,50 @@ static void sync242(struct NES* nes, struct Discrete* d) {
 	nes->readHooks = pads ? 0xFF00 : 0;
 }
 
-// 108 submapper 4, behaviour per Mesen: the last 32 KB fixed, an 8 KB ROM bank at $6000; writes
-// to $8xxx, $Axxx, $Cxxx, $Exxx and $F000 up set that bank and the CHR bank, the others CHR bit 0
+// 108 submapper 4, a Disk System game on a cart: the last 32 KB fixed at $8000, and an 8 KB PRG
+// bank at $6000 and an 8 KB CHR bank from the register. $6000 shows the last 8 KB until the first
+// full write, then the bank that names, and neither number is masked, so both wrap on the ROM's
+// size (arqNES's own choice; NESdev Wiki, INES Mapper 108, fixes $6000 to the last 8 KB)
 static void sync108(struct NES* nes, struct Discrete* d) {
-	nesMapPrg(nes, 0x8000, 0x8000, -1);
+	// value is the $6000 bank, value2 the CHR bank, outer 1 once a full write has come: the places
+	// states have always kept them
 	prg8(nes, 0x6000, d->outer ? d->value : -1);
+	prg32(nes, -1);
 	chr8(nes, d->value2);
 }
 
-// 60-1064-16L (538), behaviour per Mesen: an FDS conversion with ROM at $6000 (the odd bank of the
-// pair written) and $8000 (the even one, or bank 10 for odd values without bit 3), the last three
-// banks above
-static void sync538(struct NES* nes, struct Discrete* d) {
-	uint8_t v = d->value;
-	prg8(nes, 0x6000, v | 1);
-	prg8(nes, 0x8000, ((v & 1) && !(v & 8)) ? 0x0A : v & ~1);
-	prg8(nes, 0xA000, -3);
-	prg8(nes, 0xC000, -2);
-	prg8(nes, 0xE000, -1);
-	chr8(nes, 0);
-}
-
-// 8157 (301), behaviour per Mesen: the address written picks a 16 KB bank, an outer 128 KB and
-// 512 KB, and what $C000 holds (the first bank, the same one, or the last); with its pad set the
-// upper 512 KB of a smaller cart reads nothing
+// 8157 (301), an address-latch multicart: A2-A4 pick the 16 KB bank at $8000 inside the 128 KB
+// block A5-A6 pick, A8 the 512 KB half, A1 the mirroring; at $C000, A9 puts the block's last bank,
+// else A7 the same bank as $8000, else its first (NESdev Wiki, NES 2.0 Mapper 301, 2020 revisions).
+// On carts of 512 KB or less a solder pad opens the bus instead when A8 is set (NESdev, the same
+// page); that all of $8000-$FFFF goes, that mirroring stays, and that any setting but 0 does it are
+// arqNES's own choice
 static void sync301(struct NES* nes, struct Discrete* d) {
 	uint16_t a = d->address;
-	int inner = (a >> 2) & 7, mode = ((a >> 7) & 1) | ((a >> 8) & 2);
-	int outer = ((a >> 5) & 3) << 3 | ((a >> 8) & 1) << 6;
 	nes->hasJumper = true;
 	if ((a & 0x100) && nes->cart.prgSize <= 0x80000 && jumperSetting(nes)) {
 		nesUnmapPrg(nes, 0x8000, 0x8000);
 		return;
 	}
+	int outer = ((a >> 3) & 0x20) | ((a >> 2) & 0x18), inner = (a >> 2) & 7;
 	prg16(nes, 0x8000, outer | inner);
-	prg16(nes, 0xC000, outer | (mode == 0 ? 0 : mode == 1 ? inner : 7));
+	prg16(nes, 0xC000, outer | ((a & 0x200) ? 7 : (a & 0x80) ? inner : 0));
 	mirrorHV(nes, a & 2);
+}
+
+// 60-1064-16L (538), a Disk System game on a cart: ROM at $6000 and $8000 from the pair of 8 KB
+// banks the register names, the odd one at $6000 and the even one at $8000, except that odd values
+// with bit 3 clear put bank 10 at $8000; the last three banks above (NESdev Wiki, NES 2.0 Mapper
+// 538). The whole byte counts, wrapped on the ROM's size, and the fixed banks count from its end
+// (arqNES's own choice)
+static void sync538(struct NES* nes, struct Discrete* d) {
+	int pair = d->value;
+	prg8(nes, 0x6000, pair | 1);
+	prg8(nes, 0x8000, (pair & 9) == 1 ? 10 : pair & ~1);
+	prg8(nes, 0xA000, -3);
+	prg8(nes, 0xC000, -2);
+	prg8(nes, 0xE000, -1);
+	chr8(nes, 0);
 }
 
 // Camerica BF9096 (232): the outer 64 KB from $8000-$BFFF, the inner 16 KB from $C000
@@ -538,8 +546,8 @@ static const struct DiscreteBoard boards[] = {
 	{ 240, 0x4020, 0x5FFF, 0, sync240, "240" },
 	{ 241, 0x8000, 0xFFFF, WRAM, sync241, "241" },
 	{ 242, 0x8000, 0xFFFF, LATCH_ADDRESS | JUMPER | WRAM, sync242, "242" },
+	{ 108, 0x8000, 0xFFFF, 0, sync108, "108 (submapper 4)" },
 	{ 301, 0x8000, 0xFFFF, LATCH_ADDRESS, sync301, "8157" },
-	{ 108, 0x8000, 0xFFFF, 0, sync108, "108" },
 	{ 538, 0xC000, 0xDFFF, 0, sync538, "60-1064-16L" },
 };
 
@@ -577,8 +585,11 @@ static void discreteWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		}
 		break;
 	case 108:
+		// Submapper 4: with A12 low, or anywhere in $F000-$FFFF, the byte names both banks; $9000,
+		// $B000 and $D000 take data bit 0 alone as the CHR bank (NESdev Wiki, INES Mapper 108,
+		// Heuristics); no bus conflicts, and nothing below $8000
 		if (address >= 0x8000) {
-			if ((address & 0x9000) == 0x8000 || address >= 0xF000) {
+			if (!(address & 0x1000) || address >= 0xF000) {
 				d->value = d->value2 = value;
 				d->outer = 1;
 			} else {
@@ -682,8 +693,9 @@ static void syncAfterLoad(struct NES* nes, const uint8_t* in) {
 
 const struct Board* discreteFind(int mapper, int submapper) {
 	for (size_t i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
-		// 108's other submappers are FCEUmm's
-		if (boards[i].mapper == mapper && !(mapper == 108 && submapper != 4)) {
+		// Of mapper 108 only submapper 4 is this file's; the others go on to the registry's other
+		// board
+		if (boards[i].mapper == mapper && (mapper != 108 || submapper == 4)) {
 			struct Board* b = &instances[i];
 			b->name = boards[i].name;
 			b->reset = discreteReset;

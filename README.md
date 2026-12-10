@@ -376,6 +376,9 @@ Code taken from other projects, each under its own license (see License):
 
 Read for how the hardware behaves, without code taken: **Mesen** (the VS. System boards and their
 protection, DualSystem wiring, and several unlicensed boards), the **NESdev Wiki**, and **Nestopia**.
+Where arqNES's code had followed Mesen's too closely (mappers 108 submapper 4, 301 and 538, and the
+DualSystem's frame), it was written again from behaviour notes, kept in `docs/notes/`, without the
+old code at hand.
 
 Test ROMs: AccuracyCoin, blargg's NES tests and the nes-test-roms collection.
 
