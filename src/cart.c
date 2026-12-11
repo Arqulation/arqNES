@@ -11,8 +11,9 @@
 
 static uint32_t nes2Size(uint8_t lo, uint8_t hiNibble, uint32_t unit) {
 	if (hiNibble == 0xF) {
-		// Exponent-multiplier form
-		return (1u << (lo >> 2)) * ((lo & 3) * 2 + 1);
+		// Exponent-multiplier form (from 4 GB up, as 4 GB: too big for any cartridge)
+		uint64_t const size = ((uint64_t) 1 << ((lo >> 2) & 31)) * (uint64_t) ((lo & 3) * 2 + 1);
+		return (lo >> 2) >= 32 || size > UINT32_MAX ? UINT32_MAX : (uint32_t) size;
 	}
 	return ((hiNibble << 8) | lo) * unit;
 }
@@ -416,7 +417,9 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		memcpy(cart->trainer, data + offset, 512);
 		offset += 512;
 	}
-	if (!cart->prgSize) {
+	// A NES 2.0 size can be more than any cartridge holds (the largest are some tens of MB)
+	enum { MOST = 1 << 28 };
+	if (!cart->prgSize || cart->prgSize > MOST || cart->chrSize > MOST || cart->wramSize > MOST || cart->vramSize > MOST) {
 		return false;
 	}
 	uint32_t crc = dumpCrc(cart, data + offset, size > offset ? size - offset : 0);
@@ -424,24 +427,40 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		fixHeader(cart, crc);
 	}
 	cart->jumper = knownJumper(crc);
+	// The CPU maps PRG in 4 KB pages and the PPU CHR in 1 KB ones, and reads and writes anywhere in a
+	// page: a NES 2.0 size that isn't whole pages (an exponent-multiplier size, or CHR RAM of 64 to 512
+	// bytes) gets its last page whole, padded as a short image is
+	uint32_t const prgFile = cart->prgSize, chrFile = cart->chrRam ? 0 : cart->chrSize;
+	cart->prgSize = (cart->prgSize + 0xFFF) & ~0xFFFu;
+	cart->chrSize = (cart->chrSize + 0x3FF) & ~0x3FFu;
+	cart->vramSize = (cart->vramSize + 0x3FF) & ~0x3FFu;
+	cart->wramSize = (cart->wramSize + 0xFFF) & ~0xFFFu;
+	// Kaiser's KS-7030 reads its 128 KB of PRG ROM by address, not through pages
+	if (cart->mapper == 347 && cart->prgSize < 0x20000) {
+		cart->prgSize = 0x20000;
+	}
 	// Short images are padded with open-bus-like 0xFF rather than refused
 	cart->prg = malloc(cart->prgSize);
+	uint32_t chrAlloc = cart->chrSize ? cart->chrSize : 0x2000;
+	cart->chr = calloc(1, chrAlloc);
+	if (!cart->prg || !cart->chr) {
+		cartFree(nes);
+		return false;
+	}
 	memset(cart->prg, 0xFF, cart->prgSize);
 	size_t have = size > offset ? size - offset : 0;
-	memcpy(cart->prg, data + offset, have < cart->prgSize ? have : cart->prgSize);
+	memcpy(cart->prg, data + offset, have < prgFile ? have : prgFile);
 	for (size_t i = 0; i < sizeof(hookFixes) / sizeof(hookFixes[0]); i++) {
 		if (hookFixes[i].crc == crc && hookFixes[i].offset < cart->prgSize) {
 			cart->prg[hookFixes[i].offset] = hookFixes[i].value;
 		}
 	}
-	offset += cart->prgSize;
+	offset += prgFile;
 
-	uint32_t chrAlloc = cart->chrSize ? cart->chrSize : 0x2000;
-	cart->chr = calloc(1, chrAlloc);
 	if (!cart->chrRam) {
 		have = size > offset ? size - offset : 0;
-		memcpy(cart->chr, data + offset, have < cart->chrSize ? have : cart->chrSize);
-		offset += cart->chrSize;
+		memcpy(cart->chr, data + offset, have < chrFile ? have : chrFile);
+		offset += chrFile;
 	} else {
 		cart->chrSize = chrAlloc;
 	}
@@ -454,12 +473,16 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 	if (nes2 && (h[14] & 3) && size > offset) {
 		cart->miscSize = size - offset;
 		cart->misc = malloc(cart->miscSize);
+		if (!cart->misc) {
+			cartFree(nes);
+			return false;
+		}
 		memcpy(cart->misc, data + offset, cart->miscSize);
 	}
 
 	// TQROM and Konami's QTa adapter have 8 KB of CHR RAM beside their ROM even when the header
-	// doesn't say so
-	if (!cart->vramSize && (cart->mapper == 119 || cart->mapper == 547)) {
+	// doesn't say so (the QTa reads all 8 KB by address, whatever the header says)
+	if ((!cart->vramSize && cart->mapper == 119) || (cart->vramSize < 0x2000 && cart->mapper == 547)) {
 		cart->vramSize = 0x2000;
 	}
 	if (cart->vramSize) {
@@ -473,6 +496,10 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		cart->wramSize = 0x2000;
 	}
 	cart->wram = calloc(1, cart->wramSize);
+	if ((cart->vramSize && !cart->vram) || !cart->wram) {
+		cartFree(nes);
+		return false;
+	}
 	// Battery RAM no game has written yet isn't cleared: games check it and start a fresh save
 	if (cart->battery) {
 		memset(cart->wram, 0xFF, cart->batterySize < cart->wramSize ? cart->batterySize : cart->wramSize);
