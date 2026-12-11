@@ -43,8 +43,17 @@ static void latchReset(struct NES* nes, bool hard) {
 	mapWram(nes);
 }
 
+// A state's latch: its bool made 0 or 1
+static bool latchLoaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	static const struct StateBool bools[] = { STATE_BOOL(struct Latch, conflicts) };
+	stateBools(STATE(Latch), bools, sizeof(bools) / sizeof(bools[0]));
+	return true;
+}
+
 const struct Board boardUxrom = {
-	.name = "UxROM", .reset = latchReset, .write = uxromWrite, .sync = uxromSync, .stateSize = sizeof(struct Latch),
+	.name = "UxROM", .reset = latchReset, .write = uxromWrite, .sync = uxromSync, .loaded = latchLoaded,
+	.stateSize = sizeof(struct Latch),
 };
 
 // CNROM (3): 8 KB of CHR
@@ -63,7 +72,8 @@ static void cnromWrite(struct NES* nes, uint16_t address, uint8_t value) {
 }
 
 const struct Board boardCnrom = {
-	.name = "CNROM", .reset = latchReset, .write = cnromWrite, .sync = cnromSync, .stateSize = sizeof(struct Latch),
+	.name = "CNROM", .reset = latchReset, .write = cnromWrite, .sync = cnromSync, .loaded = latchLoaded,
+	.stateSize = sizeof(struct Latch),
 };
 
 // AxROM (7): 32 KB banks and one-screen mirroring
@@ -81,7 +91,8 @@ static void axromWrite(struct NES* nes, uint16_t address, uint8_t value) {
 }
 
 const struct Board boardAxrom = {
-	.name = "AxROM", .reset = latchReset, .write = axromWrite, .sync = axromSync, .stateSize = sizeof(struct Latch),
+	.name = "AxROM", .reset = latchReset, .write = axromWrite, .sync = axromSync, .loaded = latchLoaded,
+	.stateSize = sizeof(struct Latch),
 };
 
 // MMC1 (1): a serial port into four registers. SUROM and SXROM take the 256 KB PRG half from CHR
@@ -190,9 +201,19 @@ static void mmc1Reset(struct NES* nes, bool hard) {
 	mmc1Sync(nes);
 }
 
+// A state's shift count: the bits taken so far, 0 to 4 (mmc1Write() shifts by it); past that, none
+static bool mmc1Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	struct Mmc1* m = STATE(Mmc1);
+	if (m->count > 4) {
+		m->count = 0;
+	}
+	return true;
+}
+
 const struct Board boardMmc1 = {
 	.name = "MMC1", .reset = mmc1Reset, .write = mmc1Write, .writesFollowPpu = boardWritesFrom8000, .sync = mmc1Sync,
-	.stateSize = sizeof(struct Mmc1),
+	.loaded = mmc1Loaded, .stateSize = sizeof(struct Mmc1),
 };
 
 // MMC1's registers written whole, not serially, with more CHR bank bits: an old 111 board, used for
@@ -209,6 +230,6 @@ static void mmc1ParallelWrite(struct NES* nes, uint16_t address, uint8_t value) 
 
 const struct Board boardMmc1Parallel = {
 	.name = "MMC1 (parallel)", .reset = mmc1Reset, .write = mmc1ParallelWrite, .sync = mmc1Sync,
-	.stateSize = sizeof(struct Mmc1),
+	.loaded = mmc1Loaded, .stateSize = sizeof(struct Mmc1),
 };
 

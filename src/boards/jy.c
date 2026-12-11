@@ -363,7 +363,16 @@ static void jyReset(struct NES* nes, bool hard) {
 	jySync(nes);
 }
 
+// A state's bools made 0 or 1
+static bool jyLoaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	static const struct StateBool bools[] = { STATE_BOOL(struct Jy, irqEnabled), STATE_BOOL(struct Jy, a12) };
+	stateBools(JY, bools, sizeof(bools) / sizeof(bools[0]));
+	return true;
+}
+
 const struct Board boardJy = {
 	.name = "J.Y. Company", .reset = jyReset, .write = jyWrite, .read = jyRead, .ppuBus = jyPpuBus, .busA12 = true,
-	.ppuRead = jyPpuRead, .cpuCycles = jyCycles, .cpuQuiet = jyQuiet, .irqQuietDots = jyIrqQuietDots, .sync = jySync, .stateSize = sizeof(struct Jy),
+	.ppuRead = jyPpuRead, .cpuCycles = jyCycles, .cpuQuiet = jyQuiet, .irqQuietDots = jyIrqQuietDots, .sync = jySync, .loaded = jyLoaded,
+	.stateSize = sizeof(struct Jy),
 };

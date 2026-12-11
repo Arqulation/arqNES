@@ -190,6 +190,9 @@ void sunsoft5bWrite(struct Sunsoft5b*, uint8_t value);
 void sunsoft5bCycle(struct Sunsoft5b*);
 int sunsoft5bOutput(const struct Sunsoft5b*);
 void sunsoft5bLevels(const struct Sunsoft5b*, int out[3]);
+// A state's chip before it's taken (Board.loaded): its bools made 0 or 1, the envelope's step one of
+// its 32
+void sunsoft5bLoaded(struct Sunsoft5b*);
 
 // asic.c: VRC6, two pulses and a sawtooth at $9000-$B002
 struct Vrc6Pulse {
@@ -210,6 +213,8 @@ void vrc6SoundWrite(struct Vrc6Sound*, int channel, int reg, uint8_t value);
 void vrc6SoundCycle(struct Vrc6Sound*);
 int vrc6SoundOutput(const struct Vrc6Sound*);
 void vrc6SoundLevels(const struct Vrc6Sound*, int out[3]);
+// A state's chip before it's taken: its bools made 0 or 1
+void vrc6SoundLoaded(struct Vrc6Sound*);
 
 // asic.c: VRC7's FM synthesizer, through emu2413; one at a time
 struct Vrc7Sound {
@@ -223,11 +228,16 @@ size_t vrc7SoundState(uint8_t* data, bool load);
 // The same for any emu2413 chip
 struct __OPLL;
 size_t opllState(struct __OPLL*, uint8_t* data, bool load);
+// A state's emu2413 chip in data, as opllState saved it, checked before it's taken: false for a patch,
+// slot type, block or instrument field the chip can't have, as they pick from its tables and slots
+bool opllStateValid(const uint8_t* data);
 void vrc7SoundWrite(struct Vrc7Sound*, uint8_t value);
 void vrc7SoundCycle(struct Vrc7Sound*, bool silenced);
 int vrc7SoundOutput(const struct Vrc7Sound*);
 void vrc7SoundLevels(const struct Vrc7Sound*, bool silenced, int out[6]);
 void vrc7SoundSilence(void);
+// A state's chip before it's taken: the clock one of its 36 steps
+void vrc7SoundLoaded(struct Vrc7Sound*);
 
 // asic.c: Namco 163, up to 8 wavetable channels in 128 bytes of RAM
 struct Namco163Sound {
@@ -242,6 +252,8 @@ void namco163SoundCycle(struct Namco163Sound*, bool disabled);
 int namco163SoundOutput(const struct Namco163Sound*, int gain);
 void namco163SoundLevels(const struct Namco163Sound*, int gain, int out[8]);
 int namco163Gain(int submapper);
+// A state's chip before it's taken: the channel stepped next one of the 8
+void namco163SoundLoaded(struct Namco163Sound*);
 
 // mmc5.c: MMC5's two pulses and PCM at $5000-$5015
 struct Mmc5Pulse {
@@ -260,6 +272,8 @@ uint8_t mmc5SoundStatus(const struct Mmc5Sound*);
 void mmc5SoundCycle(struct Mmc5Sound*);
 int mmc5SoundOutput(const struct Mmc5Sound*);
 void mmc5SoundLevels(const struct Mmc5Sound*, int out[3]);
+// A state's chip before it's taken: its bools made 0 or 1, each pulse's step one of its 8
+void mmc5SoundLoaded(struct Mmc5Sound*);
 
 // fds.c: the Disk System's wavetable channel with its modulator at $4040-$408A
 struct FdsSound {
@@ -278,6 +292,9 @@ void fdsSoundReset(struct FdsSound*);
 void fdsSoundWrite(struct FdsSound*, uint16_t address, uint8_t value);
 uint8_t fdsSoundRead(const struct FdsSound*, uint16_t address, uint8_t open);
 void fdsSoundCycle(struct FdsSound*);
+// A state's chip before it's taken: its bools made 0 or 1, what picks from its tables within them, its
+// timers and filter within the range it keeps them in
+void fdsSoundLoaded(struct FdsSound*);
 
 // fceu/bridge.c: FCEUmm's boards, for the rest
 BOARD(boardFceu);

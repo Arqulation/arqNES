@@ -558,19 +558,50 @@ static void pageTag(const uint8_t* p, uint32_t* tag) {
 	}
 }
 
-static bool pageFrom(const uint32_t* tag, uint8_t** p) {
+// A tag as a pointer, false for one this build can't name or that isn't a whole page (size bytes, the
+// CPU's 2 KB or the PPU's 1 KB) of its chip there, which leaves the page as the run has it
+static bool pageFrom(const uint32_t* tag, uint32_t size, uint8_t** p) {
+	uint8_t* base = NULL;
+	uint32_t length = 0;
 	if (tag[0] == PAGE_NULL) {
 		*p = NULL;
+		return true;
 	} else if (tag[0] == PAGE_NOTHING) {
-		*p = nothing + tag[1];
+		base = nothing;
+		length = sizeof(nothing);
 	} else if (tag[0] == PAGE_NT) {
-		*p = NTARAM + tag[1];
-	} else if (tag[0] >= PAGE_PRG && tag[0] < PAGE_PRG + 32 && PRGptr[tag[0] - PAGE_PRG]) {
-		*p = PRGptr[tag[0] - PAGE_PRG] + tag[1];
-	} else if (tag[0] >= PAGE_CHR && tag[0] < PAGE_CHR + 32 && CHRptr[tag[0] - PAGE_CHR]) {
-		*p = CHRptr[tag[0] - PAGE_CHR] + tag[1];
-	} else {
+		base = NTARAM;
+		length = 0x800;
+	} else if (tag[0] >= PAGE_PRG && tag[0] < PAGE_PRG + 32) {
+		base = PRGptr[tag[0] - PAGE_PRG];
+		length = PRGsize[tag[0] - PAGE_PRG];
+	} else if (tag[0] >= PAGE_CHR && tag[0] < PAGE_CHR + 32) {
+		base = CHRptr[tag[0] - PAGE_CHR];
+		length = CHRsize[tag[0] - PAGE_CHR];
+	}
+	if (!base || tag[1] > length || length - tag[1] < size) {
 		return false;
+	}
+	*p = base + tag[1];
+	return true;
+}
+
+// A state's page tags (in extra, past the board's own state) checked before any of the state is
+// taken: each one this build can't name, or that isn't a whole page of its chip, refuses the state
+// (one it didn't recognise when saving it leaves as the run has it, as fceuLoadExtra() does)
+static bool fceuLoaded(struct NES* n, const uint8_t* extra) {
+	(void) n;
+	size_t size = sizeof(X.IRQlow);
+	for (int i = 0; i < exCount; i++) {
+		size += exState[i].s;
+	}
+	uint32_t tags[PAGE_COUNT][2];
+	memcpy(tags, extra + size, sizeof(tags));
+	uint8_t* p;
+	for (int i = 0; i < PAGE_COUNT; i++) {
+		if (tags[i][0] != PAGE_UNKNOWN && !pageFrom(tags[i], i < 32 ? 0x800 : 0x400, &p)) {
+			return false;
+		}
 	}
 	return true;
 }
@@ -806,17 +837,17 @@ static void fceuLoadExtra(struct NES* n, const uint8_t* in) {
 	memcpy(tags, in + size, sizeof(tags));
 	uint8_t* p;
 	for (int i = 0; i < 32; i++) {
-		if (pageFrom(tags[i], &p)) {
+		if (pageFrom(tags[i], 0x800, &p)) {
 			Page[i] = p ? p - (i << 11) : NULL;
 		}
 	}
 	for (int i = 0; i < 8; i++) {
-		if (pageFrom(tags[32 + i], &p) && p) {
+		if (pageFrom(tags[32 + i], 0x400, &p) && p) {
 			VPage[i] = p - (i << 10);
 		}
 	}
 	for (int i = 0; i < 4; i++) {
-		if (pageFrom(tags[40 + i], &p) && p) {
+		if (pageFrom(tags[40 + i], 0x400, &p) && p) {
 			vnapage[i] = p;
 		}
 	}
@@ -1298,7 +1329,7 @@ static void fceuReset(struct NES* n, bool hard) {
 
 const struct Board boardFceu = {
 	.name = "FCEUmm", .reset = fceuReset, .write = fceuWrite, .writesFollowPpu = fceuWritesFollowPpu, .registerWrite = fceuRegisterWrite, .read = fceuRead, .ppuBus = fceuPpuBus, .ppuRead = fceuPpuRead, .busShownBlank = true, .busRepeatsIgnored = fceuBusRepeatsIgnored,
-	.irqQuietDots = fceuIrqQuietDots, .scanline = fceuScanline, .sync = fceuSync, .saveExtra = fceuSaveExtra,
+	.irqQuietDots = fceuIrqQuietDots, .scanline = fceuScanline, .sync = fceuSync, .loaded = fceuLoaded, .saveExtra = fceuSaveExtra,
 	.readsFollowPpu = fceuReadsFollowPpu, .tilesShowBus = fceuTilesShowBus,
 	.loadExtra = fceuLoadExtra,
 };
@@ -1307,14 +1338,14 @@ const struct Board boardFceuCycle = {
 	.name = "FCEUmm", .reset = fceuReset, .write = fceuWrite, .writesFollowPpu = fceuWritesFollowPpu, .registerWrite = fceuRegisterWrite, .read = fceuRead, .ppuBus = fceuPpuBus, .ppuRead = fceuPpuRead, .busShownBlank = true, .busRepeatsIgnored = fceuBusRepeatsIgnored,
 	.cpuCycle = fceuCycle, .irqQuietDots = fceuIrqQuietDots, .scanline = fceuScanline, .sync = fceuSync,
 	.readsFollowPpu = fceuReadsFollowPpu, .tilesShowBus = fceuTilesShowBus,
-	.saveExtra = fceuSaveExtra, .loadExtra = fceuLoadExtra,
+	.loaded = fceuLoaded, .saveExtra = fceuSaveExtra, .loadExtra = fceuLoadExtra,
 };
 
 const struct Board boardFceuBatch = {
 	.name = "FCEUmm", .reset = fceuReset, .write = fceuWrite, .writesFollowPpu = fceuWritesFollowPpu, .registerWrite = fceuRegisterWrite, .read = fceuRead, .ppuBus = fceuPpuBus, .ppuRead = fceuPpuRead, .busShownBlank = true, .busRepeatsIgnored = fceuBusRepeatsIgnored,
 	.cpuCycles = fceuCycles, .cpuQuiet = fceuQuiet, .irqQuietDots = fceuIrqQuietDots, .scanline = fceuScanline,
 	.sync = fceuSync, .readsFollowPpu = fceuReadsFollowPpu, .tilesShowBus = fceuTilesShowBus,
-	.saveExtra = fceuSaveExtra, .loadExtra = fceuLoadExtra,
+	.loaded = fceuLoaded, .saveExtra = fceuSaveExtra, .loadExtra = fceuLoadExtra,
 };
 
 const struct Board* fceuFind(int mapper) {

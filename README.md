@@ -262,8 +262,9 @@ What games show and play comes first; test ROMs that probe corners no game reach
   the 2A03), the MMC5's PCM with its read mode and IRQ, the FDS's modulation by NESdev's formula.
 - Save states are deterministic, so netplay, rewind and run-ahead stay in step. They leave out the
   sound mixer's settings and output, so players can set volumes, positions and channels as they
-  like and still match, and a state saved on x86-64 loads on ARM and the other way round.
-  RetroAchievements, cheats (Game Genie and raw codes) and memory maps are supported.
+  like and still match, and a state saved on x86-64 loads on ARM and the other way round. A state
+  is checked whole before any of it is taken: one for another cartridge, or one the console can't
+  be in, is refused and the game goes on as it was. RetroAchievements, cheats (Game Genie and raw codes) and memory maps are supported.
 
 ## Testing
 

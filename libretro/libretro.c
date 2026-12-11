@@ -3156,7 +3156,7 @@ bool retro_unserialize(const void* data, size_t size) {
 	}
 	saveBlockIn = true;
 	size_t first = nesStateSize(&nes), second = nesStateSize(&sub);
-	if (!nesLoadState(&nes, data, first) || !nesLoadState(&sub, (const uint8_t*) data + first, second)) {
+	if (!nesLoadStateDual(&nes, &sub, data, first, second)) {
 		return false;
 	}
 	memcpy(vsShared, (const uint8_t*) data + first + second, sizeof(vsShared));

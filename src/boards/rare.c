@@ -90,9 +90,21 @@ static void m127Reset(struct NES* nes, bool hard) {
 	m127Sync(nes);
 }
 
+// A state's bool made 0 or 1, and each name table one of CIRAM's two pages
+static bool m127Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	struct M127* m = M127S;
+	static const struct StateBool bools[] = { STATE_BOOL(struct M127, irqEnabled) };
+	stateBools(m, bools, sizeof(bools) / sizeof(bools[0]));
+	for (int i = 0; i < 4; i++) {
+		m->nametable[i] &= 1;
+	}
+	return true;
+}
+
 const struct Board board127 = {
 	.name = "Mapper 127", .reset = m127Reset, .write = m127Write, .cpuCycles = m127Cycles, .cpuQuiet = m127Quiet, .sync = m127Sync,
-	.stateSize = sizeof(struct M127),
+	.loaded = m127Loaded, .stateSize = sizeof(struct M127),
 };
 
 // 122: J.Y.'s JY043, 32 KB of PRG and two 4 KB CHR banks picked by even and odd addresses. Mapper
@@ -215,10 +227,16 @@ static void karaokeReset(struct NES* nes, bool hard) {
 	karaokeBanks(nes);
 }
 
+// A state's synthesizer one it can be in
+static bool karaokeLoaded(struct NES* nes, const uint8_t* extra) {
+	(void) nes;
+	return !extra || opllStateValid(extra);
+}
+
 const struct Board boardKaraoke = {
 	.name = "Karaoke (515)", .reset = karaokeReset, .write = karaokeWrite, .read = karaokeRead,
-	.cpuCycles = karaokeCycles, .cpuQuiet = karaokeQuiet, .audioSum = karaokeAudioSum, .sync = karaokeBanks, .stateSize = sizeof(struct Karaoke),
-	.saveExtra = karaokeSaveExtra, .loadExtra = karaokeLoadExtra,
+	.cpuCycles = karaokeCycles, .cpuQuiet = karaokeQuiet, .audioSum = karaokeAudioSum, .sync = karaokeBanks, .loaded = karaokeLoaded,
+	.stateSize = sizeof(struct Karaoke), .saveExtra = karaokeSaveExtra, .loadExtra = karaokeLoadExtra,
 };
 
 // 547: Konami's QTa adapter (VRC5), with its own 128 KB of PRG ROM before the cart's 512 KB, 8 KB of
@@ -580,11 +598,23 @@ static bool yuxingReadsFollowPpu(struct NES* nes) {
 	return false;
 }
 
+// A state's MMC3 checked as MMC3's, and its own bools made 0 or 1
+static bool yuxingLoaded(struct NES* nes, const uint8_t* extra) {
+	if (!mmc3Loaded(nes, extra)) {
+		return false;
+	}
+	static const struct StateBool bools[] = {
+		STATE_BOOL(struct Yuxing, pa00), STATE_BOOL(struct Yuxing, pa09), STATE_BOOL(struct Yuxing, pa13),
+	};
+	stateBools(YX, bools, sizeof(bools) / sizeof(bools[0]));
+	return true;
+}
+
 const struct Board boardYuxing = {
 	.name = "Yuxing", .reset = yuxingReset, .write = yuxingWrite, .writesFollowPpu = yuxingWritesFollowPpu,
 	.read = yuxingRead, .readsFollowPpu = yuxingReadsFollowPpu, .ppuRead = yuxingPpuRead,
 	.ppuBus = yuxingPpuBus, .busA12 = true, .irqQuietDots = yuxingIrqQuietDots, .scanline = yuxingScanline, .sync = yuxingSync,
-	.stateSize = sizeof(struct Mmc3), .data = &yuxingVariant,
+	.loaded = yuxingLoaded, .stateSize = sizeof(struct Mmc3), .data = &yuxingVariant,
 };
 
 // VS. System (99): $4016's bit 2 picks the 8 KB of CHR, and on boards with 40 KB of PRG also the

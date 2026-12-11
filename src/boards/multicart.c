@@ -268,9 +268,21 @@ static bool fkWritesFollowPpu(struct NES* nes, uint16_t address, uint8_t value) 
 	return address < 0x6000 || address >= 0x8000;
 }
 
+// A state's MMC3 checked as MMC3's, its bool made 0 or 1, and the DIP switches one of the 8 settings
+// (the register decode shifts by them)
+static bool fkLoaded(struct NES* nes, const uint8_t* extra) {
+	if (!mmc3Loaded(nes, extra)) {
+		return false;
+	}
+	static const struct StateBool bools[] = { STATE_BOOL(struct Fk23c, afterPower) };
+	stateBools(FK, bools, sizeof(bools) / sizeof(bools[0]));
+	FK->dipswitch &= 7;
+	return true;
+}
+
 const struct Board boardFk23c = {
 	.name = "FK23C", .reset = fkReset, .write = fkWrite, .writesFollowPpu = fkWritesFollowPpu, .ppuBus = mmc3PpuBus, .busA12 = true, .irqQuietDots = mmc3IrqQuietDots,
-	.sync = fkSync, .stateSize = sizeof(struct Fk23c),
+	.sync = fkSync, .loaded = fkLoaded, .stateSize = sizeof(struct Fk23c),
 };
 
 // COOLBOY/MINDKIDS (268): four outer registers at $6000 (submapper 0) or $5000 (submapper 1) masking
@@ -377,7 +389,7 @@ static const struct Mmc3Variant m268 = { m268Prg, m268Chr, m268Mirror, m268Wram 
 
 const struct Board boardCoolboy = {
 	.name = "COOLBOY/MINDKIDS", .reset = m268Reset, .write = m268Write, .ppuBus = mmc3PpuBus, .busA12 = true,
-	.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .stateSize = sizeof(struct Mmc3), .data = &m268,
+	.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3), .data = &m268,
 };
 
 // UNL-8237 (215): MMC3 behind permuted register addresses and indices, with outer banks, an NROM
@@ -470,5 +482,5 @@ static const struct Mmc3Variant m215 = { m215Prg, m215Chr, NULL, NULL };
 
 const struct Board board8237 = {
 	.name = "UNL-8237", .reset = m215Reset, .write = m215Write, .writesFollowPpu = fkWritesFollowPpu, .read = m215Read, .ppuBus = mmc3PpuBus, .busA12 = true,
-	.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .stateSize = sizeof(struct Mmc3), .data = &m215,
+	.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3), .data = &m215,
 };

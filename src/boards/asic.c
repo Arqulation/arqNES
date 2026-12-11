@@ -77,9 +77,18 @@ static void mmc2Reset(struct NES* nes, bool hard) {
 	mmc2Sync(nes);
 }
 
+// A state's latches: each picks one of its half's two banks
+static bool mmc2Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	struct Mmc2* m = STATE(Mmc2);
+	m->latch[0] &= 1;
+	m->latch[1] &= 1;
+	return true;
+}
+
 const struct Board boardMmc2 = {
 	.name = "MMC2/MMC4", .reset = mmc2Reset, .write = mmc2Write, .ppuRead = mmc2PpuRead, .sync = mmc2Sync,
-	.stateSize = sizeof(struct Mmc2),
+	.loaded = mmc2Loaded, .stateSize = sizeof(struct Mmc2),
 };
 
 // Sunsoft FME-7 (69)
@@ -170,6 +179,15 @@ void sunsoft5bLevels(const struct Sunsoft5b* a, int out[3]) {
 		uint8_t volume = a->regs[8 + i];
 		out[i] = on ? dacLevel[(volume & 0x10) ? level : (volume & 15) * 2 + 1] : 0;
 	}
+}
+
+void sunsoft5bLoaded(struct Sunsoft5b* a) {
+	static const struct StateBool bools[] = {
+		STATE_BOOL(struct Sunsoft5b, toneOut), STATE_BOOL(struct Sunsoft5b, envelopeHolding),
+		STATE_BOOL(struct Sunsoft5b, envelopeFlip),
+	};
+	stateBools(a, bools, sizeof(bools) / sizeof(bools[0]));
+	a->envelopeStep &= 31;
 }
 
 int sunsoft5bOutput(const struct Sunsoft5b* a) {
@@ -290,9 +308,20 @@ static void fme7Reset(struct NES* nes, bool hard) {
 	fme7Sync(nes);
 }
 
+// A state's bools made 0 or 1, the command one of the 16 registers, and its sound's fields in range
+static bool fme7Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	struct Fme7* f = STATE(Fme7);
+	static const struct StateBool bools[] = { STATE_BOOL(struct Fme7, irqEnabled), STATE_BOOL(struct Fme7, counting) };
+	stateBools(f, bools, sizeof(bools) / sizeof(bools[0]));
+	f->command &= 15;
+	sunsoft5bLoaded(&f->audio);
+	return true;
+}
+
 const struct Board boardFme7 = {
 	.name = "FME-7", .reset = fme7Reset, .write = fme7Write, .cpuCycles = fme7Cycles, .cpuQuiet = fme7Quiet,
-	.audioSum = boardAudioSum, .voices = fme7Voices, .sync = fme7Sync,
+	.audioSum = boardAudioSum, .voices = fme7Voices, .sync = fme7Sync, .loaded = fme7Loaded,
 	.stateSize = sizeof(struct Fme7),
 };
 
@@ -699,6 +728,10 @@ void namco163SoundCycle(struct Namco163Sound* n, bool disabled) {
 	n->channel = (n->channel + 1) % channels;
 }
 
+void namco163SoundLoaded(struct Namco163Sound* n) {
+	n->channel &= 7;
+}
+
 // The channels' levels, wave 1 (registers at $78) first: each held output scaled by gain and shared
 // among the channels playing, as the chip takes turns at them; 0 for those not playing. The chip's
 // output is their sum.
@@ -945,16 +978,23 @@ static bool namco163WritesFollowPpu(struct NES* nes, uint16_t address, uint8_t v
 	return false;
 }
 
+// A state's sound channel one of the 8
+static bool namco163Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	namco163SoundLoaded(&STATE(Namco163)->sound);
+	return true;
+}
+
 const struct Board boardNamco163 = {
 	.name = "Namco 163", .reset = namco163Reset, .write = namco163Write, .writesFollowPpu = namco163WritesFollowPpu,
 	.read = namco163Read,
-	.cpuCycles = namco163Cycles, .cpuQuiet = namco163Quiet, .audioSum = boardAudioSum, .voices = namco163Voices, .sync = namco163Sync, .stateSize = sizeof(struct Namco163),
-	.batteryRam = namco163BatteryRam,
+	.cpuCycles = namco163Cycles, .cpuQuiet = namco163Quiet, .audioSum = boardAudioSum, .voices = namco163Voices, .sync = namco163Sync,
+	.loaded = namco163Loaded, .stateSize = sizeof(struct Namco163), .batteryRam = namco163BatteryRam,
 };
 
 const struct Board boardNamco175 = {
 	.name = "Namco 175/340", .reset = namco163Reset, .write = namco163Write, .read = namco163Read, .sync = namco163Sync,
-	.stateSize = sizeof(struct Namco163),
+	.loaded = namco163Loaded, .stateSize = sizeof(struct Namco163),
 };
 
 // VRC1 (75): 4 KB CHR banks with their fifth bits in the mirroring register
@@ -1207,6 +1247,15 @@ void vrc6SoundLevels(const struct Vrc6Sound* v, int out[3]) {
 	out[2] = v->sawEnabled ? (v->sawAccumulator >> 3) * 380 : 0;
 }
 
+void vrc6SoundLoaded(struct Vrc6Sound* v) {
+	static const struct StateBool pulse[] = { STATE_BOOL(struct Vrc6Pulse, enabled) };
+	static const struct StateBool bools[] = { STATE_BOOL(struct Vrc6Sound, sawEnabled) };
+	for (int i = 0; i < 2; i++) {
+		stateBools(&v->pulse[i], pulse, sizeof(pulse) / sizeof(pulse[0]));
+	}
+	stateBools(v, bools, sizeof(bools) / sizeof(bools[0]));
+}
+
 int vrc6SoundOutput(const struct Vrc6Sound* v) {
 	int levels[3];
 	vrc6SoundLevels(v, levels);
@@ -1300,10 +1349,17 @@ static void vrc6Reset(struct NES* nes, bool hard) {
 	vrc6Sync(nes);
 }
 
+// A state's sound bools made 0 or 1
+static bool vrc6Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	vrc6SoundLoaded(&STATE(Vrc6)->sound);
+	return true;
+}
+
 const struct Board boardVrc6 = {
 	.name = "VRC6", .reset = vrc6Reset, .write = vrc6Write, .cpuCycles = vrc6Cycles, .cpuQuiet = vrc6Quiet, .audioSum = boardAudioSum,
 	.voices = vrc6Voices,
-	.sync = vrc6Sync, .stateSize = sizeof(struct Vrc6),
+	.sync = vrc6Sync, .loaded = vrc6Loaded, .stateSize = sizeof(struct Vrc6),
 };
 
 // VRC7 (85): VRC6's banking layout with an FM synthesizer, emu2413 in its VRC7 mode at the OPLL's
@@ -1334,7 +1390,7 @@ void vrc7SoundReset(struct Vrc7Sound* v, bool hard) {
 
 // Field by field, so a state reads the same on every host. The rest (patch and wave table pointers,
 // levels and rates worked out from these) emu2413 works out again on its refresh.
-size_t opllState(OPLL* opll, uint8_t* data, bool load) {
+static size_t opllFields(OPLL* opll, uint8_t* data, bool load) {
 	size_t size = 0;
 #define FIELD(x) \
 	do { \
@@ -1379,10 +1435,55 @@ size_t opllState(OPLL* opll, uint8_t* data, bool load) {
 		FIELD(s->eg_out);
 	}
 #undef FIELD
+	return size;
+}
+
+size_t opllState(OPLL* opll, uint8_t* data, bool load) {
+	size_t const size = opllFields(opll, data, load);
 	if (data && load) {
 		OPLL_forceRefresh(opll);
 	}
 	return size;
+}
+
+// Read into a copy: the rhythm mode as its register has it; each channel's patch one of the 16, or
+// in rhythm mode channels 6-8 their drums' (16-18); each slot's type its own (modulator or carrier),
+// or a drum's on slots 14-17 in rhythm mode, as it picks the slot beside; the block and F-number
+// within emu2413's tables; the custom instrument's fields within their bits; the outputs 16-bit, as
+// the chip makes them
+bool opllStateValid(const uint8_t* data) {
+	OPLL s;
+	memset(&s, 0, sizeof(s));
+	opllFields(&s, (uint8_t*) data, true);
+	if (s.rhythm_mode > 1 || ((s.reg[0x0E] >> 5) & 1) != s.rhythm_mode) {
+		return false;
+	}
+	for (int i = 0; i < 9; i++) {
+		int32_t const n = s.patch_number[i];
+		if ((s.rhythm_mode && i >= 6) ? n != i + 10 : (n < 0 || n > 15)) {
+			return false;
+		}
+	}
+	for (int i = 0; i < 2; i++) {
+		const OPLL_PATCH* p = &s.patch[i];
+		if (p->TL > 63 || p->FB > 7 || p->EG > 1 || p->ML > 15 || p->AR > 15 || p->DR > 15 || p->SL > 15 ||
+			p->RR > 15 || p->KR > 1 || p->KL > 3 || p->AM > 1 || p->PM > 1 || p->WS > 1) {
+			return false;
+		}
+	}
+	for (int i = 0; i < 18; i++) {
+		const OPLL_SLOT* slot = &s.slot[i];
+		int const type = (s.rhythm_mode && i >= 14) ? 3 : (i & 1);
+		if (slot->type != type || slot->blk > 7 || slot->blk_fnum > 0xFFF) {
+			return false;
+		}
+		for (int k = 0; k < 2; k++) {
+			if (slot->output[k] < INT16_MIN || slot->output[k] > INT16_MAX) {
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 size_t vrc7SoundState(uint8_t* data, bool load) {
@@ -1421,6 +1522,12 @@ void vrc7SoundCycle(struct Vrc7Sound* v, bool silenced) {
 	if (++v->clock == 36) {
 		v->clock = 0;
 		v->sample = silenced || !opll ? 0 : OPLL_calc(opll);
+	}
+}
+
+void vrc7SoundLoaded(struct Vrc7Sound* v) {
+	if (v->clock > 35) {
+		v->clock = 0;
 	}
 }
 
@@ -1553,8 +1660,15 @@ static void vrc7Reset(struct NES* nes, bool hard) {
 	vrc7Banks(nes);
 }
 
+// A state's sound clock within its 36, and the synthesizer's own state one it can be in
+static bool vrc7Loaded(struct NES* nes, const uint8_t* extra) {
+	vrc7SoundLoaded(&STATE(Vrc7)->sound);
+	return !extra || opllStateValid(extra);
+}
+
 const struct Board boardVrc7 = {
 	.name = "VRC7", .reset = vrc7Reset, .write = vrc7Write, .cpuCycles = vrc7Cycles, .cpuQuiet = vrc7Quiet, .audioSum = boardAudioSum,
 	.voices = vrc7Voices,
-	.sync = vrc7Banks, .stateSize = sizeof(struct Vrc7), .saveExtra = vrc7SaveExtra, .loadExtra = vrc7LoadExtra,
+	.sync = vrc7Banks, .loaded = vrc7Loaded, .stateSize = sizeof(struct Vrc7), .saveExtra = vrc7SaveExtra,
+	.loadExtra = vrc7LoadExtra,
 };

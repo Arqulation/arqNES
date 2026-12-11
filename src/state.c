@@ -17,53 +17,59 @@ struct StateHeader {
 	uint32_t magic, version, size, prgCrc;
 };
 
-enum Buffer { BUF_NONE, BUF_PRG, BUF_CHR, BUF_WRAM, BUF_NT, BUF_EXTRA_NT, BUF_RAM, BUF_VRAM };
+enum Buffer { BUF_NONE, BUF_PRG, BUF_CHR, BUF_WRAM, BUF_NT, BUF_EXTRA_NT, BUF_RAM, BUF_VRAM, BUFFERS };
+
+// The buffers a page can lie in, by enum Buffer
+static void buffers(struct NES* nes, uint8_t* base[BUFFERS], uint32_t size[BUFFERS]) {
+	base[BUF_NONE] = NULL;
+	size[BUF_NONE] = 0;
+	base[BUF_PRG] = nes->cart.prg;
+	size[BUF_PRG] = nes->cart.prgSize;
+	base[BUF_CHR] = nes->cart.chr;
+	size[BUF_CHR] = nes->cart.chrSize;
+	base[BUF_WRAM] = nes->cart.wram;
+	size[BUF_WRAM] = nes->cart.wramSize ? nes->cart.wramSize : 0x2000;
+	base[BUF_NT] = nes->ppu.ntRam;
+	size[BUF_NT] = sizeof(nes->ppu.ntRam);
+	base[BUF_EXTRA_NT] = nes->cart.extraNt;
+	size[BUF_EXTRA_NT] = sizeof(nes->cart.extraNt);
+	base[BUF_RAM] = nes->ram;
+	size[BUF_RAM] = sizeof(nes->ram);
+	base[BUF_VRAM] = nes->cart.vram;
+	size[BUF_VRAM] = nes->cart.vramSize;
+}
 
 static uint32_t encode(struct NES* nes, const uint8_t* p) {
-	struct {
-		const uint8_t* base;
-		uint32_t size;
-	} buffers[] = {
-		{ NULL, 0 },
-		{ nes->cart.prg, nes->cart.prgSize },
-		{ nes->cart.chr, nes->cart.chrSize },
-		{ nes->cart.wram, nes->cart.wramSize ? nes->cart.wramSize : 0x2000 },
-		{ nes->ppu.ntRam, sizeof(nes->ppu.ntRam) },
-		{ nes->cart.extraNt, sizeof(nes->cart.extraNt) },
-		{ nes->ram, sizeof(nes->ram) },
-		{ nes->cart.vram, nes->cart.vramSize },
-	};
+	uint8_t* base[BUFFERS];
+	uint32_t size[BUFFERS];
+	buffers(nes, base, size);
 	if (!p) {
 		return 0;
 	}
-	for (int i = 1; i < (int) (sizeof(buffers) / sizeof(buffers[0])); i++) {
-		if (buffers[i].base && p >= buffers[i].base && p < buffers[i].base + buffers[i].size) {
-			return (uint32_t) i << 24 | (uint32_t) (p - buffers[i].base);
+	for (int i = 1; i < BUFFERS; i++) {
+		if (base[i] && p >= base[i] && p < base[i] + size[i]) {
+			return (uint32_t) i << 24 | (uint32_t) (p - base[i]);
 		}
 	}
 	return 0;
 }
 
-static uint8_t* decode(struct NES* nes, uint32_t tag) {
-	uint32_t offset = tag & 0xFFFFFF;
-	switch (tag >> 24) {
-	case BUF_PRG:
-		return nes->cart.prg + offset;
-	case BUF_CHR:
-		return nes->cart.chr + offset;
-	case BUF_WRAM:
-		return nes->cart.wram + offset;
-	case BUF_NT:
-		return nes->ppu.ntRam + offset;
-	case BUF_EXTRA_NT:
-		return nes->cart.extraNt + offset;
-	case BUF_RAM:
-		return nes->ram + offset;
-	case BUF_VRAM:
-		return nes->cart.vram + offset;
-	default:
-		return NULL;
+// A tag as a pointer into this run's buffers, false unless a whole page (4 KB for the CPU's, 1 KB for
+// the PPU's) lies in the buffer there: the pages are read and written anywhere in them
+static bool decode(struct NES* nes, uint32_t tag, uint32_t page, uint8_t** p) {
+	uint8_t* base[BUFFERS];
+	uint32_t size[BUFFERS];
+	buffers(nes, base, size);
+	uint32_t const which = tag >> 24, offset = tag & 0xFFFFFF;
+	*p = NULL;
+	if (which == BUF_NONE) {
+		return !offset;
 	}
+	if (which >= BUFFERS || !base[which] || offset > size[which] || size[which] - offset < page) {
+		return false;
+	}
+	*p = base[which] + offset;
+	return true;
 }
 
 static size_t wramSize(const struct NES* nes) {
@@ -240,8 +246,151 @@ bool nesSaveState(struct NES* nes, void* data, size_t size) {
 	return true;
 }
 
-bool nesLoadState(struct NES* nes, const void* data, size_t size) {
-	const uint8_t* in = data;
+// ---- Loading. A state comes from a file, or from another console over netplay, so it's checked whole
+// before any of it is taken (stateChecked), as a copy of the machine it would make: a state for another
+// cartridge, or one the machine can't be in, is refused and leaves the machine as it was. What picks
+// from a table, shifts, divides or counts toward a value it waits for is brought into the range the
+// machine keeps it in, so a state the machine saved itself loads as it always has.
+
+// The state's machine as it's checked, then taken
+static struct NES checked;
+
+// A machine but for the sound's changes not yet turned into samples, which a load takes from the run
+// (audioOutPut); none past their count is read
+static void copyMachine(struct NES* to, const void* from) {
+	size_t const gap = offsetof(struct NES, audioChanges), after = gap + sizeof(to->audioChanges);
+	memcpy(to, from, gap);
+	memcpy((uint8_t*) to + after, (const uint8_t*) from + after, sizeof(struct NES) - after);
+}
+
+static bool within(int64_t value, int64_t low, int64_t high) {
+	return value >= low && value <= high;
+}
+
+#define MACHINE_BOOL(field) STATE_BOOL(struct NES, field)
+#define PULSE_BOOLS(n) \
+	MACHINE_BOOL(apu.pulse[n].lengthHalt), MACHINE_BOOL(apu.pulse[n].constant), \
+	MACHINE_BOOL(apu.pulse[n].sweepEnabled), MACHINE_BOOL(apu.pulse[n].sweepNegate), \
+	MACHINE_BOOL(apu.pulse[n].sweepReload), MACHINE_BOOL(apu.pulse[n].envelopeStart), \
+	MACHINE_BOOL(apu.pulse[n].second), MACHINE_BOOL(apu.pulse[n].enabled)
+
+// Every bool a state sets (the run's own are put back from the run)
+static const struct StateBool machineBools[] = {
+	MACHINE_BOOL(cpu.nmiLine), MACHINE_BOOL(cpu.nmiPrevLine), MACHINE_BOOL(cpu.opcodeCycle),
+	MACHINE_BOOL(cpu.irqSampled), MACHINE_BOOL(cpu.needNmi), MACHINE_BOOL(cpu.prevNeedNmi), MACHINE_BOOL(cpu.runIrq),
+	MACHINE_BOOL(cpu.prevRunIrq), MACHINE_BOOL(cpu.jammed), MACHINE_BOOL(cpu.dmcDma), MACHINE_BOOL(cpu.dmcHalt),
+	MACHINE_BOOL(cpu.oamDma), MACHINE_BOOL(cpu.oamHalt), MACHINE_BOOL(cpu.oamFirst), MACHINE_BOOL(cpu.oamAligned),
+	MACHINE_BOOL(cpu.ignoreH), MACHINE_BOOL(ppu.oddFrame), MACHINE_BOOL(ppu.skippedDot), MACHINE_BOOL(ppu.resetting),
+	MACHINE_BOOL(ppu.nmiEnabled), MACHINE_BOOL(ppu.increment32), MACHINE_BOOL(ppu.tall), MACHINE_BOOL(ppu.spriteTable),
+	MACHINE_BOOL(ppu.bgTable), MACHINE_BOOL(ppu.showBg), MACHINE_BOOL(ppu.showSprites), MACHINE_BOOL(ppu.showBgLeft),
+	MACHINE_BOOL(ppu.showSpritesLeft), MACHINE_BOOL(ppu.gray), MACHINE_BOOL(ppu.emphRed), MACHINE_BOOL(ppu.emphGreen),
+	MACHINE_BOOL(ppu.emphBlue), MACHINE_BOOL(ppu.showBgDelayed), MACHINE_BOOL(ppu.showSpritesDelayed),
+	MACHINE_BOOL(ppu.showBgInstant), MACHINE_BOOL(ppu.showSpritesInstant), MACHINE_BOOL(ppu.vblank),
+	MACHINE_BOOL(ppu.hit), MACHINE_BOOL(ppu.hitDelayed), MACHINE_BOOL(ppu.pendingHit), MACHINE_BOOL(ppu.pendingHit2),
+	MACHINE_BOOL(ppu.overflow), MACHINE_BOOL(ppu.overflowDelayed), MACHINE_BOOL(ppu.canHit), MACHINE_BOOL(ppu.vset),
+	MACHINE_BOOL(ppu.vsetLatch1), MACHINE_BOOL(ppu.vsetLatch2), MACHINE_BOOL(ppu.pendingVblank),
+	MACHINE_BOOL(ppu.read2002), MACHINE_BOOL(ppu.w), MACHINE_BOOL(ppu.ale), MACHINE_BOOL(ppu.copyV),
+	MACHINE_BOOL(ppu.wasRendering2001), MACHINE_BOOL(ppu.rd), MACHINE_BOOL(ppu.rdSR), MACHINE_BOOL(ppu.rdL),
+	MACHINE_BOOL(ppu.pdRb), MACHINE_BOOL(ppu.readAle), MACHINE_BOOL(ppu.ppuRead), MACHINE_BOOL(ppu.wr),
+	MACHINE_BOOL(ppu.wrSR), MACHINE_BOOL(ppu.wrL), MACHINE_BOOL(ppu.dbPar), MACHINE_BOOL(ppu.writeAle),
+	MACHINE_BOOL(ppu.tstepLatch), MACHINE_BOOL(ppu.blnkLatch), MACHINE_BOOL(ppu.paletteEnable),
+	MACHINE_BOOL(ppu.ppuWrite), MACHINE_BOOL(ppu.commitNt), MACHINE_BOOL(ppu.commitAt), MACHINE_BOOL(ppu.commitLo),
+	MACHINE_BOOL(ppu.commitHi), MACHINE_BOOL(ppu.oam2Overflowed), MACHINE_BOOL(ppu.nineObjects),
+	MACHINE_BOOL(ppu.oamAddrOverflowed), MACHINE_BOOL(ppu.corruptedOdd), MACHINE_BOOL(ppu.nextHasZero),
+	MACHINE_BOOL(ppu.hasZero), MACHINE_BOOL(ppu.corruptOnDisable), MACHINE_BOOL(ppu.corruptOnDisableInstant),
+	MACHINE_BOOL(ppu.corruptOnEnable), MACHINE_BOOL(ppu.pendingCorrupt), MACHINE_BOOL(ppu.lineHasSprites),
+	MACHINE_BOOL(ppu.lineHasZero), MACHINE_BOOL(ppu.nextZero), MACHINE_BOOL(ppu.spriteFetch), PULSE_BOOLS(0),
+	PULSE_BOOLS(1), MACHINE_BOOL(apu.triangle.control), MACHINE_BOOL(apu.triangle.linearReloadFlag),
+	MACHINE_BOOL(apu.triangle.enabled), MACHINE_BOOL(apu.noise.lengthHalt), MACHINE_BOOL(apu.noise.constant),
+	MACHINE_BOOL(apu.noise.mode), MACHINE_BOOL(apu.noise.envelopeStart), MACHINE_BOOL(apu.noise.enabled),
+	MACHINE_BOOL(apu.dmc.irqEnabled), MACHINE_BOOL(apu.dmc.loop), MACHINE_BOOL(apu.dmc.silent),
+	MACHINE_BOOL(apu.dmc.enabled), MACHINE_BOOL(apu.dmc.enabledPending), MACHINE_BOOL(apu.dmc.implicitAbort),
+	MACHINE_BOOL(apu.dmc.setImplicitAbort), MACHINE_BOOL(apu.putCycle), MACHINE_BOOL(apu.fiveStep),
+	MACHINE_BOOL(apu.irqInhibit), MACHINE_BOOL(apu.quarterClock), MACHINE_BOOL(apu.halfClock),
+	MACHINE_BOOL(apu.frameFlag), MACHINE_BOOL(apu.clearingFrameFlag), MACHINE_BOOL(apu.dmcFlag),
+	MACHINE_BOOL(apu.irqDetector), MACHINE_BOOL(apu.lengthReload), MACHINE_BOOL(apu.lengthReloadAny),
+	MACHINE_BOOL(apu.haltPending), MACHINE_BOOL(apu.strobing), MACHINE_BOOL(apu.strobed), MACHINE_BOOL(apu.mixDirty),
+	MACHINE_BOOL(inputState.keyboardColumn), MACHINE_BOOL(inputState.keyboardEnable), MACHINE_BOOL(ppuEveryCycle),
+	MACHINE_BOOL(skipPixels), MACHINE_BOOL(busA12Shown), MACHINE_BOOL(prgWritable), MACHINE_BOOL(chrWritable),
+	MACHINE_BOOL(watchPpuBus), MACHINE_BOOL(ppuReadHook), MACHINE_BOOL(hasJumper), MACHINE_BOOL(overclockHolding),
+	MACHINE_BOOL(frameDone), MACHINE_BOOL(vsRamAccess),
+};
+
+// Whether a state's cartridge is shaped as this run's: one for another, or from a build that sized it
+// otherwise, has its RAM and pages laid out for that one
+static bool sameShape(const struct Cart* state, const struct Cart* run) {
+	uint8_t chrRam;
+	memcpy(&chrRam, &state->chrRam, 1);
+	return state->prgSize == run->prgSize && state->chrSize == run->chrSize && chrRam == run->chrRam &&
+		state->vramSize == run->vramSize && state->wramSize == run->wramSize && state->miscSize == run->miscSize &&
+		state->diskSides == run->diskSides && state->diskSideSize == run->diskSideSize && state->mapper == run->mapper &&
+		state->submapper == run->submapper;
+}
+
+// The machine's own fields in a state, against what it can hold
+static bool machineChecked(struct NES* s) {
+	stateBools(s, machineBools, sizeof(machineBools) / sizeof(machineBools[0]));
+	// The region's clocks are those nesSetRegion() gives it (they divide), with each phase inside them
+	static const int periods[3][2] = { { 12, 4 }, { 16, 5 }, { 15, 5 } };
+	int region;
+	memcpy(&region, &s->region, sizeof(region));
+	if (!within(region, REGION_NTSC, REGION_DENDY) || s->cpuPeriod != periods[region][0] ||
+		s->ppuPeriod != periods[region][1] || !within(s->cpuClock, 0, s->cpuPeriod) ||
+		!within(s->ppuClock, 0, s->ppuPeriod) || !within(s->ppuCpuClock, 0, s->cpuPeriod - 1)) {
+		return false;
+	}
+	// The PPU's line and dot: they index the picture, and anything past them counts on for ages
+	if (!within(s->ppu.scanline, 0, region == REGION_NTSC ? 261 : 311) || !within(s->ppu.dot, 0, 340) ||
+		s->ppu.nextCount > 8) {
+		return false;
+	}
+	// What the PPU, the APU and the board are owed, and the overclock's lines: each is caught up or
+	// counted down in one go, so one far out of the machine's range (a few frames at most) would stall
+	// the run or overflow. The master clocks are as far from overflowing their sums (2^62 clocks is
+	// millennia).
+	uint64_t const far = (uint64_t) 1 << 62;
+	if (!within(s->ppuLag, -256, 1 << 22) || !within(s->ppuQuietTicks, -(1 << 22), 1 << 22) ||
+		!within(s->mapperQuietTicks, -(1 << 22), 1 << 30) || !within(s->quietBudget, -(1 << 16), 1 << 16) ||
+		!within(s->apuPending, 0, 1 << 20) || !within(s->apuQuiet, -(1 << 20), 1 << 20) ||
+		!within(s->overclockTicks, 0, 1 << 22) || !within(s->overclockRepeat, 0, 1 << 10) || s->masterClock >= far ||
+		s->slotTick >= far || s->ppuTick >= far || s->ppu.dotTick >= far || s->cpu.cycles >= far || s->apu.cycles >= far ||
+		s->audioCycle >= far || (s->audioCycle < s->apu.cycles && s->apu.cycles - s->audioCycle > 1 << 22)) {
+		return false;
+	}
+	// What picks from a table or shifts, to the bits the hardware has
+	s->ppu.fineX &= 7;
+	s->ppu.vramReadAddress &= 0x3FFF;
+	s->ppu.vramWriteAddress &= 0x3FFF;
+	s->ppu.parNt &= 0x3FFF;
+	s->ppu.parAt &= 0x3FFF;
+	s->ppu.parChr &= 0x3FFF;
+	for (int i = 0; i < 2; i++) {
+		struct Pulse* p = &s->apu.pulse[i];
+		p->duty &= 3;
+		p->dutyStep &= 7;
+		p->volume &= 15;
+		p->envelopeDecay &= 15;
+		p->sweepShift &= 7;
+	}
+	s->apu.triangle.step &= 31;
+	s->apu.noise.volume &= 15;
+	s->apu.noise.envelopeDecay &= 15;
+	s->apu.dmc.output &= 127;
+	s->apu.dmc.rateIndex &= 15;
+	s->apu.dmc.cannotRun &= 2;
+	// Hooks only for a board that has them; a DualSystem's shared RAM is read through its own
+	if (!s->board->read) {
+		s->readHooks &= s->vsShared ? 0xC0 : 0;
+	}
+	s->ppuReadHook &= s->board->ppuRead != NULL;
+	s->watchPpuBus &= s->board->ppuBus != NULL;
+	s->ppuEveryCycle = s->board->m2Rise != NULL;
+	return true;
+}
+
+// The state checked as the machine it would make (in checked), with its board's extra state (in
+// *extra), or false to refuse it
+static bool stateChecked(struct NES* nes, const uint8_t* in, size_t size, const uint8_t** extra) {
 	struct StateHeader header;
 	size_t const need = nesStateSize(nes);
 	if (size < need && (size < need - genieSize(nes) || geniePresent())) {
@@ -253,65 +402,74 @@ bool nesLoadState(struct NES* nes, const void* data, size_t size) {
 		return false;
 	}
 	in += sizeof(header);
-	// What belongs to this run rather than to the state
-	struct Cart cart = nes->cart;
-	const struct Board* board = nes->board;
-	uint16_t* frameBuffer = nes->frameBuffer;
-	struct NES* dual = nes->dual;
-	uint8_t* vsShared = nes->vsShared;
-	bool vsSub = nes->vsSub;
-	int16_t* audioOut = nes->audioOut;
-	uint64_t audioCapacity = nes->audioCapacity;
-	int sampleRate = nes->sampleRate;
-	bool exactPpu = nes->exactPpu, exactTiming = nes->exactTiming, dotPpu = nes->dotPpu;
-	uint8_t pads[2] = { nes->pads[0], nes->pads[1] };
-	const uint8_t* fdsBios = nes->fdsBios;
-	int jumper = nes->jumper;
-	struct Cheat cheats[MAX_CHEATS];
-	int cheatCount = nes->cheatCount;
-	struct InputConfig input = nes->input;
-	uint16_t cheatPages = nes->cheatPages;
-	memcpy(cheats, nes->cheats, sizeof(cheats));
-	int overclockLines = nes->overclockLines;
-	bool overclockPostRender = nes->overclockPostRender, noSpriteLimit = nes->noSpriteLimit;
-	struct Mixer mixer = nes->mixer;
+	struct NES* s = &checked;
+	copyMachine(s, in);
+	if (!sameShape(&s->cart, &nes->cart)) {
+		return false;
+	}
+	// What belongs to this run rather than to the state: the cartridge but for its four-screen RAM,
+	// pointers, the frontend's settings and buttons, cheats and mixer
+	static struct Cart cart;
+	cart = nes->cart;
+	memcpy(cart.extraNt, s->cart.extraNt, sizeof(cart.extraNt));
+	s->cart = cart;
+	s->board = nes->board;
+	s->frameBuffer = nes->frameBuffer;
+	s->dual = nes->dual;
+	s->vsShared = nes->vsShared;
+	s->vsSub = nes->vsSub;
+	s->audioOut = nes->audioOut;
+	s->audioCapacity = nes->audioCapacity;
+	s->audioCount = 0;
+	s->sampleRate = nes->sampleRate;
+	s->exactPpu = nes->exactPpu;
+	s->dotPpu = nes->dotPpu;
+	s->exactTiming = nes->exactTiming;
+	s->pads[0] = nes->pads[0];
+	s->pads[1] = nes->pads[1];
+	s->fdsBios = nes->fdsBios;
+	s->jumper = nes->jumper;
+	memcpy(s->cheats, nes->cheats, sizeof(s->cheats));
+	s->cheatCount = nes->cheatCount;
+	s->input = nes->input;
+	s->cheatPages = nes->cheatPages;
+	s->overclockLines = nes->overclockLines;
+	s->overclockPostRender = nes->overclockPostRender;
+	s->noSpriteLimit = nes->noSpriteLimit;
+	s->mixer = nes->mixer;
+	s->apu.stereo = nes->mixer.custom;
+	if (!machineChecked(s)) {
+		return false;
+	}
+	// The pages, as whole pages of this run's buffers (in the machine the state goes into)
+	uint32_t tags[32];
+	memcpy(tags, in + sizeof(struct NES), sizeof(tags));
+	for (int i = 0; i < 16; i++) {
+		if (!decode(nes, tags[i], 0x1000, &s->prgPages[i]) || !decode(nes, tags[16 + i], 0x400, &s->chrPages[i])) {
+			return false;
+		}
+	}
+	*extra = in + sizeof(struct NES) + sizeof(tags) + wramSize(nes) + (nes->cart.chrRam ? nes->cart.chrSize : 0) +
+		nes->cart.vramSize;
+	return !nes->board->loaded || nes->board->loaded(s, nes->board->saveExtra ? *extra : NULL);
+}
+
+bool nesStateCheck(struct NES* nes, const void* data, size_t size) {
+	const uint8_t* extra;
+	return stateChecked(nes, data, size, &extra);
+}
+
+bool nesLoadState(struct NES* nes, const void* data, size_t size) {
+	const uint8_t* extra;
+	if (!stateChecked(nes, data, size, &extra)) {
+		return false;
+	}
+	size_t const need = nesStateSize(nes), extraBytes = extraSize(nes);
 	struct AudioOut audio;
 	audioOutGet(nes, &audio);
 	// The run's changes not yet turned into samples are of its own time, not the state's
 	audio.changeCount = 0;
-
-	memcpy(nes, in, sizeof(struct NES));
-	in += sizeof(struct NES);
-	nes->cart.prg = cart.prg;
-	nes->cart.chr = cart.chr;
-	nes->cart.wram = cart.wram;
-	nes->cart.vram = cart.vram;
-	nes->cart.misc = cart.misc;
-	nes->cart.disk = cart.disk;
-	nes->board = board;
-	nes->frameBuffer = frameBuffer;
-	nes->dual = dual;
-	nes->vsShared = vsShared;
-	nes->vsSub = vsSub;
-	nes->audioOut = audioOut;
-	nes->audioCapacity = audioCapacity;
-	nes->sampleRate = sampleRate;
-	nes->exactPpu = exactPpu;
-	nes->dotPpu = dotPpu;
-	nes->exactTiming = exactTiming;
-	nes->pads[0] = pads[0];
-	nes->pads[1] = pads[1];
-	nes->fdsBios = fdsBios;
-	nes->jumper = jumper;
-	memcpy(nes->cheats, cheats, sizeof(cheats));
-	nes->cheatCount = cheatCount;
-	nes->input = input;
-	nes->cheatPages = cheatPages;
-	nes->overclockLines = overclockLines;
-	nes->overclockPostRender = overclockPostRender;
-	nes->noSpriteLimit = noSpriteLimit;
-	nes->mixer = mixer;
-	nes->apu.stereo = mixer.custom;
+	copyMachine(nes, &checked);
 	// The sound saved with it this run, newest first, or settled on the state's
 	unsigned const saved = sizeof(savedAudio) / sizeof(savedAudio[0]);
 	bool found = false;
@@ -329,19 +487,13 @@ bool nesLoadState(struct NES* nes, const void* data, size_t size) {
 	}
 	// The board ran every cycle before the state was saved; what it may skip is worked out again
 	nes->boardPending = 0;
-	nes->boardQuiet = board->cpuCycles ? 0 : 0xFFFF;
+	nes->boardQuiet = nes->board->cpuCycles ? 0 : 0xFFFF;
 	// As this build works it out, whatever the build that saved it did (an older one stepped the
 	// Disk System's every cycle)
-	nes->slowCycles = nes->ppuEveryCycle || board->cpuCycle || nes->exactTiming;
+	nes->slowCycles = nes->ppuEveryCycle || nes->board->cpuCycle || nes->exactTiming;
 	nes->quietGranted = nes->quietBudget;
 	nes->busShown = false;
-	uint32_t tags[32];
-	memcpy(tags, in, sizeof(tags));
-	in += sizeof(tags);
-	for (int i = 0; i < 16; i++) {
-		nes->prgPages[i] = decode(nes, tags[i]);
-		nes->chrPages[i] = decode(nes, tags[16 + i]);
-	}
+	const uint8_t* in = (const uint8_t*) data + sizeof(struct StateHeader) + sizeof(struct NES) + 32 * sizeof(uint32_t);
 	memcpy(nes->cart.wram, in, wramSize(nes));
 	in += wramSize(nes);
 	if (nes->cart.chrRam) {
@@ -354,12 +506,30 @@ bool nesLoadState(struct NES* nes, const void* data, size_t size) {
 	}
 	if (nes->board->loadExtra) {
 		nes->board->loadExtra(nes, in);
-		in += extraSize(nes);
 	}
+	in += extraBytes;
 	parLoadState(nes, in);
 	in += parStateSize();
 	if (size >= need && genieSize(nes)) {
 		genieLoadState(nes, in);
 	}
 	return true;
+}
+
+// A DualSystem's two states, each checked before either is taken, and the boards no further apart than
+// they run (the second board catches up to the main one's cycle a step at a time)
+bool nesLoadStateDual(struct NES* nes, struct NES* sub, const void* data, size_t first, size_t second) {
+	const uint8_t* const at = data;
+	if (!nesStateCheck(nes, at, first)) {
+		return false;
+	}
+	uint64_t const mainCycles = checked.cpu.cycles;
+	if (!nesStateCheck(sub, at + first, second)) {
+		return false;
+	}
+	uint64_t const subCycles = checked.cpu.cycles;
+	if ((mainCycles > subCycles ? mainCycles - subCycles : subCycles - mainCycles) > 1 << 16) {
+		return false;
+	}
+	return nesLoadState(nes, at, first) && nesLoadState(sub, at + first, second);
 }

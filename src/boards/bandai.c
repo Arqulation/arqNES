@@ -34,6 +34,9 @@ struct Bandai {
 
 #define BD STATE(Bandai)
 
+// The bars of the longest code datachSwipe() lays out (EAN-13's): quiet zones, guards and 12 digits
+enum { BARCODE_MOST = 32 + 3 + 6 * 7 + 5 + 6 * 7 + 3 + 32 };
+
 static bool is24c01(const struct NES* nes) {
 	return nes->cart.mapper == 159;
 }
@@ -307,7 +310,29 @@ bool datachSwipe(struct NES* nes, const char* text) {
 	return true;
 }
 
+// A state's bools made 0 or 1, the EEPROM's bit count one of a byte's 8 (it shifts by it), and the
+// barcode reader within the longest code swiped
+static bool bandaiLoaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	struct Bandai* b = BD;
+	static const struct StateBool bools[] = { STATE_BOOL(struct Bandai, irqEnabled) };
+	static const struct StateBool eeprom[] = {
+		STATE_BOOL(struct Eeprom, scl), STATE_BOOL(struct Eeprom, sda), STATE_BOOL(struct Eeprom, out),
+		STATE_BOOL(struct Eeprom, read),
+	};
+	stateBools(b, bools, sizeof(bools) / sizeof(bools[0]));
+	stateBools(&b->eeprom, eeprom, sizeof(eeprom) / sizeof(eeprom[0]));
+	b->eeprom.count &= 7;
+	if (b->barcode.count > BARCODE_MOST) {
+		b->barcode.count = BARCODE_MOST;
+	}
+	if (b->barcode.position > BARCODE_MOST) {
+		b->barcode.position = BARCODE_MOST;
+	}
+	return true;
+}
+
 const struct Board boardBandai = {
 	.name = "Bandai FCG", .reset = bandaiReset, .write = bandaiWrite, .read = bandaiRead, .cpuCycles = bandaiCycles, .cpuQuiet = bandaiQuiet,
-	.sync = bandaiSync, .stateSize = sizeof(struct Bandai),
+	.sync = bandaiSync, .loaded = bandaiLoaded, .stateSize = sizeof(struct Bandai),
 };

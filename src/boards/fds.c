@@ -188,6 +188,37 @@ void fdsSoundCycle(struct FdsSound* s) {
 	s->filtered += ((level - s->filtered) * 460) >> 16;
 }
 
+static int32_t within(int32_t value, int32_t low, int32_t high) {
+	return value < low ? low : value > high ? high : value;
+}
+
+void fdsSoundLoaded(struct FdsSound* s) {
+	static const struct StateBool bools[] = {
+		STATE_BOOL(struct FdsSound, volumeIncrease), STATE_BOOL(struct FdsSound, volumeDirect),
+		STATE_BOOL(struct FdsSound, modIncrease), STATE_BOOL(struct FdsSound, modDirect),
+		STATE_BOOL(struct FdsSound, waveHalt), STATE_BOOL(struct FdsSound, envelopeHalt),
+		STATE_BOOL(struct FdsSound, modHalt), STATE_BOOL(struct FdsSound, waveWrite),
+	};
+	stateBools(s, bools, sizeof(bools) / sizeof(bools[0]));
+	// Each field within the bits fdsSoundWrite() gives it, and the wave's and mod table's positions
+	// within them
+	for (int i = 0; i < 64; i++) {
+		s->wave[i] &= 0x3F;
+		s->modTable[i] &= 7;
+	}
+	s->waveOutput &= 0x3F;
+	s->volumeSpeed &= 0x3F;
+	s->modSpeed &= 0x3F;
+	s->masterVolume &= 3;
+	s->wavePhase &= 0x0FFFFFFF;
+	s->modPosition &= 63;
+	// The envelope timers as far as 8 * (speed + 1) * master speed sets them, the filter between
+	// silence and the loudest level fdsSoundCycle() makes (a wave step of 63 at volume 32, master 1815)
+	s->volumeTimer = within(s->volumeTimer, 0, 8 * 64 * 255);
+	s->modTimer = within(s->modTimer, 0, 8 * 64 * 255);
+	s->filtered = within(s->filtered, 0, 63 * 32 * 1815 >> 8);
+}
+
 void fdsSoundReset(struct FdsSound* s) {
 	memset(s, 0, sizeof(*s));
 	s->masterSpeed = 0xE8;
@@ -548,9 +579,34 @@ static void fdsLoadExtra(struct NES* nes, const uint8_t* in) {
 	fdsSync(nes);
 }
 
+// A state's bools made 0 or 1, its side one of the disk's (or none), the head on that side (at its end
+// only once it has stopped there), the drive's wait no longer than the spin-up, and its sound's fields
+// in range
+static bool fdsLoaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	struct Fds* f = FD;
+	static const struct StateBool bools[] = {
+		STATE_BOOL(struct Fds, timerRepeat), STATE_BOOL(struct Fds, timerEnabled), STATE_BOOL(struct Fds, timerIrq),
+		STATE_BOOL(struct Fds, diskIrq), STATE_BOOL(struct Fds, diskEnabled), STATE_BOOL(struct Fds, soundEnabled),
+		STATE_BOOL(struct Fds, transferred), STATE_BOOL(struct Fds, endOfHead), STATE_BOOL(struct Fds, scanning),
+		STATE_BOOL(struct Fds, gapEnded),
+	};
+	stateBools(f, bools, sizeof(bools) / sizeof(bools[0]));
+	if (f->side < -1 || f->side >= nes->cart.diskSides) {
+		return false;
+	}
+	uint32_t const end = nes->cart.diskSideSize;
+	if (f->position > end || (f->position == end && !f->endOfHead)) {
+		return false;
+	}
+	f->delay = within(f->delay, 0, SPIN_UP);
+	fdsSoundLoaded(&f->sound);
+	return true;
+}
+
 const struct Board boardFds = {
 	.name = "FDS", .reset = fdsReset, .write = fdsWrite, .read = fdsRead, .cpuCycles = fdsCycles, .cpuQuiet = fdsQuiet, .audioSum = fdsAudioSum,
-	.sync = fdsSync, .stateSize = sizeof(struct Fds), .saveExtra = fdsSaveExtra, .loadExtra = fdsLoadExtra,
+	.sync = fdsSync, .loaded = fdsLoaded, .stateSize = sizeof(struct Fds), .saveExtra = fdsSaveExtra, .loadExtra = fdsLoadExtra,
 };
 
 int fdsSide(struct NES* nes) {

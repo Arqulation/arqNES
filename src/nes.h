@@ -275,6 +275,11 @@ struct Board {
 	int (*voices)(struct NES*, uint8_t* ids, int* levels);
 	// Restore pointers from registers after a state load
 	void (*sync)(struct NES*);
+	// A state's board fields checked before any of the state is taken (nes is the state's machine, with
+	// this run's board and cartridge): what picks from a table, shifts or counts brought into the range
+	// the board keeps it in, no change for a state it saved itself; false for one it can't be in. extra
+	// is the state's saveExtra bytes, NULL for a board without them.
+	bool (*loaded)(struct NES*, const uint8_t* extra);
 	size_t stateSize;
 	// State kept outside boardState: written to out, or with out NULL only measured
 	size_t (*saveExtra)(struct NES*, uint8_t* out);
@@ -508,9 +513,28 @@ void nesFree(struct NES*);
 void nesSetRegion(struct NES*, enum Region);
 
 // state.c
+// A loaded state's bools, as where each lies and how many in a row: read as bytes and made 0 or 1, as
+// a crafted state's 2 to 255 isn't a bool (stateBools)
+struct StateBool {
+	uint32_t at, count;
+};
+#define STATE_BOOL(type, field) { offsetof(type, field), sizeof(((type*) 0)->field) }
+static inline void stateBools(void* state, const struct StateBool* bools, size_t count) {
+	_Static_assert(sizeof(bool) == 1, "a bool is a byte");
+	uint8_t* b = state;
+	for (size_t i = 0; i < count; i++) {
+		for (uint32_t n = 0; n < bools[i].count; n++) {
+			b[bools[i].at + n] = b[bools[i].at + n] != 0;
+		}
+	}
+}
 size_t nesStateSize(const struct NES*);
+// Whether a state would load, with nothing of it taken
+bool nesStateCheck(struct NES*, const void* data, size_t size);
 bool nesSaveState(struct NES*, void* data, size_t size);
 bool nesLoadState(struct NES*, const void* data, size_t size);
+// A DualSystem's two boards' states, one after the other (first and second bytes): both or neither
+bool nesLoadStateDual(struct NES*, struct NES* sub, const void* data, size_t first, size_t second);
 void nesSetMirroring(struct NES*, enum Mirroring);
 void nesSetNametable(struct NES*, int index, uint8_t* page);
 // Banks in units of size bytes, counted from the start of PRG ROM, CHR (ROM or RAM) or work RAM

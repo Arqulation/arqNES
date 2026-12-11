@@ -493,6 +493,16 @@ void mmc5SoundWrite(struct Mmc5Sound* m, uint16_t address, uint8_t value) {
 	}
 }
 
+void mmc5SoundLoaded(struct Mmc5Sound* m) {
+	static const struct StateBool pulse[] = { STATE_BOOL(struct Mmc5Pulse, envelopeStart), STATE_BOOL(struct Mmc5Pulse, enabled) };
+	static const struct StateBool bools[] = { STATE_BOOL(struct Mmc5Sound, odd) };
+	for (int i = 0; i < 2; i++) {
+		stateBools(&m->pulse[i], pulse, sizeof(pulse) / sizeof(pulse[0]));
+		m->pulse[i].step &= 7;
+	}
+	stateBools(m, bools, sizeof(bools) / sizeof(bools[0]));
+}
+
 uint8_t mmc5SoundStatus(const struct Mmc5Sound* m) {
 	return (m->pulse[0].length ? 1 : 0) | (m->pulse[1].length ? 2 : 0);
 }
@@ -578,9 +588,21 @@ static void mmc5Reset(struct NES* nes, bool hard) {
 	mmc5Sync(nes);
 }
 
+// A state's bools made 0 or 1, and its sound's fields in range
+static bool mmc5Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	static const struct StateBool bools[] = {
+		STATE_BOOL(struct Mmc5, lastWasB), STATE_BOOL(struct Mmc5, irqEnabled), STATE_BOOL(struct Mmc5, irqPending),
+		STATE_BOOL(struct Mmc5, inFrame), STATE_BOOL(struct Mmc5, inSplit), STATE_BOOL(struct Mmc5, pcmIrq),
+	};
+	stateBools(M5, bools, sizeof(bools) / sizeof(bools[0]));
+	mmc5SoundLoaded(&M5->sound);
+	return true;
+}
+
 const struct Board boardMmc5 = {
 	.name = "MMC5", .reset = mmc5Reset, .write = mmc5Write, .read = mmc5Read, .ppuRead = mmc5PpuRead,
 	.scanline = mmc5Scanline, .irqQuietDots = mmc5IrqQuietDots, .cpuCycles = mmc5Cycles, .cpuQuiet = mmc5Quiet, .audioSum = mmc5AudioSum,
 	.voices = mmc5Voices,
-	.sync = mmc5Sync, .stateSize = sizeof(struct Mmc5),
+	.sync = mmc5Sync, .loaded = mmc5Loaded, .stateSize = sizeof(struct Mmc5),
 };

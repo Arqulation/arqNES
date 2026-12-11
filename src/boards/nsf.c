@@ -382,10 +382,29 @@ static void nsfLoadExtra(struct NES* nes, const uint8_t* in) {
 	}
 }
 
+// A state's chips the file's, as nsfReset() sets them (they say which run, and whether the
+// synthesizer's state follows); its bools made 0 or 1, each chip's fields in range, and the
+// synthesizer's state one it can be in
+static bool nsfLoaded(struct NES* nes, const uint8_t* extra) {
+	struct Nsf* n = NS;
+	if (n->chips != (HEADER[0x7B] & 0x3F)) {
+		return false;
+	}
+	static const struct StateBool bools[] = { STATE_BOOL(struct Nsf, timing), STATE_BOOL(struct Nsf, timerIrq) };
+	stateBools(n, bools, sizeof(bools) / sizeof(bools[0]));
+	vrc6SoundLoaded(&n->vrc6);
+	vrc7SoundLoaded(&n->vrc7);
+	fdsSoundLoaded(&n->fds);
+	mmc5SoundLoaded(&n->mmc5);
+	namco163SoundLoaded(&n->n163);
+	sunsoft5bLoaded(&n->s5b);
+	return !(n->chips & CHIP_VRC7) || !extra || opllStateValid(extra);
+}
+
 const struct Board boardNsf = {
 	.name = "NSF", .reset = nsfReset, .write = nsfWrite, .read = nsfRead, .cpuCycles = nsfCycles, .cpuQuiet = nsfQuiet, .audioSum = nsfAudioSum,
 	.voices = nsfVoices,
-	.sync = nsfSync, .stateSize = sizeof(struct Nsf), .saveExtra = nsfSaveExtra, .loadExtra = nsfLoadExtra,
+	.sync = nsfSync, .loaded = nsfLoaded, .stateSize = sizeof(struct Nsf), .saveExtra = nsfSaveExtra, .loadExtra = nsfLoadExtra,
 };
 
 bool nsfCartLoad(struct NES* nes, const uint8_t* data, size_t size) {

@@ -226,6 +226,19 @@ void mmc3Reset(struct NES* nes, bool hard) {
 	mmc3Sync(nes);
 }
 
+// A state's bools made 0 or 1, and the dot A12 last went low one its PPU has reached: no later than
+// its clock, give or take the run of dots the fast PPU shows ahead of it (2^24 master clocks is many
+// frames), and small enough that m2Rises()'s signed sums can't overflow
+bool mmc3Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	static const struct StateBool bools[] = {
+		STATE_BOOL(struct Mmc3, reload), STATE_BOOL(struct Mmc3, irqEnabled), STATE_BOOL(struct Mmc3, a12),
+	};
+	stateBools(STATE(Mmc3), bools, sizeof(bools) / sizeof(bools[0]));
+	uint64_t const since = STATE(Mmc3)->a12LowSince;
+	return since < (uint64_t) 1 << 62 && since <= nes->ppu.dotTick + ((uint64_t) 1 << 24);
+}
+
 bool boardWritesFrom8000(struct NES* nes, uint16_t address, uint8_t value) {
 	(void) nes;
 	(void) value;
@@ -253,12 +266,13 @@ static bool mmc3WritesFollowPpu(struct NES* nes, uint16_t address, uint8_t value
 // A board on mmc3Write as it is
 #define MMC3_BOARD_RAM(var, label, variantData) \
 	const struct Board var = { .name = label, .reset = mmc3Reset, .write = mmc3Write, .writesFollowPpu = mmc3WritesFollowPpu, \
-		.ppuBus = mmc3PpuBus, .busA12 = true, .irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .stateSize = sizeof(struct Mmc3), \
-		.data = variantData }
+		.ppuBus = mmc3PpuBus, .busA12 = true, .irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, \
+		.stateSize = sizeof(struct Mmc3), .data = variantData }
 
 #define MMC3_BOARD(var, label, variantData, writer) \
 	const struct Board var = { .name = label, .reset = mmc3Reset, .write = writer, .ppuBus = mmc3PpuBus, .busA12 = true, \
-		.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .stateSize = sizeof(struct Mmc3), .data = variantData }
+		.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3), \
+		.data = variantData }
 
 MMC3_BOARD_RAM(boardMmc3, "MMC3", NULL);
 
@@ -306,7 +320,8 @@ static void mmc6Reset(struct NES* nes, bool hard) {
 static const struct Mmc3Variant mmc6Variant = { .wram = mmc6Wram };
 
 const struct Board boardMmc6 = { .name = "MMC6", .reset = mmc6Reset, .write = mmc6Write, .read = mmc6Read, .ppuBus = mmc3PpuBus,
-	.busA12 = true, .irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .stateSize = sizeof(struct Mmc3), .data = &mmc6Variant };
+	.busA12 = true, .irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3),
+	.data = &mmc6Variant };
 
 // TxSROM (118): each name table follows bit 7 of the CHR bank at its slot in $0000-$0FFF
 static void txsromChr(struct NES* nes, uint16_t address, int bank) {
@@ -389,7 +404,7 @@ static void namco108Reset(struct NES* nes, bool hard) {
 
 #define NAMCO108_BOARD(var, label, variantData) \
 	const struct Board var = { .name = label, .reset = namco108Reset, .write = namco108Write, .sync = namco108Sync, \
-		.stateSize = sizeof(struct Mmc3), .data = variantData }
+		.loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3), .data = variantData }
 
 NAMCO108_BOARD(boardNamco108, "Namco 108", NULL);
 
@@ -584,6 +599,6 @@ static void ramboReset(struct NES* nes, bool hard) {
 
 const struct Board boardRambo = {
 	.name = "RAMBO-1", .reset = ramboReset, .write = ramboWrite, .ppuBus = mmc3PpuBus, .busA12 = true, .cpuCycles = ramboCycles, .cpuQuiet = ramboQuiet,
-	.irqQuietDots = ramboIrqQuietDots, .sync = ramboSync, .stateSize = sizeof(struct Mmc3),
+	.irqQuietDots = ramboIrqQuietDots, .sync = ramboSync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3),
 	.loadExtra = ramboLoaded,
 };

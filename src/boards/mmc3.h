@@ -33,5 +33,7 @@ void mmc3Write(struct NES*, uint16_t address, uint8_t value);
 void mmc3PpuBus(struct NES*, uint16_t address);
 int mmc3IrqQuietDots(struct NES*);
 void mmc3Reset(struct NES*, bool hard);
+// Board.loaded for a board whose state starts with struct Mmc3
+bool mmc3Loaded(struct NES*, const uint8_t* extra);
 
 #endif

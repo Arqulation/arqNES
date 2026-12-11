@@ -14,6 +14,13 @@ struct Sachen {
 
 #define SA STATE(Sachen)
 
+// A state's command one of the 8 latches it picks
+static bool sachenLoaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
+	SA->command &= 7;
+	return true;
+}
+
 static void s8259Sync(struct NES* nes) {
 	struct Sachen* s = SA;
 	int mapper = nes->cart.mapper;
@@ -88,7 +95,7 @@ static void s8259Reset(struct NES* nes, bool hard) {
 }
 
 const struct Board boardS8259 = {
-	.name = "Sachen 8259", .reset = s8259Reset, .write = s8259Write, .sync = s8259Sync,
+	.name = "Sachen 8259", .reset = s8259Reset, .write = s8259Write, .sync = s8259Sync, .loaded = sachenLoaded,
 	.stateSize = sizeof(struct Sachen),
 };
 
@@ -129,7 +136,7 @@ static void sachenLatchReset(struct NES* nes, bool hard) {
 
 const struct Board boardSachenLatch = {
 	.name = "Sachen latch", .reset = sachenLatchReset, .write = sachenLatchWrite, .sync = sachenLatchSync,
-	.stateSize = sizeof(struct Sachen),
+	.loaded = sachenLoaded, .stateSize = sizeof(struct Sachen),
 };
 
 // TCA01 (143): reads of $4100-$5FFF return the inverted address bits as protection
@@ -221,5 +228,5 @@ static void s374Reset(struct NES* nes, bool hard) {
 
 const struct Board boardS74ls374n = {
 	.name = "Sachen 74LS374N", .reset = s374Reset, .write = s374Write, .read = s374Read, .sync = s374Sync,
-	.stateSize = sizeof(struct Sachen),
+	.loaded = sachenLoaded, .stateSize = sizeof(struct Sachen),
 };
