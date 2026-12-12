@@ -32,6 +32,7 @@ jobs:
     with:
       cores: arq_nes arq_nes_arcade
       app: true
+      wasm: true
       force: ${{ inputs.force || false }}
       publish: ${{ github.event_name == 'schedule' || inputs.publish }}
     secrets:

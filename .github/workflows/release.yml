@@ -54,15 +54,23 @@ jobs:
           name: cores
           path: files/*.zip
 
+  # The same cores as WebAssembly static archives (<core>_libretro_emscripten.a), for a page's emcc link.
+  wasm:
+    uses: Arqulation/Arqulators/.github/workflows/emscripten.yml@main
+    with:
+      cores: arq_nes arq_nes_arcade
+      version: ${{ github.event.release.tag_name }}
+
   release-cores:
     if: github.event.release.tag_name != ''
-    needs: cores
+    needs: [cores, wasm]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: cores
+          pattern: '{cores,wasm}'
           path: files
+          merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" files/* --clobber --repo "${{ github.repository }}"
