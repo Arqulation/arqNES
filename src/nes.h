@@ -346,7 +346,9 @@ enum { MAX_CHEATS = 128 };
 
 // Controller ports and the Famicom expansion port (input.c)
 enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE };
-enum { EXPANSION_NONE, EXPANSION_HORI, EXPANSION_PADDLE, EXPANSION_MAT, EXPANSION_KEYBOARD };
+// The VT sets' own controls come in as expansions: wireless sensors, pinball, a mahjong panel
+enum { EXPANSION_NONE, EXPANSION_HORI, EXPANSION_PADDLE, EXPANSION_MAT, EXPANSION_KEYBOARD, EXPANSION_VT_SENSOR,
+	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG };
 
 // What the frontend plugged in and holds: players 3 and 4 (pads), the Zapper's aim (-1 off the
 // screen), the paddle's button, the Power Pad's 12 buttons
@@ -356,6 +358,8 @@ struct InputConfig {
 	uint8_t expansion;
 	uint8_t pads[2];
 	bool mic;
+	// Pads that report 0 after their 8 buttons, not 1
+	bool padsEndLow;
 	int16_t zapperX, zapperY;
 	bool zapperTrigger;
 	bool paddleButton;
@@ -374,6 +378,9 @@ struct InputState {
 	bool keyboardColumn, keyboardEnable;
 	uint8_t lastWrite;
 	uint8_t vsCounter;
+	// The VT pinball's plunger (reads into its low or high stretch, and whether high), or the mahjong
+	// panel's row
+	uint8_t vtCount, vtHigh;
 };
 
 struct Cheat {

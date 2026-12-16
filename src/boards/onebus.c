@@ -181,11 +181,21 @@ static void onebusSync(struct NES* nes) {
 	if (s->r41[6] & 2) {
 		int p = s->r41[6] & 1;
 		mirrorPages(nes, p, p, p, p);
+		for (int i = 8; i < 16; i++) {
+			nes->chrWritable[i] = false;
+		}
 	} else if (s->r41[6] & 1) {
 		mirrorPages(nes, 0, 0, 1, 1);
 	} else {
 		mirrorPages(nes, 0, 1, 0, 1);
 	}
+}
+
+// One-page mode is for reads: name table writes still follow $4106 bit 0's mirroring
+static void nametableWrite(struct NES* nes, uint16_t v, uint8_t value) {
+	struct OneBus* s = OB;
+	int page = s->r41[6] & 1 ? v >> 11 & 1 : v >> 10 & 1;
+	nes->ppu.ntRam[page << 10 | (v & 0x3FF)] = value;
 }
 
 static void timerWrite(struct NES* nes, int reg, uint8_t value) {
@@ -265,6 +275,8 @@ static void onebusRegisterWrite(struct NES* nes, uint16_t address, uint8_t value
 	} else if ((address & 7) == 7 && (nes->ppu.v & 0x3F00) == 0x3F00) {
 		int i = nes->ppu.v & 0xFF;
 		s->palette[i < 0x20 && (i & 0x13) == 0x10 ? i & ~0x10 : i] = value;
+	} else if ((address & 7) == 7 && (s->r41[6] & 2) && (nes->ppu.v & 0x3FFF) >= 0x2000) {
+		nametableWrite(nes, nes->ppu.v, value);
 	}
 }
 
@@ -287,7 +299,8 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 	}
 	nesPpuSync(nes);
 	for (int i = 0; i < length; i++) {
-		uint8_t value = busRead(nes, (uint16_t) (from + i));
+		nes->cpu.addressBus = (uint16_t) (from + i);
+		uint8_t value = busRead(nes, nes->cpu.addressBus);
 		if (!vram) {
 			ppu->oam[ppu->oamAddr++] = value;
 			continue;
@@ -297,6 +310,8 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 			ppu->palette[v & ((v & 3) == 0 ? 0x0F : 0x1F)] = value & 0x3F;
 			int p = v & 0xFF;
 			s->palette[p < 0x20 && (p & 0x13) == 0x10 ? p & ~0x10 : p] = value;
+		} else if (v >= 0x2000 && (s->r41[6] & 2)) {
+			nametableWrite(nes, v, value);
 		} else if (nes->chrWritable[v >> 10] && nes->chrPages[v >> 10]) {
 			nes->chrPages[v >> 10][v & 0x3FF] = value;
 		}
@@ -320,10 +335,29 @@ static uint8_t onebusRegisterRead(struct NES* nes, uint16_t address) {
 	return OB->r20[address & 0xF];
 }
 
+// The timer counts at dot 0 of lines 1-224, as each of lines 0-223 ends
+static int onebusIrqQuietDots(struct NES* nes) {
+	struct OneBus* s = OB;
+	if (!s->running || !s->irqOn || (nes->cpu.irqLine & IRQ_MAPPER)) {
+		return 1 << 20;
+	}
+	int const line = nes->ppu.scanline, dot = nes->ppu.dot;
+	int const pre = nes->region == REGION_NTSC ? 261 : 311;
+	int first = line + 1, toFirst = 341 - dot;
+	if (line >= 0xE0) {
+		first = 1;
+		toFirst += (pre - line + 1) * 341;
+	}
+	int target = first + (s->timer >= 0 ? s->timer : 0);
+	target = target <= 0xE0 ? target : 0xE1;
+	int const quiet = toFirst + (target - first) * 341 - 2;
+	return quiet > 0 ? quiet : 0;
+}
+
 static void onebusScanline(struct NES* nes, int line) {
 	struct OneBus* s = OB;
 	bool shown = nes->ppu.showBg || nes->ppu.showSprites;
-	if (s->running && line < 0xE0 && --s->timer < 0 && s->irqOn && shown) {
+	if (s->running && line >= 1 && line <= 0xE0 && --s->timer < 0 && s->irqOn && shown) {
 		nesSetIrq(nes, IRQ_MAPPER, true);
 	}
 	if ((s->r20[0] & 0x9E) && line > 0 && s->lineAt == line - 1) {
@@ -340,8 +374,11 @@ static void onebusScanline(struct NES* nes, int line) {
 }
 
 static void onebusReset(struct NES* nes, bool hard) {
-	(void) hard;
 	struct OneBus* s = OB;
+	// The chip's own SDK sample reads RAM it never wrote, expecting it zero (as MAME starts it)
+	if (hard) {
+		memset(nes->ram, 0, sizeof(nes->ram));
+	}
 	memset(s, 0, sizeof(*s));
 	s->r41[8] = 1;
 	s->r41[9] = 2;
@@ -362,5 +399,6 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 const struct Board boardOneBus = {
 	.name = "OneBus", .reset = onebusReset, .write = onebusWrite, .read = onebusRead, .sync = onebusSync, .loaded = onebusLoaded,
 	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegisters2010 = true,
-	.scanline = onebusScanline, .scanlineBlank = true, .spriteDma = onebusDma, .stateSize = sizeof(struct OneBus),
+	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
+	.stateSize = sizeof(struct OneBus),
 };

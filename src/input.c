@@ -45,7 +45,7 @@ uint32_t inputReport(struct NES* nes, int port) {
 		uint8_t signature = port ? 0x20 : 0x10;
 		return (uint32_t) padBits(pad) << 24 | padBits(in->pads[port]) << 16 | signature << 8 | 0xFF;
 	}
-	return (uint32_t) padBits(pad) << 24 | 0xFFFFFF;
+	return (uint32_t) padBits(pad) << 24 | (in->padsEndLow ? 0 : 0xFFFFFF);
 }
 
 // The protection chips on three VS. boards: two give a sequence of bytes from $5E01 after a $5E00
@@ -157,7 +157,54 @@ static bool zapperLight(struct NES* nes) {
 	return false;
 }
 
-// Bits 1-4 of a $4016 ($4017) read; a read also clocks the devices with serial reports
+// Bits MAME leaves to chance on the VT sets' controls, from the cycle count so a state replays them
+static uint8_t vtNoise(struct NES* nes) {
+	uint64_t z = nes->cpu.cycles * 0x9E3779B97F4A7C15ull;
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+	return (uint8_t) ((z ^ (z >> 31)) >> 24);
+}
+
+// The VT pinball's plunger, pulled back by Down: low for as many reads as it's pulled (128 at most),
+// then high for 5
+static uint8_t vtPlunger(struct NES* nes) {
+	struct InputState* st = &nes->inputState;
+	int pulled = nes->pads[0] & 0x20 ? 0x80 : 0;
+	st->vtCount++;
+	if (st->vtHigh ? st->vtCount == 5 : st->vtCount >= pulled) {
+		st->vtHigh = !st->vtHigh;
+		st->vtCount = 0;
+	}
+	return st->vtHigh;
+}
+
+// The mahjong panel's keys in a row, by bit: tiles A-N on their letters, Kan left Ctrl, Pon left Alt,
+// Chi space, Reach left Shift, Ron Z; Start (N) and Select on controller 1 too
+static uint8_t vtMahjongRow(struct NES* nes, int row) {
+	static const uint16_t panel[10][8] = {
+		{ 0, RETROK_b, RETROK_a, RETROK_LCTRL, 0, RETROK_z },
+		{ 0, RETROK_LSHIFT, RETROK_n },
+		{ 0 },
+		{ 0, RETROK_d, RETROK_g, 0, 0, RETROK_j },
+		{ 0 },
+		{ RETROK_l, 0, 0, 0, 0, RETROK_LALT },
+		{ 0, 0, RETROK_f, RETROK_h, 0, 0, 0, RETROK_e },
+		{ 0, 0, 0, 0, 0, RETROK_k },
+		{ 0, RETROK_c, RETROK_i, 0, 0, RETROK_m, 0, RETROK_SPACE },
+		{ 0 },
+	};
+	uint8_t pressed = row == 1 && (nes->pads[0] & 0x08) ? 0x04 : row == 8 && (nes->pads[0] & 0x04) ? 0x01 : 0;
+	for (int i = 0; i < 8; i++) {
+		uint16_t key = panel[row][i];
+		if (key && ((nes->keys[key >> 3] >> (key & 7)) & 1)) {
+			pressed |= 1 << i;
+		}
+	}
+	return pressed;
+}
+
+// Bits 1-4 of a $4016 ($4017) read (bit 0 too for the VT pinball and mahjong panel, read whole); a
+// read also clocks the devices with serial reports
 uint8_t inputBits(struct NES* nes, int port) {
 	const struct InputConfig* in = &nes->input;
 	struct InputState* st = &nes->inputState;
@@ -235,6 +282,29 @@ uint8_t inputBits(struct NES* nes, int port) {
 			}
 		}
 		break;
+	case EXPANSION_VT_SENSOR:
+		if (port) {
+			bits |= vtNoise(nes) & 0x18;
+		}
+		break;
+	case EXPANSION_VT_PINBALL:
+		// Plunger and Select on $4016; Start, the flippers (B or Left, A or Right), a bit following
+		// $4016's bit 2 inverted and one MAME leaves to chance on $4017
+		if (port) {
+			uint8_t pad = nes->pads[0];
+			bits |= (pad >> 3 & 1) | (pad & 0x42 ? 2 : 0) | (pad & 0x81 ? 4 : 0) | (st->lastWrite & 4 ? 0 : 8)
+				| (vtNoise(nes) & 0x10);
+		} else {
+			bits |= vtPlunger(nes) | (nes->pads[0] & 0x04) >> 1;
+		}
+		break;
+	case EXPANSION_VT_MAHJONG:
+		// The selected row's keys, low when pressed: its first four with $4016's bit 1 low, else its last
+		if (port) {
+			uint8_t keys = st->vtCount < 10 ? (uint8_t) ~vtMahjongRow(nes, st->vtCount) : 0xFF;
+			bits |= st->lastWrite & 2 ? (keys & 0xF0) >> 3 : (keys & 0x0F) << 1;
+		}
+		break;
 	}
 	// The Famicom's second pad has a microphone
 	if (!port && in->mic) {
@@ -277,6 +347,14 @@ void inputWrite(struct NES* nes, uint8_t value) {
 		}
 		st->keyboardColumn = value & 2;
 		st->keyboardEnable = value & 4;
+	}
+	// The mahjong panel: bit 0 high selects its first row, bit 1 falling the next
+	if (nes->input.expansion == EXPANSION_VT_MAHJONG) {
+		if (value & 1) {
+			st->vtCount = 0;
+		} else if (!(value & 2) && (st->lastWrite & 2)) {
+			st->vtCount++;
+		}
 	}
 	st->lastWrite = value;
 }

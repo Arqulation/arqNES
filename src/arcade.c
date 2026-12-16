@@ -21,6 +21,11 @@ struct ArcadeSet {
 	uint16_t first, count;
 };
 
+struct ArcadeControls {
+	const char* name;
+	int controls;
+};
+
 #include "arcade-sets.inc"
 #include "vt-sets.inc"
 
@@ -53,7 +58,7 @@ static int found(const struct ArcadeSet* set, const struct ArcadePiece* pieces, 
 }
 
 uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name,
-	const struct ArcadeChip* (*parentChips)(const char* set, int* count), size_t* imageSize) {
+	const struct ArcadeChip* (*parentChips)(const char* set, int* count), size_t* imageSize, int* controls) {
 	// The set by its name, else the one most of whose chips are here
 	const struct ArcadeSet* set = NULL;
 	const struct ArcadePiece* pieces = NULL;
@@ -100,6 +105,12 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 	if (image) {
 		memcpy(image, set->header, 16);
 		*imageSize = 16 + set->size;
+		*controls = pieces == vtPieces ? ARCADE_BUILT_IN_PADS : ARCADE_PADS;
+		for (size_t i = 0; i < sizeof(vtControls) / sizeof(vtControls[0]); i++) {
+			if (!strcmp(set->name, vtControls[i].name)) {
+				*controls = vtControls[i].controls;
+			}
+		}
 	}
 	return image;
 }

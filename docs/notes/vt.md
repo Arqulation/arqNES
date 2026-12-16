@@ -45,9 +45,10 @@ page. No code is taken from either.
 ## Timer IRQ
 
 - $4101 latch, $4102 reload and start, $4103 disable (and acknowledge), $4104 enable.
-- $410B bit 7 clocks it from PPU A12 (0) or horizontal sync (1). MAME counts it once a line before
-  line 224, with rendering off too: it decrements and, once below zero with the IRQ enabled and the
-  picture shown, holds the CPU's IRQ until $4103.
+- $410B bit 7 clocks it from PPU A12 (0) or horizontal sync (1). MAME counts it once a line, as each
+  of lines 0-223 ends, with rendering off too: it decrements and, once below zero with the IRQ enabled
+  and the picture shown, holds the CPU's IRQ until $4103. arqNES counts at dot 0 of lines 1-224 and
+  tells the CPU how long the IRQ stays quiet, so a game waiting mid-frame takes it on its line.
 
 ## VT03 graphics
 
@@ -72,8 +73,26 @@ page. No code is taken from either.
   low nibble of the source address. $4014 then copies from page:nibble0. MAME does the copy at once;
   through the CPU's cycles, a game's four 256-byte nametable copies run past vblank.
 - NTSC chips copying to the palette skip the first byte unless $2011 bit 7 is set.
+- The copy drives the source onto the address bus, so DMC fetches and $4016-$401F reads see it.
+
+## Mirroring
+
+- $4106 bit 1 maps all four name tables to the page in bit 0 for reads only; writes still go to
+  vertical (bit 0 clear) or horizontal mirroring.
+
+## Power-on and controls
+
+- The chip's SDK sample reads RAM it never wrote and expects it zero, as MAME starts it.
+- MAME's built-in pads report 0 after their 8 buttons. With 1s, as an NES pad gives, DMC fetches that
+  land on a $4016 read show a press on a menu that reads the pad once.
+- MAME leaves the DMC IRQ unconnected; arqNES raises it as the 2A03 does.
+- Per MAME's driver classes: wireless sensor sets read changing bits 3-4 on $4017; the pinball reads a
+  plunger pulse on $4016 bit 0 (low for as long as it's pulled, then high for 5 reads), Select on bit
+  1, and Start, both flippers, $4016's last bit 2 inverted and a changing bit on $4017 bits 0-4; the
+  mahjong panel has 10 rows, the first selected by $4016 bit 0 and the next by bit 1 falling, each
+  row's first four keys on $4017 bits 1-4 with bit 1 low and its last four with it high.
+  The changing bits come from a hash of the CPU cycle count, so a state replays them.
 
 ## Not yet
 
-- Scrambled register orders (submappers), $410D-$410F extra I/O, the RS232 port, one-page mirroring
-  for rendering only (MAME keeps writes on H/V), inputs some sets read from $4017 bits 3-4.
+- Scrambled register orders (submappers), $410D-$410F extra I/O (the pinball's nudge), the RS232 port.

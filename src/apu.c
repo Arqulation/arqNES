@@ -740,7 +740,7 @@ void apuCycle(struct NES* nes) {
 	if (!apu->strobing) {
 		for (int i = 0; i < 2; i++) {
 			if (apu->padShiftDelay[i] && --apu->padShiftDelay[i] == 0) {
-				apu->padShift[i] = (apu->padShift[i] << 1) | 1;
+				apu->padShift[i] = (apu->padShift[i] << 1) | !nes->input.padsEndLow;
 			}
 		}
 	} else {
