@@ -1052,7 +1052,8 @@ static inline void step(struct NES* nes) {
 	}
 	int line = ppu->scanline, dot = ppu->dot;
 	ppu->dots++;
-	if (dot == 0 && line <= 240 && nes->board->scanline && (rendering(ppu) || line == 240) && !nes->overclockHolding) {
+	if (dot == 0 && line <= 240 && nes->board->scanline && (rendering(ppu) || line == 240 || nes->board->scanlineBlank) &&
+		!nes->overclockHolding) {
 		nes->board->scanline(nes, line);
 	}
 	if (dot == 0 && line == 240) {

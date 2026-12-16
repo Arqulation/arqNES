@@ -41,17 +41,39 @@ page. No code is taken from either.
 - $2018 bits 4-6: graphics address bits 18-20. $201A bits 0-2 pick how many high bits of the bank
   come from $201A's own top bits instead (0: none, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5; 3 and 7 invalid).
 - Address = $4100 low nibble << 21 | $2018 bits 4-6 << 18 | bank << 10 | offset.
-- $2010 bits 1-2 turn on VT03's 4-bit-per-pixel background and sprites (data interleaved, read at
-  twice the address); bits 3-4 select its extended modes. Not done yet.
 
 ## Timer IRQ
 
 - $4101 latch, $4102 reload and start, $4103 disable (and acknowledge), $4104 enable.
-- $410B bit 7 clocks it from PPU A12 (0) or horizontal sync (1). MAME counts it once a line while
-  rendering, before line 224: it decrements and, once below zero with the IRQ enabled, holds the
-  CPU's IRQ until $4103.
+- $410B bit 7 clocks it from PPU A12 (0) or horizontal sync (1). MAME counts it once a line before
+  line 224, with rendering off too: it decrements and, once below zero with the IRQ enabled and the
+  picture shown, holds the CPU's IRQ until $4103.
+
+## VT03 graphics
+
+- $2010: bit 7 12-bit colours, bit 4 background extended banks, bit 3 sprite extended banks, bit 2
+  16-colour sprites, bit 1 16-colour background, bit 0 16-pixel-wide sprites (with bit 2 the upper
+  planes are the sprite's right half).
+- A 16-colour tile's planes 2 and 3 follow its planes 0 and 1: pattern address bits above 3 move up one
+  and bit 4 picks the pair ($2010 bit 6: interleaved bytes instead).
+- Pens: plane bits go to pen bits 0, 1, 5 and 6, plus 4 x the attribute (none in extended
+  background mode); sprites add $10. The palette has 128 pens: $3F00-$3F7F their low 6 bits,
+  $3F80-$3FFF their high ones, together 12 bits (phase, luma, chroma nibbles) in colour mode, else
+  the low byte is an NES colour.
+- Extended banks: the pattern bank is shifted up 3 bits and the low 3 come from the attribute (and
+  $4106 bit 0 or $2018 bit 3) for the background, OAM attribute bits 2-4 for sprites.
+- arqNES draws a line again once the PPU has finished it, from the scroll and registers at its start;
+  the PPU's own pass still makes the fetches and sprite 0 hits.
+- 12-bit colours to RGB from NewRisingSun's measurements of the chip (as in MAME's VT03 palette).
+
+## DMA
+
+- $4034: bit 0 target ($2004 or $2007), bits 1-3 length (0: 256, 4-7: 16, 32, 64, 128), bits 4-7 the
+  low nibble of the source address. $4014 then copies from page:nibble0. MAME does the copy at once;
+  through the CPU's cycles, a game's four 256-byte nametable copies run past vblank.
+- NTSC chips copying to the palette skip the first byte unless $2011 bit 7 is set.
 
 ## Not yet
 
-- $4034 VRAM DMA (with an NTSC-only off-by-one when it writes the palette), VT03 4-bit modes and
-  palette, $410D-$410F extra I/O, $4119 region flag, the RS232 port.
+- Scrambled register orders (submappers), $410D-$410F extra I/O, the RS232 port, one-page mirroring
+  for rendering only (MAME keeps writes on H/V), inputs some sets read from $4017 bits 3-4.

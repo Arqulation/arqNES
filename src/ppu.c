@@ -864,7 +864,7 @@ void ppuStep(struct NES* nes) {
 	ppu->spriteFetch = renderLine(nes) && ppu->dot >= 257 && ppu->dot <= 320;
 	// Line 0's dot 0 is skipped on odd frames; the line still starts
 	bool lineStart = ppu->dot == 0 || (ppu->dot == 1 && ppu->scanline == 0 && ppu->skippedDot);
-	if (lineStart && ppu->scanline <= 240 && nes->board->scanline && (rendering(ppu) || ppu->scanline == 240) &&
+	if (lineStart && ppu->scanline <= 240 && nes->board->scanline && (rendering(ppu) || ppu->scanline == 240 || nes->board->scanlineBlank) &&
 		!nes->overclockHolding) {
 		nes->board->scanline(nes, ppu->scanline);
 	}

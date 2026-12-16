@@ -85,7 +85,8 @@ static const char* parChosen(void);
 static void parWriteSave(bool now);
 static void setMemoryMaps(void);
 
-static uint16_t palette565[512];
+// The NES's 512 colours (palette index and emphasis), then from $1000 a VT03's 4096 (src/boards/onebus.c)
+static uint16_t palette565[0x2000];
 
 #ifdef __aarch64__
 #include <arm_neon.h>
@@ -101,11 +102,11 @@ static void convertPicture(uint16_t* out, const uint16_t* in, int count) {
 	for (; i + 16 <= count; i += 16) {
 		uint16x8_t const a = vld1q_u16(in + i), b = vld1q_u16(in + i + 8);
 		int const first = (in[i] >> 6) & 7;
-		uint16x8_t const mask = vdupq_n_u16(0x1C0), want = vdupq_n_u16(first << 6);
+		uint16x8_t const mask = vdupq_n_u16(0x1FC0), want = vdupq_n_u16(first << 6);
 		uint16x8_t const same = vandq_u16(vceqq_u16(vandq_u16(a, mask), want), vceqq_u16(vandq_u16(b, mask), want));
 		if (vminvq_u16(same) != 0xFFFF) {
 			for (int k = 0; k < 16; k++) {
-				out[i + k] = palette565[in[i + k] & 0x1FF];
+				out[i + k] = palette565[in[i + k] & 0x1FFF];
 			}
 			continue;
 		}
@@ -119,13 +120,13 @@ static void convertPicture(uint16_t* out, const uint16_t* in, int count) {
 		vst2q_u8((uint8_t*) (out + i), pixels);
 	}
 	for (; i < count; i++) {
-		out[i] = palette565[in[i] & 0x1FF];
+		out[i] = palette565[in[i] & 0x1FFF];
 	}
 }
 #else
 static void convertPicture(uint16_t* out, const uint16_t* in, int count) {
 	for (int i = 0; i < count; i++) {
-		out[i] = palette565[in[i] & 0x1FF];
+		out[i] = palette565[in[i] & 0x1FFF];
 	}
 }
 #endif
@@ -762,6 +763,38 @@ static const uint16_t vsPalettes[5][64] = {
 #include "vs-palettes.inc"
 };
 
+// A VT03's 12-bit colours: phase (hue), luma and chroma nibbles decoded as NewRisingSun's measurements
+// of the chip have it, including the wrap-around of luma and chroma combinations past the signal's range
+static void vtPalette(void) {
+	static const uint8_t wrapped[16] = { 13, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 0, 14, 15 };
+	for (int c = 0; c < 0x1000; c++) {
+		int phase = c & 15, luma = c >> 4 & 15, chroma = c >> 8 & 15;
+		float shift = -11;
+		if (luma < (chroma + 1) >> 1 || luma > 15 - (chroma >> 1)) {
+			shift += phase == 12 ? 0 : -5;
+			phase = wrapped[phase];
+			chroma = 16 - chroma;
+			luma = (luma - 8) & 15;
+		}
+		float y = (luma - 4) / 9.625f, saturation = chroma / 18.975f;
+		float angle = ((phase - 2) * 30 + shift) * (float) M_PI / 180;
+		float sat = phase == 0 || phase > 12 ? 0 : saturation;
+		if (phase == 0) {
+			y += saturation;
+		} else if (phase == 13) {
+			y -= saturation;
+		} else if (phase >= 14) {
+			y = 0;
+		}
+		float v = sinf(angle) * sat * 1.05f, u = cosf(angle) * sat * 1.05f;
+		float rgb[3] = { y + 1.14f * v, y - 0.5807f * v - 0.394f * u, y + 2.029f * u };
+		int r = (int) (31 * fminf(fmaxf(rgb[0], 0), 1) + 0.5f);
+		int g = (int) (63 * fminf(fmaxf(rgb[1], 0), 1) + 0.5f);
+		int b = (int) (31 * fminf(fmaxf(rgb[2], 0), 1) + 0.5f);
+		palette565[0x1000 | c] = (uint16_t) (r << 11 | g << 5 | b);
+	}
+}
+
 static void buildPalette(int which) {
 	static const float low[4] = { 0.350f, 0.518f, 0.962f, 1.550f };
 	static const float high[4] = { 1.094f, 1.506f, 1.962f, 1.962f };
@@ -817,6 +850,7 @@ static void buildPalette(int which) {
 		int b = (int) (31 * fminf(fmaxf(rgb[2], 0), 1) + 0.5f);
 		palette565[entry] = r << 11 | g << 5 | b;
 	}
+	vtPalette();
 #ifdef __aarch64__
 	for (int entry = 0; entry < 512; entry++) {
 		palette565Low[entry] = (uint8_t) palette565[entry];
