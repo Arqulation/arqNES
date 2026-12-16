@@ -21,9 +21,10 @@ struct ArcadeSet {
 	uint16_t first, count;
 };
 
-struct ArcadeControls {
+struct ArcadeVariant {
 	const char* name;
 	int controls;
+	bool swapOpcodeBits;
 };
 
 #include "arcade-sets.inc"
@@ -58,7 +59,7 @@ static int found(const struct ArcadeSet* set, const struct ArcadePiece* pieces, 
 }
 
 uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name,
-	const struct ArcadeChip* (*parentChips)(const char* set, int* count), size_t* imageSize, int* controls) {
+	const struct ArcadeChip* (*parentChips)(const char* set, int* count), size_t* imageSize, struct ArcadeSetup* setup) {
 	// The set by its name, else the one most of whose chips are here
 	const struct ArcadeSet* set = NULL;
 	const struct ArcadePiece* pieces = NULL;
@@ -105,10 +106,12 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 	if (image) {
 		memcpy(image, set->header, 16);
 		*imageSize = 16 + set->size;
-		*controls = pieces == vtPieces ? ARCADE_BUILT_IN_PADS : ARCADE_PADS;
-		for (size_t i = 0; i < sizeof(vtControls) / sizeof(vtControls[0]); i++) {
-			if (!strcmp(set->name, vtControls[i].name)) {
-				*controls = vtControls[i].controls;
+		setup->controls = pieces == vtPieces ? ARCADE_BUILT_IN_PADS : ARCADE_PADS;
+		setup->swapOpcodeBits = false;
+		for (size_t i = 0; i < sizeof(vtVariants) / sizeof(vtVariants[0]); i++) {
+			if (!strcmp(set->name, vtVariants[i].name)) {
+				setup->controls = vtVariants[i].controls;
+				setup->swapOpcodeBits = vtVariants[i].swapOpcodeBits;
 			}
 		}
 	}

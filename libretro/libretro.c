@@ -1185,8 +1185,8 @@ static bool allowOpposing;
 static bool leftStickDpad;
 static unsigned turboFrame;
 static int fourPlayers, expansion, zapperAim, zapperSpeed = 100;
-// A MAME set's own controls (ARCADE_*)
-static int setControls;
+// What a MAME set needs beyond its image
+static struct ArcadeSetup arcadeSetup;
 static int motionSensor, motionSpeed = 100, motionRotation, stickInvert, motionInvert;
 static bool motionWhole;
 static int vsSwap;
@@ -1510,18 +1510,18 @@ static void readDevices(void) {
 	}
 	in->fourScore = players == 1;
 	in->expansion = players == 2 ? EXPANSION_HORI : (uint8_t) port;
-	in->padsEndLow = setControls != ARCADE_PADS;
-	if (setControls > ARCADE_BUILT_IN_PADS) {
+	in->padsEndLow = arcadeSetup.controls != ARCADE_PADS;
+	if (arcadeSetup.controls > ARCADE_BUILT_IN_PADS) {
 		static const uint8_t controls[] = { EXPANSION_NONE, EXPANSION_NONE, EXPANSION_VT_SENSOR, EXPANSION_VT_PINBALL,
-			EXPANSION_VT_MAHJONG };
-		in->expansion = controls[setControls];
+			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION };
+		in->expansion = controls[arcadeSetup.controls];
 	}
 	for (unsigned port = 0; port < 2; port++) {
 		nes.pads[port] = in->device[port] == DEVICE_PAD ? readPad(port) : 0;
 		in->pads[port] = fourPlayers ? readPad(port + 2) : 0;
 	}
 	// The pinball and mahjong panel are read whole, in place of the controllers' reports
-	if (setControls == ARCADE_PINBALL || setControls == ARCADE_MAHJONG) {
+	if (arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_MAHJONG) {
 		in->device[0] = in->device[1] = DEVICE_NONE;
 	}
 	in->mic = in->device[1] == DEVICE_PAD && input_state_cb(1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3);
@@ -2018,7 +2018,7 @@ static bool unpackArchive(const char* path, const uint8_t** data, size_t* size) 
 	}
 	struct Chips own;
 	readChips(path, &own);
-	unpacked = arcadeBuild(own.chips, own.count, name, parentChips, size, &setControls);
+	unpacked = arcadeBuild(own.chips, own.count, name, parentChips, size, &arcadeSetup);
 	freeChips(&own);
 	freeChips(&parent);
 	*data = unpacked;
@@ -3005,7 +3005,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	size_t size;
 	free(unpacked);
 	unpacked = NULL;
-	setControls = ARCADE_PADS;
+	arcadeSetup = (struct ArcadeSetup) { ARCADE_PADS, false };
 	if (empty) {
 		data = noCartridge(&size);
 	} else if (!unpack(game, &data, &size)) {
@@ -3083,6 +3083,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		}
 	}
 	loaded = true;
+	nes.cpu.swapOpcodeBits = arcadeSetup.swapOpcodeBits;
 	genieOptionWas = optionIs(environ_cb, "arq_nes_game_genie", "On");
 	if (genieOptionWas && genieOverFits()) {
 		genieOverPut(true);

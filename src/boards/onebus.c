@@ -25,6 +25,28 @@ struct OneBus {
 
 #define OB STATE(OneBus)
 
+// The scrambled chips by NES 2.0 submapper (1 Waixing VT03, 2 Power Joy, 3 Zechess/Hummer, 4 Sports,
+// 5 Waixing VT02): the bank of $2012-$2017 each of those addresses reaches, the one each of MMC3's
+// commands 0-5 reaches ($2012-$2017 as 2-7), and whether $4107 and $4108 (and commands 6 and 7) swap
+static const uint8_t ppuOrder[6][6] = {
+	{ 0, 1, 2, 3, 4, 5 }, { 1, 0, 5, 4, 3, 2 }, { 0, 1, 2, 3, 4, 5 }, { 5, 4, 3, 2, 0, 1 }, { 2, 5, 0, 4, 3, 1 },
+	{ 1, 0, 5, 4, 3, 2 },
+};
+static const uint8_t mmc3Order[6][6] = {
+	{ 6, 7, 2, 3, 4, 5 }, { 5, 4, 3, 2, 7, 6 }, { 6, 7, 2, 3, 4, 5 }, { 6, 7, 2, 3, 4, 5 }, { 6, 7, 2, 3, 4, 5 },
+	{ 6, 7, 2, 3, 4, 5 },
+};
+
+static int scramble(const struct NES* nes) {
+	return nes->cart.submapper <= 5 ? nes->cart.submapper : 0;
+}
+
+// $2010-$201F as the register written or read: $2012-$2017 in the chip's order
+static int register20(const struct NES* nes, uint16_t address) {
+	int r = address & 0xF;
+	return r >= 2 && r <= 7 ? 2 + ppuOrder[scramble(nes)][r - 2] : r;
+}
+
 // An 8 KB program bank number through $410A and $410B's mixing, and $4100's outer bank
 static int prgBank(const struct OneBus* s, uint8_t bank) {
 	static const uint8_t low[8] = { 0x3F, 0x1F, 0x0F, 0x07, 0x03, 0x01, 0x00, 0xFF };
@@ -230,6 +252,9 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		if (reg >= 1 && reg <= 4) {
 			timerWrite(nes, reg, value);
 		} else {
+			if ((reg == 7 || reg == 8) && scramble(nes) == 2) {
+				reg ^= 0xF;
+			}
 			s->r41[reg] = value;
 			onebusSync(nes);
 		}
@@ -239,7 +264,7 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		return;
 	}
 	// MMC3's registers, onto the SoC's
-	static const uint8_t targets[6] = { 6, 7, 2, 3, 4, 5 };
+	const uint8_t* targets = mmc3Order[scramble(nes)];
 	bool odd = address & 1;
 	switch (address & 0xE000) {
 	case 0x8000:
@@ -248,7 +273,7 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		} else if ((s->r41[5] & 7) < 6) {
 			s->r20[targets[s->r41[5] & 7]] = value;
 		} else {
-			s->r41[(s->r41[5] & 7) == 6 ? 7 : 8] = value;
+			s->r41[((s->r41[5] & 7) == 6) != (scramble(nes) == 2) ? 7 : 8] = value;
 		}
 		break;
 	case 0xA000:
@@ -270,7 +295,7 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 static void onebusRegisterWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
 	if (address & 0x10) {
-		s->r20[address & 0xF] = value;
+		s->r20[register20(nes, address)] = value;
 		onebusSync(nes);
 	} else if ((address & 7) == 7 && (nes->ppu.v & 0x3F00) == 0x3F00) {
 		int i = nes->ppu.v & 0xFF;
@@ -328,11 +353,15 @@ static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 	if (address == 0x4119) {
 		return nes->region == REGION_NTSC ? 0 : 0x18;
 	}
+	// Motion sensors on the last two extra inputs
+	if (address == 0x410F && nes->input.expansion == EXPANSION_VT_MOTION) {
+		return inputNoise(nes);
+	}
 	return nes->cpu.openBus;
 }
 
 static uint8_t onebusRegisterRead(struct NES* nes, uint16_t address) {
-	return OB->r20[address & 0xF];
+	return OB->r20[register20(nes, address)];
 }
 
 // The timer counts at dot 0 of lines 1-224, as each of lines 0-223 ends

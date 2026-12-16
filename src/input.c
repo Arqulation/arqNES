@@ -157,8 +157,7 @@ static bool zapperLight(struct NES* nes) {
 	return false;
 }
 
-// Bits MAME leaves to chance on the VT sets' controls, from the cycle count so a state replays them
-static uint8_t vtNoise(struct NES* nes) {
+uint8_t inputNoise(struct NES* nes) {
 	uint64_t z = nes->cpu.cycles * 0x9E3779B97F4A7C15ull;
 	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
 	z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
@@ -284,7 +283,7 @@ uint8_t inputBits(struct NES* nes, int port) {
 		break;
 	case EXPANSION_VT_SENSOR:
 		if (port) {
-			bits |= vtNoise(nes) & 0x18;
+			bits |= inputNoise(nes) & 0x18;
 		}
 		break;
 	case EXPANSION_VT_PINBALL:
@@ -293,7 +292,7 @@ uint8_t inputBits(struct NES* nes, int port) {
 		if (port) {
 			uint8_t pad = nes->pads[0];
 			bits |= (pad >> 3 & 1) | (pad & 0x42 ? 2 : 0) | (pad & 0x81 ? 4 : 0) | (st->lastWrite & 4 ? 0 : 8)
-				| (vtNoise(nes) & 0x10);
+				| (inputNoise(nes) & 0x10);
 		} else {
 			bits |= vtPlunger(nes) | (nes->pads[0] & 0x04) >> 1;
 		}

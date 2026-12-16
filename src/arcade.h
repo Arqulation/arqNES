@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -15,10 +16,17 @@ struct ArcadeChip {
 
 // What a set is played with: controllers, a plug-and-play set's own pads (reporting 0 after their 8
 // buttons, as MAME's VT sets do) or its other controls
-enum { ARCADE_PADS, ARCADE_BUILT_IN_PADS, ARCADE_SENSOR, ARCADE_PINBALL, ARCADE_MAHJONG };
+enum { ARCADE_PADS, ARCADE_BUILT_IN_PADS, ARCADE_SENSOR, ARCADE_PINBALL, ARCADE_MAHJONG, ARCADE_MOTION };
+
+// What a set needs beyond its image: its ARCADE_* controls, and whether its CPU swaps opcode bits 5
+// and 6 as it fetches them
+struct ArcadeSetup {
+	int controls;
+	bool swapOpcodeBits;
+};
 
 // A MAME VS. System, PlayChoice-10 or VT set as an NES 2.0 image (free() it), or NULL. name is the
 // set's file name without its extension, if known; parentChips gives another set's chips (a clone may
-// keep only its own and need its parent's), or NULL. controls gets the set's ARCADE_* controls.
+// keep only its own and need its parent's), or NULL. setup gets what else the set needs.
 uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name,
-	const struct ArcadeChip* (*parentChips)(const char* set, int* count), size_t* imageSize, int* controls);
+	const struct ArcadeChip* (*parentChips)(const char* set, int* count), size_t* imageSize, struct ArcadeSetup* setup);

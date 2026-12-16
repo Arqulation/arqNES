@@ -1005,6 +1005,9 @@ void cpuStep(struct NES* nes) {
 	cpu->opcodeCycle = true;
 	uint8_t opcode = fetch(nes);
 	cpu->opcodeCycle = false;
+	if (cpu->swapOpcodeBits && ((opcode ^ opcode >> 1) & 0x20)) {
+		opcode ^= 0x60;
+	}
 	switch (opcode) {
 	// Loads, arithmetic and compares
 	case 0x09: READ(OP_ORA, cpu->pc++);

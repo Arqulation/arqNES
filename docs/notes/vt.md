@@ -75,6 +75,15 @@ page. No code is taken from either.
 - NTSC chips copying to the palette skip the first byte unless $2011 bit 7 is set.
 - The copy drives the source onto the address bus, so DMC fetches and $4016-$401F reads see it.
 
+## Scrambled chips
+
+- NES 2.0 submappers 1-5 (FCEUmm's and MAME's orders agree): which bank of $2012-$2017 each of those
+  addresses reaches (1 and 5: 1 0 5 4 3 2; 3: 5 4 3 2 0 1; 4: 2 5 0 4 3 1), MMC3 commands 0-5 reversed
+  (1), $4107/$4108 and commands 6/7 swapped (2).
+- MAME's Waixing chips are submapper 5, or 1 with its $8000 order; Power Joy 2, Hummer 3, Sports 4.
+- Some chips swap opcode bits 5 and 6 as they're fetched (MAME's VH2009 sets). No NES 2.0 submapper
+  names this, so the arcade set list carries it.
+
 ## Mirroring
 
 - $4106 bit 1 maps all four name tables to the page in bit 0 for reads only; writes still go to
@@ -86,7 +95,8 @@ page. No code is taken from either.
 - MAME's built-in pads report 0 after their 8 buttons. With 1s, as an NES pad gives, DMC fetches that
   land on a $4016 read show a press on a menu that reads the pad once.
 - MAME leaves the DMC IRQ unconnected; arqNES raises it as the 2A03 does.
-- Per MAME's driver classes: wireless sensor sets read changing bits 3-4 on $4017; the pinball reads a
+- Per MAME's driver classes: wireless sensor sets read changing bits 3-4 on $4017; motion sensor
+  sets changing values on $410F; the pinball reads a
   plunger pulse on $4016 bit 0 (low for as long as it's pulled, then high for 5 reads), Select on bit
   1, and Start, both flippers, $4016's last bit 2 inverted and a changing bit on $4017 bits 0-4; the
   mahjong panel has 10 rows, the first selected by $4016 bit 0 and the next by bit 1 falling, each
@@ -95,4 +105,7 @@ page. No code is taken from either.
 
 ## Not yet
 
-- Scrambled register orders (submappers), $410D-$410F extra I/O (the pinball's nudge), the RS232 port.
+- $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
+  DIP switches. One set's pad wired in another bit order. The RS232 port.
+- Sets MAME rearranges as it loads, or maps with RAM in the graphics space, and one whose TV part
+  reads its handheld through $4017 in a way MAME doesn't know either.

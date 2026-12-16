@@ -28,6 +28,8 @@ struct NES;
 struct Cpu {
 	uint16_t pc;
 	uint8_t a, x, y, s, p;
+	// A scrambled one-chip NES: opcode bits 5 and 6 swapped as they're fetched
+	bool swapOpcodeBits;
 	uint64_t cycles;
 	uint8_t irqLine;
 	bool nmiLine, nmiPrevLine, opcodeCycle;
@@ -346,9 +348,10 @@ enum { MAX_CHEATS = 128 };
 
 // Controller ports and the Famicom expansion port (input.c)
 enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE };
-// The VT sets' own controls come in as expansions: wireless sensors, pinball, a mahjong panel
+// The VT sets' own controls come in as expansions: wireless sensors, pinball, a mahjong panel, motion
+// sensors on the chip's extra inputs
 enum { EXPANSION_NONE, EXPANSION_HORI, EXPANSION_PADDLE, EXPANSION_MAT, EXPANSION_KEYBOARD, EXPANSION_VT_SENSOR,
-	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG };
+	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION };
 
 // What the frontend plugged in and holds: players 3 and 4 (pads), the Zapper's aim (-1 off the
 // screen), the paddle's button, the Power Pad's 12 buttons
@@ -581,6 +584,8 @@ static inline bool nesOverclockHold(struct NES* nes, int line) {
 uint32_t inputReport(struct NES*, int port);
 void inputLatch(struct NES*);
 uint8_t inputBits(struct NES*, int port);
+// Bits MAME leaves to chance on the VT sets' controls, from the cycle count so a state replays them
+uint8_t inputNoise(struct NES*);
 uint8_t vsProtectionRead(struct NES*, uint16_t address);
 void inputWrite(struct NES*, uint8_t value);
 
