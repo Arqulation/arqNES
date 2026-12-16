@@ -13,6 +13,8 @@ const struct Board* boardFind(const struct Cart* cart) {
 		return cart->chrRam ? fceuFind(mapper) : &boardMmc1Parallel;
 	case 0:
 		return &boardNrom;
+	case 256:
+		return &boardOneBus;
 	case 20:
 		return &boardFds;
 	case NSF_MAPPER:

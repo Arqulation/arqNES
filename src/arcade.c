@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// MAME's VS. System and PlayChoice-10 sets: each set's chips, found by CRC among its archive's (and its
-// parent's), put together as an NES 2.0 image
+// MAME's VS. System, PlayChoice-10 and V.R. Technology OneBus sets: each set's chips, found by CRC
+// among its archive's (and its parent's), put together as an NES 2.0 image
 
 struct ArcadePiece {
 	uint32_t crc, from, size, to;
@@ -22,6 +22,17 @@ struct ArcadeSet {
 };
 
 #include "arcade-sets.inc"
+#include "vt-sets.inc"
+
+// Both tables, each set with its own pieces
+static const struct {
+	const struct ArcadeSet* sets;
+	size_t count;
+	const struct ArcadePiece* pieces;
+} tables[] = {
+	{ arcadeSets, sizeof(arcadeSets) / sizeof(arcadeSets[0]), arcadePieces },
+	{ vtSets, sizeof(vtSets) / sizeof(vtSets[0]), vtPieces },
+};
 
 static const struct ArcadeChip* findChip(const struct ArcadeChip* chips, int count, uint32_t crc) {
 	for (int i = 0; i < count; i++) {
@@ -33,10 +44,10 @@ static const struct ArcadeChip* findChip(const struct ArcadeChip* chips, int cou
 }
 
 // How many of a set's pieces these chips have
-static int found(const struct ArcadeSet* set, const struct ArcadeChip* chips, int count) {
+static int found(const struct ArcadeSet* set, const struct ArcadePiece* pieces, const struct ArcadeChip* chips, int count) {
 	int n = 0;
 	for (int i = 0; i < set->count; i++) {
-		n += findChip(chips, count, arcadePieces[set->first + i].crc) != NULL;
+		n += findChip(chips, count, pieces[set->first + i].crc) != NULL;
 	}
 	return n;
 }
@@ -45,17 +56,26 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 	const struct ArcadeChip* (*parentChips)(const char* set, int* count), size_t* imageSize) {
 	// The set by its name, else the one most of whose chips are here
 	const struct ArcadeSet* set = NULL;
+	const struct ArcadePiece* pieces = NULL;
 	int best = 0;
-	for (size_t i = 0; i < sizeof(arcadeSets) / sizeof(arcadeSets[0]); i++) {
-		const struct ArcadeSet* s = &arcadeSets[i];
-		if (name && !strcmp(name, s->name)) {
-			set = s;
-			break;
+	for (size_t t = 0; t < sizeof(tables) / sizeof(tables[0]); t++) {
+		for (size_t i = 0; i < tables[t].count; i++) {
+			const struct ArcadeSet* s = &tables[t].sets[i];
+			if (name && !strcmp(name, s->name)) {
+				set = s;
+				pieces = tables[t].pieces;
+				best = INT32_MAX;
+				break;
+			}
+			int n = found(s, tables[t].pieces, chips, count);
+			if (n > best) {
+				best = n;
+				set = s;
+				pieces = tables[t].pieces;
+			}
 		}
-		int n = found(s, chips, count);
-		if (n > best) {
-			best = n;
-			set = s;
+		if (best == INT32_MAX) {
+			break;
 		}
 	}
 	if (!set) {
@@ -63,12 +83,12 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 	}
 	const struct ArcadeChip* parent = NULL;
 	int parentCount = 0;
-	if (found(set, chips, count) < set->count && set->parent && parentChips) {
+	if (found(set, pieces, chips, count) < set->count && set->parent && parentChips) {
 		parent = parentChips(set->parent, &parentCount);
 	}
 	uint8_t* image = calloc(1, 16 + set->size);
 	for (int i = 0; image && i < set->count; i++) {
-		const struct ArcadePiece* p = &arcadePieces[set->first + i];
+		const struct ArcadePiece* p = &pieces[set->first + i];
 		const struct ArcadeChip* chip = findChip(chips, count, p->crc);
 		chip = chip ? chip : findChip(parent, parentCount, p->crc);
 		if (!chip || p->from + p->size > chip->size) {

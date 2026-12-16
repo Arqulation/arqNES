@@ -115,6 +115,9 @@ BOARD(boardS74ls374n);
 // jy.c
 BOARD(boardJy);
 
+// onebus.c
+BOARD(boardOneBus);
+
 // bandai.c
 BOARD(boardBandai);
 // Board.writesFollowPpu for a board whose registers are all at $8000-$FFFF
