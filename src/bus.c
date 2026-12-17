@@ -14,7 +14,7 @@ uint8_t busRead(struct NES* nes, uint16_t address) {
 	if (address < 0x2000) {
 		value = *nesRam(nes, address);
 	} else if (address < 0x4000) {
-		if (__builtin_expect(nes->board->ownsRegisters2010, 0) && (address & 0x10)) {
+		if (__builtin_expect(nes->board->ownsRegister != NULL, 0) && nes->board->ownsRegister(nes, address)) {
 			value = nes->board->registerRead(nes, address);
 		} else if ((address & 7) != 2 || nes->exactPpu || nes->dotPpu || !fastStatusAhead(nes, &value)) {
 			nesPpuSync(nes);
@@ -75,13 +75,15 @@ void busWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	nes->cpu.openBus = value;
 	nes->cpu.internalBus = value;
 	if (address < 0x2000) {
-		*nesRam(nes, address) = value;
+		if (address < 0x0800 || !nes->internalRom || !(address & 0x1000)) {
+			*nesRam(nes, address) = value;
+		}
 	} else if (address < 0x4000) {
 		// The RC2C05s swap $2000 and $2001
 		if (__builtin_expect(nes->cart.vs, 0) && nes->cart.vsPpu >= 8 && nes->cart.vsPpu <= 12 && (address & 6) == 0) {
 			address ^= 1;
 		}
-		if (__builtin_expect(nes->board->ownsRegisters2010, 0) && (address & 0x10)) {
+		if (__builtin_expect(nes->board->ownsRegister != NULL, 0) && nes->board->ownsRegister(nes, address)) {
 			nesPpuSync(nes);
 			nes->board->registerWrite(nes, address, value);
 		} else if ((address & 7) != 4 || nes->exactPpu || nes->dotPpu || !fastOamWriteAhead(nes, value)) {

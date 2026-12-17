@@ -8,19 +8,24 @@
 # images (mapper 256), each flash chip as the PRG and again as the CHR. Only set names and checksums.
 import re, sys
 d = sys.argv[1]
-src = open(d + '/nes_vt02_vt03.cpp').read() + open(d + '/nes_vt09.cpp').read()
+src = ''.join(open(d + '/' + f).read() for f in ('nes_vt02_vt03.cpp', 'nes_vt09.cpp', 'nes_vt369_vtunknown.cpp'))
 # Each machine config's chip and settings, following the configs it calls: its SoC type, whether
 # it's PAL, the $8000 and $4107 scrambles it sets and its address map
-bodies = { m.group(1): m.group(2) for m in re.finditer(r'::(nes_vt\w*)\(machine_config &config\)\s*\{(.*?)\n\}', src, re.S) }
+bodies = { m.group(1): m.group(2) for m in re.finditer(r'::(\w+)\(machine_config &config\)\s*\{(.*?)\n\}', src, re.S) }
 def machineText(name):
     body = bodies.get(name, '')
-    return body + ''.join(machineText(c) for c in re.findall(r'^\s*(nes_vt\w*)\(config\);', body, re.M))
+    return body + ''.join(machineText(c) for c in re.findall(r'^\s*(\w+)\(config\);', body, re.M))
 def variant(machine):
-    """(submapper, PAL, opcode bits 5 and 6 swapped, NES 2.0 console type), or None for one arqNES
-    can't run yet"""
+    """(submapper, PAL, OPCODE_SWAP_* kind, NES 2.0 console type), or None for one arqNES can't run
+    yet"""
     t = '\n'.join(l for l in machineText(machine).split('\n') if not l.strip().startswith('//'))
     if 'NES_VT09_SOC(' in t:
-        return None if 'external_space_map_cart' in t else (0, False, False, 8)
+        return None if 'external_space_map_cart' in t else (0, False, 'OPCODE_SWAP_NONE', 8)
+    # VT369 chips on one plain flash chip, with the opcode swap their chip switches on at reset
+    if re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)', machine):
+        swap = { 'VT369_SOC_INTROM_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT369_SOC_INTROM_SWAP(': 'OPCODE_SWAP_5_6',
+            'VT369_SOC_INTROM_ALTSWAP(': 'OPCODE_SWAP_1_4' }
+        return next((0, False, s, 10) for k, s in swap.items() if k in t)
     soc = re.search(r'NES_VT02_VT03_SOC(\w*)\(', t)
     if not soc or 'senwld' in t or 'majkon' in t:
         return None
@@ -36,11 +41,15 @@ def variant(machine):
         ('_WAIXING', False): 5, ('_SCRAMBLE', False): 0 }.get((kind, alt))
     if sub is None or swapped and sub:
         return None
-    return (2 if swapped else sub, pal, kind == '_SCRAMBLE', 0)
-roms = {}
+    return (2 if swapped else sub, pal, 'OPCODE_SWAP_5_6' if kind == '_SCRAMBLE' else 'OPCODE_SWAP_NONE', 0)
+# A VT369's internal ROM, by the macro its sets name it with
+internal = { m.group(1): int(m.group(2), 16) for m in re.finditer(r'#define (VT3XX_INTERNAL_\w+)[^#]*?CRC\(([0-9a-fA-F]+)\)', src) }
+roms, internals = {}, {}
 for m in re.finditer(r'ROM_START\(\s*(\w+)\s*\)(.*?)ROM_END', src, re.S):
     loads = re.findall(r'ROM_LOAD(\w*)\(\s*"[^"]*",\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*CRC\(([0-9a-fA-F]+)\)', m.group(2))
     roms[m.group(1)] = loads
+    macro = re.search(r'^\s*(VT3XX_INTERNAL_\w+)', m.group(2), re.M)
+    internals[m.group(1)] = internal[macro.group(1)] if macro else None
 sets = []
 # Sets with their own controls, by MAME's driver class: the wireless sensors, pinball, mahjong panel
 classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzpp_state': 'ARCADE_SENSOR',
@@ -60,30 +69,38 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
     if int(at, 16) != 0 or size % 0x4000:
         continue
     sub, pal, swap, console = v
-    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console))
+    if console == 10 and cls != 'vt36x_state':
+        continue
+    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, internals.get(name)))
     # Motion sensors on the extra inputs, which MAME feeds changing values
     kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else classes.get(cls, 'ARCADE_BUILT_IN_PADS')
-    if kind != 'ARCADE_BUILT_IN_PADS' or swap:
+    if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE':
         controls.append((name, kind, swap))
-print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp and nes_vt09.cpp (David Haywood),')
-print('// BSD-3-Clause: their V.R. Technology VT02, VT03 and VT09 sets as NES 2.0 images (mapper 256), the')
-print('// flash as PRG and again as CHR.')
+print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp, nes_vt09.cpp and nes_vt369_vtunknown.cpp')
+print('// (David Haywood), BSD-3-Clause: their V.R. Technology VT02, VT03, VT09 and VT369 sets as NES 2.0')
+print('// images (mapper 256), the flash as PRG and again as CHR, a VT369\'s internal ROM as misc ROM.')
 print()
 print('static const struct ArcadePiece vtPieces[] = {')
 for s in sets:
     for to in (0, s[3]):
         print('\t{ 0x%08X, 0x00000, 0x%06X, 0x%06X },' % (s[2], s[3], to))
+    if s[7] is not None:
+        print('\t{ 0x%08X, 0x00000, 0x001000, 0x%06X },' % (s[7], 2 * s[3]))
 print('};')
 print()
 print('static const struct ArcadeSet vtSets[] = {')
-for i, (name, parent, crc, size, pal, sub, console) in enumerate(sets):
+first = 0
+for name, parent, crc, size, pal, sub, console, introm in sets:
     prg, chr_ = size // 0x4000, size // 0x2000
     h = [0x4E, 0x45, 0x53, 0x1A, prg & 0xFF, chr_ & 0xFF, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
-        (prg >> 8) | (chr_ >> 8) << 4, 0x07, 0x00, 1 if pal else 0, console, 0x00, 0x00]
-    print('\t{ "%s", %s, { %s }, 0x%06X, %d, 2 },' % (name, '"%s"' % parent if parent else 'NULL', ', '.join('0x%02X' % b for b in h), 2 * size, 2 * i))
+        (prg >> 8) | (chr_ >> 8) << 4, 0x07, 0x00, 1 if pal else 0, console, 0 if introm is None else 1, 0x00]
+    count = 2 if introm is None else 3
+    print('\t{ "%s", %s, { %s }, 0x%06X, %d, %d },' % (name, '"%s"' % parent if parent else 'NULL', ', '.join('0x%02X' % b for b in h),
+        2 * size + (0 if introm is None else 0x1000), first, count))
+    first += count
 print('};')
 print()
 print('static const struct ArcadeVariant vtVariants[] = {')
 for name, kind, swap in controls:
-    print('\t{ "%s", %s, %s },' % (name, kind, 'true' if swap else 'false'))
+    print('\t{ "%s", %s, %s },' % (name, kind, swap))
 print('};')

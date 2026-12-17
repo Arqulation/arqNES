@@ -21,6 +21,12 @@ struct OneBus {
 	uint16_t lineV;
 	uint8_t lineX;
 	int16_t lineAt;
+	// A VT369's: $2008, $2020-$2024, $2040-$2049, $2050, the multiplier and divider ($4130-$4137),
+	// $410C-$41FF as last written, and the new DMA's low source byte ($4024)
+	uint8_t r2008, r202x[5], r204x[10], r2050;
+	uint8_t alu[8];
+	uint8_t r41x[256];
+	uint8_t dmaLow;
 };
 
 #define OB STATE(OneBus)
@@ -41,6 +47,11 @@ static const uint8_t mmc3Order[6][6] = {
 static bool vt09(const struct NES* nes) {
 	return nes->cart.nes2 && (nes->cart.header[7] & 3) == 3 && (nes->cart.header[13] & 0x0F) >= 8 &&
 		(nes->cart.header[13] & 0x0F) <= 10;
+}
+
+// A VT369 (NES 2.0 extended console type 10)
+static bool vt369(const struct NES* nes) {
+	return nes->cart.nes2 && (nes->cart.header[7] & 3) == 3 && (nes->cart.header[13] & 0x0F) == 10;
 }
 
 static int scramble(const struct NES* nes) {
@@ -203,6 +214,14 @@ static void onebusSync(struct NES* nes) {
 	prg8(nes, 0xA000, prgBank(s, s->r41[8]));
 	prg8(nes, 0xC000, prgBank(s, two || swap ? (swap ? s->r41[7] : s->r41[9]) : 0xFE));
 	prg8(nes, 0xE000, prgBank(s, 0xFF));
+	// A VT369's $411C bit 6 puts a program bank at $6000, chosen by $4112
+	if (vt369(nes)) {
+		if (s->r41x[0x1C] & 0x40) {
+			prg8(nes, 0x6000, prgBank(s, s->r41x[0x12]));
+		} else {
+			wram8(nes);
+		}
+	}
 	for (int i = 0; i < 8; i++) {
 		chr1(nes, (uint16_t) (i << 10), chrPage(s, (uint16_t) (i << 10)));
 	}
@@ -247,10 +266,52 @@ static void timerWrite(struct NES* nes, int reg, uint8_t value) {
 	}
 }
 
+// A VT369's registers past the VT03's
+static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
+	struct OneBus* s = OB;
+	if (address == 0x4024) {
+		s->dmaLow = value;
+	} else if (address >= 0x4800 && address <= 0x4FFF) {
+		nes->cart.wram[0x2800 | (address & 0x7FF)] = value;
+	} else if (address >= 0x410C && address <= 0x41FF) {
+		s->r41x[address & 0xFF] = value;
+		int alu = address >= 0x4130 && address <= 0x4137 ? address - 0x4130 : address >= 0x4138 && address <= 0x413D ? address - 0x4138 : -1;
+		if (alu >= 0) {
+			uint8_t* a = s->alu;
+			a[alu] = value;
+			if (alu == 5) {
+				uint32_t product = (uint32_t) (a[0] | a[1] << 8) * (uint32_t) (a[4] | a[5] << 8);
+				for (int i = 0; i < 4; i++) {
+					a[i] = (uint8_t) (product >> 8 * i);
+				}
+			} else if (alu == 7 && (a[6] | a[7])) {
+				uint32_t n = (uint32_t) a[0] | a[1] << 8 | a[2] << 16 | (uint32_t) a[3] << 24, d = a[6] | a[7] << 8;
+				uint32_t quotient = n / d, remainder = n % d;
+				for (int i = 0; i < 4; i++) {
+					a[i] = (uint8_t) (quotient >> 8 * i);
+				}
+				a[4] = (uint8_t) remainder;
+				a[5] = (uint8_t) (remainder >> 8);
+			}
+		}
+		// $4169 switches a scrambling chip's opcode swap off (1) and on (0)
+		if (address == 0x4169 && (nes->cpu.opcodeSwap & ~OPCODE_SWAP_OFF) && value <= 1) {
+			nes->cpu.opcodeSwap = (uint8_t) ((nes->cpu.opcodeSwap & ~OPCODE_SWAP_OFF) | (value ? OPCODE_SWAP_OFF : 0));
+		}
+		if (address == 0x4112 || address == 0x411C) {
+			onebusSync(nes);
+		}
+	}
+}
+
 static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
 	if (address == 0x4034) {
 		s->dma = value;
+		return;
+	}
+	if (vt369(nes) && address < 0x6000 && !(address >= 0x4100 && address <= 0x410B)) {
+		vt369Write(nes, address, value);
 		return;
 	}
 	if (address >= 0x4100 && address <= 0x410B) {
@@ -297,9 +358,34 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	onebusSync(nes);
 }
 
-// $2010-$201F, which the PPU doesn't see
+// $2010-$201F, mirrored every $20; a VT369's take all of $2008-$3FFF, not mirrored
+static bool onebusOwnsRegister(struct NES* nes, uint16_t address) {
+	return vt369(nes) ? (address & 0x1FF8) != 0 : (address & 0x10) != 0;
+}
+
+// A VT369's name tables at $3000-$3FFF, as the PPU's $2000-$2FFF
+static uint8_t* vt369Nametable(struct NES* nes, uint16_t address) {
+	uint16_t v = 0x2000 | (address & 0xFFF);
+	return &nes->chrPages[v >> 10][v & 0x3FF];
+}
+
+// $2010-$201F, which the PPU doesn't see, and a VT369's other registers
 static void onebusRegisterWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
+	if (vt369(nes) && (address & 0x1FF8) && (address & 0x1FF0) != 0x0010) {
+		if (address == 0x2008) {
+			s->r2008 = value;
+		} else if (address >= 0x2020 && address <= 0x2024) {
+			s->r202x[address - 0x2020] = value;
+		} else if (address >= 0x2040 && address <= 0x2049) {
+			s->r204x[address - 0x2040] = value;
+		} else if (address == 0x2050) {
+			s->r2050 = value;
+		} else if (address >= 0x3000) {
+			nametableWrite(nes, 0x2000 | (address & 0xFFF), value);
+		}
+		return;
+	}
 	if (address & 0x10) {
 		s->r20[register20(nes, address)] = value;
 		onebusSync(nes);
@@ -323,6 +409,11 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 	static const int lengths[8] = { 256, 256, 256, 256, 16, 32, 64, 128 };
 	int length = lengths[s->dma >> 1 & 7];
 	uint16_t from = (uint16_t) (page << 8 | (s->dma & 0xF0));
+	// A VT369 in its fast mode ($411C bit 7): 2-256 bytes from $4024's low byte
+	if (vt369(nes) && (s->r41x[0x1C] & 0x80)) {
+		length = 1 << ((s->dma >> 1 & 7) ? (s->dma >> 1 & 7) : 8);
+		from = (uint16_t) (page << 8 | s->dmaLow);
+	}
 	bool vram = s->dma & 1;
 	if (vram && nes->region == REGION_NTSC && !vt09(nes) && (ppu->v & 0x3F00) == 0x3F00 && !(s->r20[1] & 0x80)) {
 		length--;
@@ -351,6 +442,40 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 	return true;
 }
 
+// A VT369's registers past the VT03's, as MAME has them: the multiplier and divider, the sound RAM,
+// latches read back, ports with nothing on them, $415C (a menu waits for its top bits), $418A
+// (random), the serial port ready
+static uint8_t vt369Read(struct NES* nes, uint16_t address) {
+	struct OneBus* s = OB;
+	if (address >= 0x4800 && address <= 0x4FFF) {
+		return nes->cart.wram[0x2800 | (address & 0x7FF)];
+	}
+	if (address >= 0x4130 && address <= 0x413D) {
+		int alu = address <= 0x4137 ? address - 0x4130 : address - 0x4138;
+		return alu < 6 ? s->alu[alu] : 0;
+	}
+	switch (address) {
+	case 0x411F: case 0x4144: case 0x4145: case 0x4146: case 0x4147: case 0x414C: case 0x414D: case 0x414E:
+	case 0x414F: case 0x4155: case 0x4156: case 0x4157: case 0x415A: case 0x415B:
+		return s->r41x[address & 0xFF];
+	case 0x414A: case 0x414B: case 0x4152: case 0x4153:
+		return 0xFF;
+	case 0x415C:
+		return 0xF0;
+	case 0x418A:
+		return inputNoise(nes);
+	case 0x4199:
+		return 0x02;
+	}
+	if (address >= 0x41E4 && address <= 0x41EB) {
+		return s->r41x[address & 0xFF];
+	}
+	if (address >= 0x41B0 && address <= 0x41BF) {
+		return address == 0x41B7 ? 0x04 : 0;
+	}
+	return nes->cpu.openBus;
+}
+
 // $4100-$410B read back; $4119 has the region (bit 3 PAL, bit 4 50 Hz)
 static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 	if (address >= 0x4100 && address <= 0x410B) {
@@ -363,11 +488,21 @@ static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 	if (address == 0x410F && nes->input.expansion == EXPANSION_VT_MOTION) {
 		return inputNoise(nes);
 	}
-	return nes->cpu.openBus;
+	return vt369(nes) ? vt369Read(nes, address) : nes->cpu.openBus;
 }
 
 static uint8_t onebusRegisterRead(struct NES* nes, uint16_t address) {
-	return OB->r20[register20(nes, address)];
+	struct OneBus* s = OB;
+	if (vt369(nes) && (address & 0x1FF0) != 0x0010) {
+		if (address == 0x2008) {
+			return s->r2008;
+		}
+		if (address >= 0x2020 && address <= 0x2024) {
+			return s->r202x[address - 0x2020];
+		}
+		return address >= 0x3000 ? *vt369Nametable(nes, address) : nes->cpu.openBus;
+	}
+	return s->r20[register20(nes, address)];
 }
 
 // The timer counts at dot 0 of lines 1-224, as each of lines 0-223 ends
@@ -414,11 +549,21 @@ static void onebusReset(struct NES* nes, bool hard) {
 	if (hard) {
 		memset(nes->ram, 0, sizeof(nes->ram));
 		if (nes->cart.wramSize >= 0x3000) {
-			memset(nes->cart.wram + 0x2000, 0, 0x800);
+			memset(nes->cart.wram + 0x2000, 0, nes->cart.wramSize >= 0x4000 ? 0x1000 : 0x800);
 		}
 	}
 	memset(s, 0, sizeof(*s));
 	nes->ram4k = vt09(nes) && nes->cart.wramSize >= 0x3000;
+	nes->internalRom = vt369(nes) && nes->cart.wramSize >= 0x4000;
+	if (nes->internalRom) {
+		if (nes->cart.misc && nes->cart.miscSize >= 0x1000) {
+			memcpy(nes->cart.wram + 0x3000, nes->cart.misc, 0x1000);
+		} else {
+			memset(nes->cart.wram + 0x3000, 0, 0x1000);
+		}
+		// A scrambling chip starts with its opcode swap on
+		nes->cpu.opcodeSwap &= (uint8_t) ~OPCODE_SWAP_OFF;
+	}
 	s->r41[8] = 1;
 	s->r41[9] = 2;
 	s->lineAt = -1;
@@ -437,7 +582,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 
 const struct Board boardOneBus = {
 	.name = "OneBus", .reset = onebusReset, .write = onebusWrite, .read = onebusRead, .sync = onebusSync, .loaded = onebusLoaded,
-	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegisters2010 = true,
+	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister,
 	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
 	.stateSize = sizeof(struct OneBus),
 };

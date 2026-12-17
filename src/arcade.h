@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -18,11 +17,11 @@ struct ArcadeChip {
 // buttons, as MAME's VT sets do) or its other controls
 enum { ARCADE_PADS, ARCADE_BUILT_IN_PADS, ARCADE_SENSOR, ARCADE_PINBALL, ARCADE_MAHJONG, ARCADE_MOTION };
 
-// What a set needs beyond its image: its ARCADE_* controls, and whether its CPU swaps opcode bits 5
-// and 6 as it fetches them
+// What a set needs beyond its image: its ARCADE_* controls, and the opcode bits its CPU swaps as it
+// fetches them (OPCODE_SWAP_*)
 struct ArcadeSetup {
 	int controls;
-	bool swapOpcodeBits;
+	uint8_t opcodeSwap;
 };
 
 // A MAME VS. System, PlayChoice-10 or VT set as an NES 2.0 image (free() it), or NULL. name is the

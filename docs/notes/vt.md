@@ -1,4 +1,4 @@
-# V.R. Technology VT02/VT03/VT09 ("OneBus", NES 2.0 mapper 256)
+# V.R. Technology VT02/VT03/VT09/VT369 ("OneBus", NES 2.0 mapper 256)
 
 Behaviour notes for arqNES's OneBus board, gathered from MAME 0.289's `nes_vt_soc.cpp`,
 `ppu2c0x_vt.cpp`, `nes_vt02_vt03.cpp` and `nes_vt09.cpp` (BSD-3-Clause) and the NESdev wiki's NES 2.0 Mapper 256
@@ -87,6 +87,21 @@ page. No code is taken from either.
 - Some chips swap opcode bits 5 and 6 as they're fetched (MAME's VH2009 sets). No NES 2.0 submapper
   names this, so the arcade set list carries it.
 
+## VT369 (extended console type 10)
+
+From MAME's `nes_vt369_vtunknown_soc.cpp` and `m6502_swap_op_d5_d6.cpp`.
+
+- $0000-$0FFF RAM; $1000-$1FFF the chip's 4 KB internal ROM (0 without one), carried as NES 2.0
+  misc ROM. arqNES keeps a copy after the second 2 KB of RAM and the sound RAM ($4800-$4FFF, 2 KB).
+- Opcode swaps: bits 5 and 6, or bits 1 and 4, on at reset; $4169 = 1 switches it off, 0 on.
+- $2008-$3FFF aren't mirrors: $2008, $2010-$201F, $2020-$2024, $2040-$2049, $2050 registers, $3000-$3FFF
+  the name tables.
+- $4130-$4137 (again at $4138): writing $4135 multiplies $4130-1 by $4134-5 into $4130-3; writing
+  $4137 divides $4130-3 by $4136-7, quotient to $4130-3, remainder to $4134-5.
+- $411C bit 6: program bank $4112 at $6000 instead of RAM. Bit 7: the CPU at 3x and the new DMA
+  ($4014 with $4024 as the low source byte, 2-256 bytes).
+- Reads MAME gives fixed values: $415C $F0, $41B7 4, $4199 2 (serial ready); $418A random.
+
 ## Mirroring
 
 - $4106 bit 1 maps all four name tables to the page in bit 0 for reads only; writes still go to
@@ -110,5 +125,7 @@ page. No code is taken from either.
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
+- VT369: the PPU's new modes and RGB palette, the sound CPU, the 3x CPU clock, sets on banked or
+  serial flash.
 - Sets MAME rearranges as it loads, or maps with RAM in the graphics space, and one whose TV part
   reads its handheld through $4017 in a way MAME doesn't know either.

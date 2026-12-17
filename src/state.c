@@ -313,7 +313,7 @@ static const struct StateBool machineBools[] = {
 	MACHINE_BOOL(inputState.keyboardColumn), MACHINE_BOOL(inputState.keyboardEnable), MACHINE_BOOL(ppuEveryCycle),
 	MACHINE_BOOL(skipPixels), MACHINE_BOOL(busA12Shown), MACHINE_BOOL(prgWritable), MACHINE_BOOL(chrWritable),
 	MACHINE_BOOL(watchPpuBus), MACHINE_BOOL(ppuReadHook), MACHINE_BOOL(hasJumper), MACHINE_BOOL(overclockHolding),
-	MACHINE_BOOL(frameDone), MACHINE_BOOL(vsRamAccess), MACHINE_BOOL(cpu.swapOpcodeBits), MACHINE_BOOL(ram4k),
+	MACHINE_BOOL(frameDone), MACHINE_BOOL(vsRamAccess), MACHINE_BOOL(ram4k), MACHINE_BOOL(internalRom),
 };
 
 // Whether a state's cartridge is shaped as this run's: one for another, or from a build that sized it
@@ -358,6 +358,7 @@ static bool machineChecked(struct NES* s) {
 		return false;
 	}
 	// What picks from a table or shifts, to the bits the hardware has
+	s->cpu.opcodeSwap &= OPCODE_SWAP_OFF | 3;
 	s->ppu.fineX &= 7;
 	s->ppu.vramReadAddress &= 0x3FFF;
 	s->ppu.vramWriteAddress &= 0x3FFF;

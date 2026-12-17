@@ -1006,8 +1006,12 @@ void cpuStep(struct NES* nes) {
 	cpu->opcodeCycle = true;
 	uint8_t opcode = fetch(nes);
 	cpu->opcodeCycle = false;
-	if (cpu->swapOpcodeBits && ((opcode ^ opcode >> 1) & 0x20)) {
-		opcode ^= 0x60;
+	if (__builtin_expect(cpu->opcodeSwap, 0)) {
+		if (cpu->opcodeSwap == OPCODE_SWAP_5_6 && ((opcode ^ opcode >> 1) & 0x20)) {
+			opcode ^= 0x60;
+		} else if (cpu->opcodeSwap == OPCODE_SWAP_1_4 && ((opcode ^ opcode >> 3) & 0x02)) {
+			opcode ^= 0x12;
+		}
 	}
 	switch (opcode) {
 	// Loads, arithmetic and compares

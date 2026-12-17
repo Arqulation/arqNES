@@ -2,6 +2,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "arcade.h"
+#include "nes.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +25,7 @@ struct ArcadeSet {
 struct ArcadeVariant {
 	const char* name;
 	int controls;
-	bool swapOpcodeBits;
+	uint8_t opcodeSwap;
 };
 
 #include "arcade-sets.inc"
@@ -107,11 +108,11 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 		memcpy(image, set->header, 16);
 		*imageSize = 16 + set->size;
 		setup->controls = pieces == vtPieces ? ARCADE_BUILT_IN_PADS : ARCADE_PADS;
-		setup->swapOpcodeBits = false;
+		setup->opcodeSwap = OPCODE_SWAP_NONE;
 		for (size_t i = 0; i < sizeof(vtVariants) / sizeof(vtVariants[0]); i++) {
 			if (!strcmp(set->name, vtVariants[i].name)) {
 				setup->controls = vtVariants[i].controls;
-				setup->swapOpcodeBits = vtVariants[i].swapOpcodeBits;
+				setup->opcodeSwap = vtVariants[i].opcodeSwap;
 			}
 		}
 	}
