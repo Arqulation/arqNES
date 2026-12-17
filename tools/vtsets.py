@@ -90,10 +90,18 @@ print('};')
 print()
 print('static const struct ArcadeSet vtSets[] = {')
 first = 0
+def romSize(size, unit):
+    """A NES 2.0 ROM size's low byte and high nibble: in units, or past 0xEFF units (32 MB of CHR) as a
+    power of two in the exponent form"""
+    n = size // unit
+    if n <= 0xEFF:
+        return n & 0xFF, n >> 8
+    assert size & (size - 1) == 0
+    return (size.bit_length() - 1) << 2, 0xF
 for name, parent, crc, size, pal, sub, console, introm in sets:
-    prg, chr_ = size // 0x4000, size // 0x2000
-    h = [0x4E, 0x45, 0x53, 0x1A, prg & 0xFF, chr_ & 0xFF, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
-        (prg >> 8) | (chr_ >> 8) << 4, 0x07, 0x00, 1 if pal else 0, console, 0 if introm is None else 1, 0x00]
+    (prg, prgHigh), (chr_, chrHigh) = romSize(size, 0x4000), romSize(size, 0x2000)
+    h = [0x4E, 0x45, 0x53, 0x1A, prg, chr_, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
+        prgHigh | chrHigh << 4, 0x07, 0x00, 1 if pal else 0, console, 0 if introm is None else 1, 0x00]
     count = 2 if introm is None else 3
     print('\t{ "%s", %s, { %s }, 0x%06X, %d, %d },' % (name, '"%s"' % parent if parent else 'NULL', ', '.join('0x%02X' % b for b in h),
         2 * size + (0 if introm is None else 0x1000), first, count))

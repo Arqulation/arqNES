@@ -2,6 +2,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "board.h"
+#include "vtsound.h"
 
 // V.R. Technology's VT02/VT03 "OneBus" (256): an NES on one chip whose program and pattern data share
 // one flash. Bank registers at $4100-$410B, pattern banks at $2012-$201A, MMC3-like writes at
@@ -27,6 +28,7 @@ struct OneBus {
 	uint8_t alu[8];
 	uint8_t r41x[256];
 	uint8_t dmaLow;
+	struct VtSound sound;
 };
 
 #define OB STATE(OneBus)
@@ -425,8 +427,14 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 	if (address == 0x4024) {
 		s->dmaLow = value;
 	} else if (address >= 0x4800 && address <= 0x4FFF) {
+		nesBoardSync(nes);
+		vtSoundWake(&s->sound);
 		nes->cart.wram[0x2800 | (address & 0x7FF)] = value;
 	} else if (address >= 0x410C && address <= 0x41FF) {
+		if (address == 0x4162) {
+			nesBoardSync(nes);
+			vtSoundControl(&s->sound, nes, value);
+		}
 		s->r41x[address & 0xFF] = value;
 		int alu = address >= 0x4130 && address <= 0x4137 ? address - 0x4130 : address >= 0x4138 && address <= 0x413D ? address - 0x4138 : -1;
 		if (alu >= 0) {
@@ -652,6 +660,7 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 static uint8_t vt369Read(struct NES* nes, uint16_t address) {
 	struct OneBus* s = OB;
 	if (address >= 0x4800 && address <= 0x4FFF) {
+		nesBoardSync(nes);
 		return nes->cart.wram[0x2800 | (address & 0x7FF)];
 	}
 	if (address >= 0x4130 && address <= 0x413D) {
@@ -771,6 +780,9 @@ static void onebusReset(struct NES* nes, bool hard) {
 		if (nes->cart.wramSize >= 0x5000) {
 			memset(nes->cart.wram + EXT_PALETTE, 0, 0x1000);
 		}
+		if (nes->cart.wramSize >= 0x7000) {
+			memset(nes->cart.wram + 0x5000, 0, 0x2000);
+		}
 	}
 	memset(s, 0, sizeof(*s));
 	nes->ram4k = vt09(nes) && nes->cart.wramSize >= 0x3000;
@@ -795,8 +807,15 @@ static void onebusReset(struct NES* nes, bool hard) {
 
 static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	(void) extra;
-	static const struct StateBool bools[] = { STATE_BOOL(struct OneBus, running), STATE_BOOL(struct OneBus, irqOn) };
+	static const struct StateBool bools[] = { STATE_BOOL(struct OneBus, running), STATE_BOOL(struct OneBus, irqOn),
+		STATE_BOOL(struct OneBus, sound.running), STATE_BOOL(struct OneBus, sound.irq), STATE_BOOL(struct OneBus, sound.jammed),
+		STATE_BOOL(struct OneBus, sound.idle), STATE_BOOL(struct OneBus, sound.marked), STATE_BOOL(struct OneBus, sound.wrote) };
 	stateBools(OB, bools, sizeof(bools) / sizeof(bools[0]));
+	struct VtSound* c = &OB->sound;
+	c->turn = c->turn < 2 ? 2 : c->turn > 0x1000 ? 0x1000 : c->turn;
+	c->since = c->since < 0 ? 0 : c->since > 0x1000 ? 0x1000 : c->since;
+	c->ahead = c->ahead < 0 ? 0 : c->ahead > 0x1000 << 16 ? 0x1000 << 16 : c->ahead;
+	c->timer = c->timer < 0 ? 0 : c->timer > 21477272 ? 21477272 : c->timer;
 	return true;
 }
 
@@ -805,4 +824,27 @@ const struct Board boardOneBus = {
 	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister,
 	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
 	.stateSize = sizeof(struct OneBus),
+};
+
+static void vt369Cycles(struct NES* nes, int cycles) {
+	struct OneBus* s = OB;
+	vtSoundRun(&s->sound, nes, cycles, (uint32_t) relative(s) << 13);
+}
+
+static int vt369Quiet(struct NES* nes) {
+	(void) nes;
+	return 0xFFFE;
+}
+
+static int32_t vt369AudioSum(struct NES* nes, uint64_t first, uint64_t last, float sides[2]) {
+	(void) nes;
+	return cartLevelsSum(first, last, sides);
+}
+
+// A VT369, with its sound CPU
+const struct Board boardVt369 = {
+	.name = "OneBus", .reset = onebusReset, .write = onebusWrite, .read = onebusRead, .sync = onebusSync, .loaded = onebusLoaded,
+	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister,
+	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
+	.cpuCycles = vt369Cycles, .cpuQuiet = vt369Quiet, .audioSum = vt369AudioSum, .stateSize = sizeof(struct OneBus),
 };

@@ -117,6 +117,7 @@ BOARD(boardJy);
 
 // onebus.c
 BOARD(boardOneBus);
+BOARD(boardVt369);
 
 // bandai.c
 BOARD(boardBandai);

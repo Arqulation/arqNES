@@ -89,7 +89,8 @@ page. No code is taken from either.
 
 ## VT369 (extended console type 10)
 
-From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp` and `m6502_swap_op_d5_d6.cpp`.
+From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d6.cpp`, `vt3xx_spu` and
+`vt369_adpcm.cpp`.
 
 - $0000-$0FFF RAM; $1000-$1FFF the chip's 4 KB internal ROM (0 without one), carried as NES 2.0
   misc ROM. arqNES keeps a copy after the second 2 KB of RAM and the sound RAM ($4800-$4FFF, 2 KB).
@@ -124,6 +125,28 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp` and `m6502_swap_op_d
   $2022-$2023 x 8 KB. In high resolution 64 sprites of 8 bytes (Y, tile low/high, size and depth,
   palette, X), 4-32 pixels each way.
 
+### Sound CPU
+
+- A second 6502 on the 21.48 MHz crystal (12 cycles to the CPU's), held in reset until $4162 = $0D;
+  any other value holds it again. It reads its vectors from the sound RAM: reset at $7FC, the
+  interrupt at $7F8. Its map: $0000-$17FF its own RAM, $1800-$1FFF the sound RAM, $4000-$4FFF the
+  internal ROM; nothing else reads back but its registers.
+- Opcodes past the 6502's: $C2 PHX, $D2 PHY, $3C PLX, $34 PLY, $5A sets the data bank from A and $7A
+  reads it back, $A7 and $BF load A from the flash at the data bank x 64 KB plus a zero-page pointer
+  plus Y, or plus an absolute address plus X (from where $4160-$4161 put the flash's start), and $62
+  adds an absolute byte and the carry to X.
+- $2100-$2101 the timer's period; it ticks at the period / 8 Hz. $2102 bit 0 runs it (restarting
+  it), bit 1 lets it interrupt.
+- Writing $2206 (after $2205, high byte first) sums four 16-bit words there into $2210-$2211.
+- Writing $2401 (after $2400) steps the six-byte ADPCM voice at that address in the sound RAM (lead,
+  nibbles, volume, the last two outputs, position 0-47) and writes it back; its output times the
+  volume is read at $2402-$2403.
+- $2800-$2803 two 16-bit DACs, high byte first, the low byte playing it. MAME mixes each at a fifth
+  of full scale.
+- arqNES keeps its RAM after the extended palette and OAM, and runs it only as far as the CPU has
+  gone, before the CPU touches the sound RAM or $4162. A loop back to where it was with the same
+  registers and nothing written passes in whole turns until the timer's next tick.
+
 ## Mirroring
 
 - $4106 bit 1 maps all four name tables to the page in bit 0 for reads only; writes still go to
@@ -147,7 +170,7 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp` and `m6502_swap_op_d
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
-- VT369: the sound CPU, which several menus wait for; the 3x CPU clock; LCD sizes ($2040-$2049);
-  the name tables of two bytes a tile; sets on banked or serial flash.
+- VT369: the 3x CPU clock; LCD sizes ($2040-$2049); the name tables of two bytes a tile; sets on
+  banked or serial flash.
 - Sets MAME rearranges as it loads, or maps with RAM in the graphics space, and one whose TV part
   reads its handheld through $4017 in a way MAME doesn't know either.

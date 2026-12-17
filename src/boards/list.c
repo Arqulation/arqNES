@@ -14,7 +14,7 @@ const struct Board* boardFind(const struct Cart* cart) {
 	case 0:
 		return &boardNrom;
 	case 256:
-		return &boardOneBus;
+		return cart->nes2 && (cart->header[7] & 3) == 3 && (cart->header[13] & 0x0F) == 10 ? &boardVt369 : &boardOneBus;
 	case 20:
 		return &boardFds;
 	case NSF_MAPPER:
