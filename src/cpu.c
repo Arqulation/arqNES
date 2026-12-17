@@ -1080,6 +1080,13 @@ static uint16_t statusPoll(struct NES* nes, uint16_t address, uint64_t startCloc
 #define MODIFY(op, mode) doModify(nes, op, mode); break
 #define STORE(op, mode) doStore(nes, op, mode); break
 
+// A VT32 takes on its next key as it fetches a JMP or BRK (the opcode once unscrambled)
+static inline void takeKey(struct NES* nes, uint8_t opcode) {
+	if (opcode == 0x4C || opcode == 0x00 || opcode == 0x6C) {
+		nes->opcodeKey = nes->nextKey;
+	}
+}
+
 void cpuStep(struct NES* nes) {
 	struct Cpu* cpu = &nes->cpu;
 	if (cpu->jammed) {
@@ -1098,6 +1105,9 @@ void cpuStep(struct NES* nes) {
 			opcode ^= 0x60;
 		} else if (cpu->opcodeSwap == OPCODE_SWAP_1_4 && ((opcode ^ opcode >> 3) & 0x02)) {
 			opcode ^= 0x12;
+		} else if (cpu->opcodeSwap == OPCODE_SWAP_XOR) {
+			opcode ^= nes->opcodeKey;
+			takeKey(nes, opcode);
 		}
 	}
 	switch (opcode) {
@@ -1405,8 +1415,11 @@ void cpuStep(struct NES* nes) {
 
 	if (cpu->prevNeedNmi || cpu->prevRunIrq) {
 		cpu->opcodeCycle = true;
-		dummyFetch(nes);
+		uint8_t const next = readCycle(nes, cpu->pc);
 		cpu->opcodeCycle = false;
+		if (__builtin_expect(cpu->opcodeSwap == OPCODE_SWAP_XOR, 0)) {
+			takeKey(nes, next ^ nes->opcodeKey);
+		}
 		dummyFetch(nes);
 		interrupt(nes, false);
 	}

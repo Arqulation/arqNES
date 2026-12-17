@@ -3117,7 +3117,10 @@ bool retro_load_game(const struct retro_game_info* game) {
 		}
 	}
 	loaded = true;
-	nes.cpu.opcodeSwap = arcadeSetup.opcodeSwap;
+	// A VT32's XOR is its board's, set as it reset
+	if (arcadeSetup.opcodeSwap != OPCODE_SWAP_NONE) {
+		nes.cpu.opcodeSwap = arcadeSetup.opcodeSwap;
+	}
 	genieOptionWas = optionIs(environ_cb, "arq_nes_game_genie", "On");
 	if (genieOptionWas && genieOverFits()) {
 		genieOverPut(true);

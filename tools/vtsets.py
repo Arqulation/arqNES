@@ -8,7 +8,8 @@
 # images (mapper 256), each flash chip as the PRG and again as the CHR. Only set names and checksums.
 import re, sys
 d = sys.argv[1]
-src = ''.join(open(d + '/' + f).read() for f in ('nes_vt02_vt03.cpp', 'nes_vt09.cpp', 'nes_vt369_vtunknown.cpp'))
+src = ''.join(open(d + '/' + f).read() for f in ('nes_vt02_vt03.cpp', 'nes_vt09.cpp', 'nes_vt369_vtunknown.cpp',
+    'nes_vt32.cpp', 'nes_vt42xx.cpp'))
 # Each machine config's chip and settings, following the configs it calls: its SoC type, whether
 # it's PAL, the $8000 and $4107 scrambles it sets and its address map
 bodies = { m.group(1): m.group(2) for m in re.finditer(r'::(\w+)\(machine_config &config\)\s*\{(.*?)\n\}', src, re.S) }
@@ -16,16 +17,22 @@ def machineText(name):
     body = bodies.get(name, '')
     return body + ''.join(machineText(c) for c in re.findall(r'^\s*(\w+)\(config\);', body, re.M))
 def variant(machine):
-    """(submapper, PAL, OPCODE_SWAP_* kind, NES 2.0 console type), or None for one arqNES can't run
-    yet"""
+    """(submapper, PAL, OPCODE_SWAP_* kind, NES 2.0 console type, $412C lines), or None for one arqNES
+    can't run yet"""
     t = '\n'.join(l for l in machineText(machine).split('\n') if not l.strip().startswith('//'))
     if 'NES_VT09_SOC(' in t:
-        return None if 'external_space_map_cart' in t else (0, False, 'OPCODE_SWAP_NONE', 8)
+        return None if 'external_space_map_cart' in t else (0, False, 'OPCODE_SWAP_NONE', 8, 0)
+    # VT32 and VT42xx chips, with what their $412C lines reach (board/onebus.c lines())
+    lines = next((n for k, n in (('fcpocket_412c_w', 2), ('bittboy_412c_w', 3), ('gprnrs16_412c_w', 4),
+        ('fapocket_412c_w', 5)) if k in t), 1)
+    for soc, console in (('NES_VT32_SOC', 9), ('NES_VT42XX_SOC', 8)):
+        if soc + '(' in t or soc + '_PAL(' in t:
+            return (0, soc + '_PAL(' in t, 'OPCODE_SWAP_NONE', console, lines)
     # VT369 chips on one plain flash chip, with the opcode swap their chip switches on at reset
     if re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)', machine):
         swap = { 'VT369_SOC_INTROM_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT369_SOC_INTROM_SWAP(': 'OPCODE_SWAP_5_6',
             'VT369_SOC_INTROM_ALTSWAP(': 'OPCODE_SWAP_1_4' }
-        return next((0, False, s, 10) for k, s in swap.items() if k in t)
+        return next((0, False, s, 10, 0) for k, s in swap.items() if k in t)
     soc = re.search(r'NES_VT02_VT03_SOC(\w*)\(', t)
     if not soc or 'senwld' in t or 'majkon' in t:
         return None
@@ -41,7 +48,7 @@ def variant(machine):
         ('_WAIXING', False): 5, ('_SCRAMBLE', False): 0 }.get((kind, alt))
     if sub is None or swapped and sub:
         return None
-    return (2 if swapped else sub, pal, 'OPCODE_SWAP_5_6' if kind == '_SCRAMBLE' else 'OPCODE_SWAP_NONE', 0)
+    return (2 if swapped else sub, pal, 'OPCODE_SWAP_5_6' if kind == '_SCRAMBLE' else 'OPCODE_SWAP_NONE', 0, 0)
 # A VT369's internal ROM, by the macro its sets name it with
 internal = { m.group(1): int(m.group(2), 16) for m in re.finditer(r'#define (VT3XX_INTERNAL_\w+)[^#]*?CRC\(([0-9a-fA-F]+)\)', src) }
 roms, internals = {}, {}
@@ -68,24 +75,25 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
     size = int(size, 16)
     if int(at, 16) != 0 or size % 0x4000:
         continue
-    sub, pal, swap, console = v
+    sub, pal, swap, console, lines = v
     if console == 10 and cls != 'vt36x_state':
         continue
-    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, internals.get(name)))
+    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, lines, internals.get(name)))
     # Motion sensors on the extra inputs, which MAME feeds changing values
     kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else classes.get(cls, 'ARCADE_BUILT_IN_PADS')
     if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE':
         controls.append((name, kind, swap))
-print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp, nes_vt09.cpp and nes_vt369_vtunknown.cpp')
-print('// (David Haywood), BSD-3-Clause: their V.R. Technology VT02, VT03, VT09 and VT369 sets as NES 2.0')
-print('// images (mapper 256), the flash as PRG and again as CHR, a VT369\'s internal ROM as misc ROM.')
+print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp, nes_vt09.cpp, nes_vt369_vtunknown.cpp, nes_vt32.cpp')
+print('// and nes_vt42xx.cpp (David Haywood), BSD-3-Clause: their V.R. Technology VT02, VT03, VT09, VT369, VT32')
+print('// and VT42xx sets as NES 2.0 images (mapper 256), the flash as PRG and again as CHR, a VT369\'s')
+print('// internal ROM as misc ROM.')
 print()
 print('static const struct ArcadePiece vtPieces[] = {')
 for s in sets:
     for to in (0, s[3]):
         print('\t{ 0x%08X, 0x00000, 0x%06X, 0x%06X },' % (s[2], s[3], to))
-    if s[7] is not None:
-        print('\t{ 0x%08X, 0x00000, 0x001000, 0x%06X },' % (s[7], 2 * s[3]))
+    if s[8] is not None:
+        print('\t{ 0x%08X, 0x00000, 0x001000, 0x%06X },' % (s[8], 2 * s[3]))
 print('};')
 print()
 print('static const struct ArcadeSet vtSets[] = {')
@@ -98,10 +106,13 @@ def romSize(size, unit):
         return n & 0xFF, n >> 8
     assert size & (size - 1) == 0
     return (size.bit_length() - 1) << 2, 0xF
-for name, parent, crc, size, pal, sub, console, introm in sets:
+for name, parent, crc, size, pal, sub, console, lines, introm in sets:
     (prg, prgHigh), (chr_, chrHigh) = romSize(size, 0x4000), romSize(size, 0x2000)
+    # A VT32's 32 KB of work RAM (8 KB of CPU RAM and the extended palette among it) and 8 KB of CHR RAM
+    vt32 = console == 9
     h = [0x4E, 0x45, 0x53, 0x1A, prg, chr_, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
-        prgHigh | chrHigh << 4, 0x07, 0x00, 1 if pal else 0, console, 0 if introm is None else 1, 0x00]
+        prgHigh | chrHigh << 4, 0x09 if vt32 else 0x07, 0x07 if vt32 else 0x00, 1 if pal else 0, console | lines << 4,
+        0 if introm is None else 1, 0x00]
     count = 2 if introm is None else 3
     print('\t{ "%s", %s, { %s }, 0x%06X, %d, %d },' % (name, '"%s"' % parent if parent else 'NULL', ', '.join('0x%02X' % b for b in h),
         2 * size + (0 if introm is None else 0x1000), first, count))

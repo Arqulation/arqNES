@@ -340,8 +340,9 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		}
 		cart->vs = (h[7] & 3) == 1;
 		cart->playchoice = (h[7] & 3) == 2;
-		cart->vsPpu = h[13] & 15;
-		cart->vsHardware = h[13] >> 4;
+		// Byte 13 is the VS. PPU and hardware, or an extended console's type
+		cart->vsPpu = (h[7] & 3) == 3 ? 0 : h[13] & 15;
+		cart->vsHardware = (h[7] & 3) == 3 ? 0 : h[13] >> 4;
 		switch (h[12] & 3) {
 		case 1:
 			cart->region = REGION_PAL;

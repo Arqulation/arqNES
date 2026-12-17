@@ -1,8 +1,9 @@
-# V.R. Technology VT02/VT03/VT09/VT369 ("OneBus", NES 2.0 mapper 256)
+# V.R. Technology VT02/VT03/VT09/VT32/VT42xx/VT369 ("OneBus", NES 2.0 mapper 256)
 
 Behaviour notes for arqNES's OneBus board, gathered from MAME 0.289's `nes_vt_soc.cpp`,
-`ppu2c0x_vt.cpp`, `nes_vt02_vt03.cpp` and `nes_vt09.cpp` (BSD-3-Clause) and the NESdev wiki's NES 2.0 Mapper 256
-page. No code is taken from either.
+`ppu2c0x_vt.cpp`, `nes_vt02_vt03.cpp`, `nes_vt09.cpp`, `nes_vt32_soc.cpp`, `nes_vt42xx_soc.cpp`, `nes_vt32.cpp`,
+`nes_vt42xx.cpp` and `rp2a03_vtscr.cpp` (BSD-3-Clause) and the NESdev wiki's NES 2.0 Mapper 256 page. No code is
+taken from either.
 
 ## Memory
 
@@ -151,6 +152,38 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - arqNES keeps its RAM after the extended palette and OAM, and runs it only as far as the CPU has
   gone, before the CPU touches the sound RAM or $4162. A loop back to where it was with the same
   registers and nothing written passes in whole turns until the timer's next tick.
+
+## VT32 (extended console type 9) and VT42xx
+
+- A VT42xx is a VT09 (console type 8) with $412C. A VT32 is a VT09 with more, below.
+- $412C: general-purpose lines, some wired to the flash's top address bits on bigger sets. They replace
+  the chip's own top bits over a 16 MB window (32 MB with only A25 wired). arqNES keeps the wiring in
+  NES 2.0 byte 13's high nibble, which the standard leaves 0: 1 none, 2 bit 0 on A25, 3 bit 2 on A24, 4
+  bit 1 on A24, 5 bits 0 and 1 on A25 and A24. $412C and $412D read a cartridge switch, 0 by default.
+  For console type 3 the loader reads byte 13 only as the extended type, never as VS. PPU or hardware
+  (a VS. hardware type of 4 would hold Start, and boot one set past its menu).
+- VT32 and VT42xx: the PPU at $2000-$2007 alone, no mirrors (a write to $2008 would turn NMIs off),
+  and $4020-$5FFF read 0 where nothing answers.
+- VT32: $0000-$1FFF are 8 KB of RAM, not mirrored (in the work RAM after $6000-$7FFF's, at $2000 and
+  $3000 as the VT09's and VT369's).
+- VT32 opcodes are XORed with a key as they're fetched. $411E = $05 gives the next key $A1, $07 $7E,
+  $00 and $C0 none; the key changes as a JMP, JMP () or BRK opcode is fetched (unscrambled). Reset
+  clears it. $411E = $C0 also swaps the bits of pattern data read from the flash (to bits 3, 5, 6, 0,
+  7, 1, 2, 4 from the top).
+- VT32 $411D bits 0-1: $8000-$FFFF writes act as MMC1 (1), UNROM (2) or CNROM (3) onto the chip's
+  banks instead of MMC3. MMC1: five writes of bit 0 (bit 7 resets, setting control bits 2-3); control
+  into the mirroring ($4106 = mode ^ 2) and its PRG modes over the 8 KB windows, CHR banks into
+  $2012-$2017. UNROM: $4107/$4108 = the bank's two halves. CNROM: the six pattern banks from bank x 8.
+- VT32 $411D bit 2 or $4242 bit 0: 8 KB of CHR RAM in place of the flash (NES 2.0's CHR RAM size).
+- VT32 PPU $3E00-$3EFF: the extended palette's first half, through $2007 or the VRAM DMA. Its second
+  half is $3F00-$3FFF as written, before the PPU's mirroring of $3F10 onto $3F00.
+- VT32 $201C = $0A, $2E or $6E: 16x16 tiles of 8-bit pixels. A tile is two name-table bytes (12-bit
+  number), 16 to a row of 512 bytes, the next name table past the 16th; v picks the row, the tile's
+  half (bit 5) and its line. Pixels are 256 bytes a tile at $2017 x 2 KB + $2018 x 32 KB in the flash,
+  read with no bit swap. A pixel with bit 7 set takes its 12-bit colour from the first half's low and
+  high 128 bytes, others from the second half's; pixel 0 is the backdrop's colour and lets sprites show.
+- VT32 12-bit colours are RGB, red in the low 4 bits, blue in the high.
+- VT32 reads: $4119 0 (also PAL), $4132 and $4134 latches, $414A random.
 
 ## Mirroring
 
