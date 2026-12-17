@@ -435,6 +435,12 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 	cart->chrSize = (cart->chrSize + 0x3FF) & ~0x3FFu;
 	cart->vramSize = (cart->vramSize + 0x3FF) & ~0x3FFu;
 	cart->wramSize = (cart->wramSize + 0xFFF) & ~0xFFFu;
+	// A VT09, VT32 or VT369 one-chip NES (NES 2.0's extended console types 8-10) keeps its second 2 KB of
+	// CPU RAM after the work RAM's 8 KB
+	if (cart->mapper == 256 && nes2 && (h[7] & 3) == 3 && (h[13] & 0x0F) >= 8 && (h[13] & 0x0F) <= 10 &&
+		cart->wramSize < 0x3000) {
+		cart->wramSize = 0x3000;
+	}
 	// Kaiser's KS-7030 reads its 128 KB of PRG ROM by address, not through pages
 	if (cart->mapper == 347 && cart->prgSize < 0x20000) {
 		cart->prgSize = 0x20000;

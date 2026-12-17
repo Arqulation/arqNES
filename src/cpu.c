@@ -439,8 +439,8 @@ static __attribute__((noinline)) uint8_t readFull(struct NES* nes, uint16_t addr
 		// Program ROM, the common case
 		value = page[address & 0xFFF];
 		cpu->openBus = cpu->internalBus = value;
-	} else if (address < 0x2000) {
-		value = nes->ram[address & 0x7FF];
+	} else if (address < 0x0800) {
+		value = nes->ram[address];
 		cpu->openBus = cpu->internalBus = value;
 	} else {
 		value = busRead(nes, address);
@@ -454,8 +454,9 @@ static inline __attribute__((always_inline)) uint8_t readCycle(struct NES* nes, 
 	if (__builtin_expect(nes->quietBudget > 0, 1)) {
 		uint8_t* page = nes->prgPages[address >> 12];
 		uint8_t value;
-		if (address < 0x2000) {
-			value = nes->ram[address & 0x7FF];
+		// RAM's mirrors, and a VT09's second 2 KB, go through the bus
+		if (address < 0x0800) {
+			value = nes->ram[address];
 		} else if (address >= 0x6000 && page && !((nes->readHooks | nes->cheatPages) & (1 << (address >> 12)))) {
 			value = page[address & 0xFFF];
 		} else {
@@ -478,11 +479,11 @@ static __attribute__((noinline)) void writeFull(struct NES* nes, uint16_t addres
 }
 
 static inline __attribute__((always_inline)) void writeCycle(struct NES* nes, uint16_t address, uint8_t value) {
-	if (__builtin_expect(nes->quietBudget > 0, 1) && address < 0x2000) {
+	if (__builtin_expect(nes->quietBudget > 0, 1) && address < 0x0800) {
 		nes->cpu.addressBus = address;
 		nes->quietBudget--;
 		nes->cpu.openBus = nes->cpu.internalBus = value;
-		nes->ram[address & 0x7FF] = value;
+		nes->ram[address] = value;
 		return;
 	}
 	writeFull(nes, address, value);
@@ -875,7 +876,7 @@ void cpuReset(struct NES* nes, bool hard) {
 
 uint8_t cpuPeek(struct NES* nes, uint16_t address) {
 	if (address < 0x2000) {
-		return nes->ram[address & 0x7FF];
+		return *nesRam(nes, address);
 	}
 	if (address >= 0x4020) {
 		uint8_t* page = nes->prgPages[address >> 12];

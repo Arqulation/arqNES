@@ -104,7 +104,7 @@ void nesCheatFrame(struct NES* nes) {
 	for (int i = 0; i < nes->cheatCount; i++) {
 		const struct Cheat* c = &nes->cheats[i];
 		if (c->address < 0x2000) {
-			nes->ram[c->address & 0x7FF] = c->value;
+			*nesRam(nes, c->address) = c->value;
 		} else if (c->address < 0x8000 && c->address >= 0x4020) {
 			uint8_t* page = nes->prgPages[c->address >> 12];
 			if (page && nes->prgWritable[c->address >> 12]) {

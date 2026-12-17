@@ -8,7 +8,7 @@
 # images (mapper 256), each flash chip as the PRG and again as the CHR. Only set names and checksums.
 import re, sys
 d = sys.argv[1]
-src = open(d + '/nes_vt02_vt03.cpp').read()
+src = open(d + '/nes_vt02_vt03.cpp').read() + open(d + '/nes_vt09.cpp').read()
 # Each machine config's chip and settings, following the configs it calls: its SoC type, whether
 # it's PAL, the $8000 and $4107 scrambles it sets and its address map
 bodies = { m.group(1): m.group(2) for m in re.finditer(r'::(nes_vt\w*)\(machine_config &config\)\s*\{(.*?)\n\}', src, re.S) }
@@ -16,8 +16,11 @@ def machineText(name):
     body = bodies.get(name, '')
     return body + ''.join(machineText(c) for c in re.findall(r'^\s*(nes_vt\w*)\(config\);', body, re.M))
 def variant(machine):
-    """(submapper, PAL, opcode bits 5 and 6 swapped), or None for one arqNES can't run yet"""
+    """(submapper, PAL, opcode bits 5 and 6 swapped, NES 2.0 console type), or None for one arqNES
+    can't run yet"""
     t = '\n'.join(l for l in machineText(machine).split('\n') if not l.strip().startswith('//'))
+    if 'NES_VT09_SOC(' in t:
+        return None if 'external_space_map_cart' in t else (0, False, False, 8)
     soc = re.search(r'NES_VT02_VT03_SOC(\w*)\(', t)
     if not soc or 'senwld' in t or 'majkon' in t:
         return None
@@ -33,7 +36,7 @@ def variant(machine):
         ('_WAIXING', False): 5, ('_SCRAMBLE', False): 0 }.get((kind, alt))
     if sub is None or swapped and sub:
         return None
-    return (2 if swapped else sub, pal, kind == '_SCRAMBLE')
+    return (2 if swapped else sub, pal, kind == '_SCRAMBLE', 0)
 roms = {}
 for m in re.finditer(r'ROM_START\(\s*(\w+)\s*\)(.*?)ROM_END', src, re.S):
     loads = re.findall(r'ROM_LOAD(\w*)\(\s*"[^"]*",\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*CRC\(([0-9a-fA-F]+)\)', m.group(2))
@@ -56,14 +59,15 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
     size = int(size, 16)
     if int(at, 16) != 0 or size % 0x4000:
         continue
-    sub, pal, swap = v
-    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub))
+    sub, pal, swap, console = v
+    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console))
     # Motion sensors on the extra inputs, which MAME feeds changing values
     kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else classes.get(cls, 'ARCADE_BUILT_IN_PADS')
     if kind != 'ARCADE_BUILT_IN_PADS' or swap:
         controls.append((name, kind, swap))
-print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp (David Haywood), BSD-3-Clause: its')
-print('// V.R. Technology VT02/VT03 sets as NES 2.0 images (mapper 256), the flash as PRG and again as CHR.')
+print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp and nes_vt09.cpp (David Haywood),')
+print('// BSD-3-Clause: their V.R. Technology VT02, VT03 and VT09 sets as NES 2.0 images (mapper 256), the')
+print('// flash as PRG and again as CHR.')
 print()
 print('static const struct ArcadePiece vtPieces[] = {')
 for s in sets:
@@ -72,9 +76,10 @@ for s in sets:
 print('};')
 print()
 print('static const struct ArcadeSet vtSets[] = {')
-for i, (name, parent, crc, size, pal, sub) in enumerate(sets):
+for i, (name, parent, crc, size, pal, sub, console) in enumerate(sets):
     prg, chr_ = size // 0x4000, size // 0x2000
-    h = [0x4E, 0x45, 0x53, 0x1A, prg & 0xFF, chr_ & 0xFF, 0x00, 0x08, 0x01 | sub << 4, (prg >> 8) | (chr_ >> 8) << 4, 0x07, 0x00, 1 if pal else 0, 0x00, 0x00, 0x00]
+    h = [0x4E, 0x45, 0x53, 0x1A, prg & 0xFF, chr_ & 0xFF, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
+        (prg >> 8) | (chr_ >> 8) << 4, 0x07, 0x00, 1 if pal else 0, console, 0x00, 0x00]
     print('\t{ "%s", %s, { %s }, 0x%06X, %d, 2 },' % (name, '"%s"' % parent if parent else 'NULL', ', '.join('0x%02X' % b for b in h), 2 * size, 2 * i))
 print('};')
 print()

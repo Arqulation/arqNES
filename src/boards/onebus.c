@@ -37,6 +37,12 @@ static const uint8_t mmc3Order[6][6] = {
 	{ 6, 7, 2, 3, 4, 5 },
 };
 
+// A VT09 or later chip: 4 KB of CPU RAM, and DMA to the palette alike in NTSC and PAL
+static bool vt09(const struct NES* nes) {
+	return nes->cart.nes2 && (nes->cart.header[7] & 3) == 3 && (nes->cart.header[13] & 0x0F) >= 8 &&
+		(nes->cart.header[13] & 0x0F) <= 10;
+}
+
 static int scramble(const struct NES* nes) {
 	return nes->cart.submapper <= 5 ? nes->cart.submapper : 0;
 }
@@ -318,7 +324,7 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 	int length = lengths[s->dma >> 1 & 7];
 	uint16_t from = (uint16_t) (page << 8 | (s->dma & 0xF0));
 	bool vram = s->dma & 1;
-	if (vram && nes->region == REGION_NTSC && (ppu->v & 0x3F00) == 0x3F00 && !(s->r20[1] & 0x80)) {
+	if (vram && nes->region == REGION_NTSC && !vt09(nes) && (ppu->v & 0x3F00) == 0x3F00 && !(s->r20[1] & 0x80)) {
 		length--;
 		from++;
 	}
@@ -407,8 +413,12 @@ static void onebusReset(struct NES* nes, bool hard) {
 	// The chip's own SDK sample reads RAM it never wrote, expecting it zero (as MAME starts it)
 	if (hard) {
 		memset(nes->ram, 0, sizeof(nes->ram));
+		if (nes->cart.wramSize >= 0x3000) {
+			memset(nes->cart.wram + 0x2000, 0, 0x800);
+		}
 	}
 	memset(s, 0, sizeof(*s));
+	nes->ram4k = vt09(nes) && nes->cart.wramSize >= 0x3000;
 	s->r41[8] = 1;
 	s->r41[9] = 2;
 	s->lineAt = -1;

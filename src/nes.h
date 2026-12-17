@@ -441,6 +441,8 @@ struct NES {
 	RUN_POINTER(uint8_t* prgPages[16], prgPagesSlot[16]);
 	bool prgWritable[16];
 	uint16_t readHooks;
+	// A VT09 or later one-chip NES: 4 KB of CPU RAM, $0800-$0FFF kept after the work RAM's 8 KB
+	bool ram4k;
 	// $0000-$3FFF on the PPU bus in 1 KB pages
 	RUN_POINTER(uint8_t* chrPages[16], chrPagesSlot[16]);
 	bool chrWritable[16];
@@ -584,6 +586,11 @@ static inline bool nesOverclockHold(struct NES* nes, int line) {
 uint32_t inputReport(struct NES*, int port);
 void inputLatch(struct NES*);
 uint8_t inputBits(struct NES*, int port);
+// The CPU RAM byte at address ($0000-$1FFF)
+static inline uint8_t* nesRam(struct NES* nes, uint16_t address) {
+	return nes->ram4k && (address & 0x1800) == 0x0800 ? &nes->cart.wram[0x2000 | (address & 0x7FF)]
+		: &nes->ram[address & 0x7FF];
+}
 // Bits MAME leaves to chance on the VT sets' controls, from the cycle count so a state replays them
 uint8_t inputNoise(struct NES*);
 uint8_t vsProtectionRead(struct NES*, uint16_t address);

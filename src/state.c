@@ -313,7 +313,7 @@ static const struct StateBool machineBools[] = {
 	MACHINE_BOOL(inputState.keyboardColumn), MACHINE_BOOL(inputState.keyboardEnable), MACHINE_BOOL(ppuEveryCycle),
 	MACHINE_BOOL(skipPixels), MACHINE_BOOL(busA12Shown), MACHINE_BOOL(prgWritable), MACHINE_BOOL(chrWritable),
 	MACHINE_BOOL(watchPpuBus), MACHINE_BOOL(ppuReadHook), MACHINE_BOOL(hasJumper), MACHINE_BOOL(overclockHolding),
-	MACHINE_BOOL(frameDone), MACHINE_BOOL(vsRamAccess), MACHINE_BOOL(cpu.swapOpcodeBits),
+	MACHINE_BOOL(frameDone), MACHINE_BOOL(vsRamAccess), MACHINE_BOOL(cpu.swapOpcodeBits), MACHINE_BOOL(ram4k),
 };
 
 // Whether a state's cartridge is shaped as this run's: one for another, or from a build that sized it

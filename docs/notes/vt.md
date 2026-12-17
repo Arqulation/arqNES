@@ -1,7 +1,7 @@
-# V.R. Technology VT02/VT03 ("OneBus", NES 2.0 mapper 256)
+# V.R. Technology VT02/VT03/VT09 ("OneBus", NES 2.0 mapper 256)
 
 Behaviour notes for arqNES's OneBus board, gathered from MAME 0.289's `nes_vt_soc.cpp`,
-`ppu2c0x_vt.cpp` and `nes_vt02_vt03.cpp` (BSD-3-Clause) and the NESdev wiki's NES 2.0 Mapper 256
+`ppu2c0x_vt.cpp`, `nes_vt02_vt03.cpp` and `nes_vt09.cpp` (BSD-3-Clause) and the NESdev wiki's NES 2.0 Mapper 256
 page. No code is taken from either.
 
 ## Memory
@@ -9,6 +9,8 @@ page. No code is taken from either.
 - One flash chip (1-32 MB) holds program and graphics. The CPU sees it in four 8 KB windows at
   $8000-$FFFF; the PPU fetches its pattern data from the same chip.
 - $0000-$07FF RAM (mirrored to $1FFF), $6000-$7FFF RAM.
+- VT09 and later (NES 2.0 extended console types 8-10): $0000-$0FFF RAM, mirrored to $1FFF. arqNES
+  keeps the second 2 KB after the work RAM's 8 KB.
 - $2000-$2007 are the usual PPU registers (mirrored every $20, not every 8); $2010-$201F are the
   SoC's own and don't touch the PPU's.
 
@@ -72,7 +74,8 @@ page. No code is taken from either.
 - $4034: bit 0 target ($2004 or $2007), bits 1-3 length (0: 256, 4-7: 16, 32, 64, 128), bits 4-7 the
   low nibble of the source address. $4014 then copies from page:nibble0. MAME does the copy at once;
   through the CPU's cycles, a game's four 256-byte nametable copies run past vblank.
-- NTSC chips copying to the palette skip the first byte unless $2011 bit 7 is set.
+- NTSC VT02/VT03 chips copying to the palette skip the first byte unless $2011 bit 7 is set; VT09
+  copies alike in NTSC and PAL.
 - The copy drives the source onto the address bus, so DMC fetches and $4016-$401F reads see it.
 
 ## Scrambled chips
