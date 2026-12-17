@@ -615,6 +615,8 @@ static void swapDisk(void);
 
 // The picture: its shape and how much of the edges is cropped
 static int aspect, cropVertical, cropHorizontal, filter, scanlines = 256;
+// A handheld's LCD window, from the top left, in place of the crop (width 0 for none)
+static int lcdWidth, lcdHeight;
 
 enum { SCREENS_BOTH, SCREENS_MAIN, SCREENS_SECOND };
 static int screens;
@@ -691,8 +693,18 @@ static void readVideoOptions(void) {
 		(optionIs(environ_cb, "arq_nes_layer_sprites_behind", "Hidden") ? LAYER_SPRITES_BEHIND : 0);
 }
 
+// The part of the picture shown: the crop's, or the LCD window
+static void shownArea(int* left, int* top, int* width, int* height) {
+	*left = lcdWidth ? 0 : cropHorizontal;
+	*top = lcdWidth ? 0 : cropVertical;
+	*width = lcdWidth ? lcdWidth : NES_WIDTH - 2 * cropHorizontal;
+	*height = lcdWidth ? lcdHeight : NES_HEIGHT - 2 * cropVertical;
+}
+
 static void geometry(struct retro_game_geometry* g) {
-	unsigned width = NES_WIDTH - 2 * cropHorizontal, height = NES_HEIGHT - 2 * cropVertical;
+	int left, top, shownWidth, shownHeight;
+	shownArea(&left, &top, &shownWidth, &shownHeight);
+	unsigned width = (unsigned) shownWidth, height = (unsigned) shownHeight;
 	// NTSC pixels are 8:7; PAL's are 2950000:2128137
 	float pixel = nes.region == REGION_NTSC ? 8.0f / 7.0f : 2950000.0f / 2128137.0f;
 	unsigned count = nes.dual && screens == SCREENS_BOTH && nes.cart.vsHardware != 6 ? 2 : 1;
@@ -701,7 +713,7 @@ static void geometry(struct retro_game_geometry* g) {
 	g->base_height = filter ? 2 * height : height;
 	g->max_width = 2 * COMPOSITE_WIDTH;
 	g->max_height = 2 * NES_HEIGHT;
-	switch (aspect) {
+	switch (lcdWidth ? ASPECT_SQUARE : aspect) {
 	case ASPECT_PAR:
 		g->aspect_ratio = width * pixel / height;
 		break;
@@ -1753,6 +1765,21 @@ static void swipeBarcode(void) {
 	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 }
 
+// The board's LCD window, the picture's shape following it when it changes
+static void checkLcd(void) {
+	int width = 0, height = 0;
+	if (nes.board->screen) {
+		nes.board->screen(&nes, &width, &height);
+	}
+	if (width != lcdWidth || height != lcdHeight) {
+		lcdWidth = width;
+		lcdHeight = height;
+		struct retro_game_geometry g;
+		geometry(&g);
+		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
+	}
+}
+
 // A DualSystem: both boards' pictures side by side, or one, and their sound mixed
 static void runDual(void) {
 	static uint16_t screen[COMPOSITE_WIDTH * NES_HEIGHT];
@@ -1847,12 +1874,15 @@ void retro_run(void) {
 	}
 	nes.skipPixels = false;
 	checkOptions();
+	checkLcd();
+	int left, top, width, height;
+	shownArea(&left, &top, &width, &height);
 	bool dupe = false;
 	if (unseen && environ_cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &dupe) && dupe) {
 		if (nes.audioCount) {
 			audio_batch_cb(nes.audioOut, nes.audioCount / 2);
 		}
-		video_cb(NULL, NES_WIDTH - 2 * cropHorizontal, NES_HEIGHT - 2 * cropVertical, NES_WIDTH * sizeof(uint16_t));
+		video_cb(NULL, (unsigned) width, (unsigned) height, NES_WIDTH * sizeof(uint16_t));
 		return;
 	}
 	int scale = 1;
@@ -1878,11 +1908,10 @@ void retro_run(void) {
 				bottom[x] = (uint16_t) (((p >> 11) * scanlines >> 8) << 11 | (((p >> 5) & 63) * scanlines >> 8) << 5 | (p & 31) * scanlines >> 8);
 			}
 		}
-		video_cb(tall + (2 * cropVertical * NES_WIDTH + cropHorizontal) * COMPOSITE_SCALE, (NES_WIDTH - 2 * cropHorizontal) * COMPOSITE_SCALE,
-			2 * (NES_HEIGHT - 2 * cropVertical), COMPOSITE_WIDTH * sizeof(uint16_t));
+		video_cb(tall + (2 * top * NES_WIDTH + left) * COMPOSITE_SCALE, (unsigned) width * COMPOSITE_SCALE, 2 * (unsigned) height,
+			COMPOSITE_WIDTH * sizeof(uint16_t));
 	} else {
-		video_cb(video + cropVertical * NES_WIDTH + cropHorizontal, NES_WIDTH - 2 * cropHorizontal,
-			NES_HEIGHT - 2 * cropVertical, NES_WIDTH * sizeof(uint16_t));
+		video_cb(video + top * NES_WIDTH + left, (unsigned) width, (unsigned) height, NES_WIDTH * sizeof(uint16_t));
 	}
 	if (nes.audioCount) {
 		audio_batch_cb(nes.audioOut, nes.audioCount / 2);
@@ -3141,6 +3170,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 
 void retro_unload_game(void) {
 	useSensor(-1);
+	lcdWidth = lcdHeight = 0;
 	if (parLoaded) {
 		parWriteSave(true);
 	}

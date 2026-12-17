@@ -97,6 +97,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - Opcode swaps: bits 5 and 6, or bits 1 and 4, on at reset; $4169 = 1 switches it off, 0 on.
 - $2008-$3FFF aren't mirrors: $2008, $2010-$201F, $2020-$2024, $2040-$2049, $2050 registers, $3000-$3FFF
   the name tables.
+- $2040-$2049 set up a handheld's LCD. Nobody knows what each means; MAME matches all ten, when
+  $2049 is written, against the values a few sets write, for a window from the top left (160x128,
+  128x160, or 200x200 as a guess). The frontend shows that window, with square pixels.
 - $4130-$4137 (again at $4138): writing $4135 multiplies $4130-1 by $4134-5 into $4130-3; writing
   $4137 divides $4130-3 by $4136-7, quotient to $4130-3, remainder to $4134-5.
 - $411C bit 6: program bank $4112 at $6000 instead of RAM. Bit 7: the CPU at 3x and the new DMA
@@ -172,7 +175,6 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
-- VT369: LCD sizes ($2040-$2049); the name tables of two bytes a tile; sets on banked or serial
-  flash.
+- VT369: the name tables of two bytes a tile; sets on banked or serial flash.
 - Sets MAME rearranges as it loads, or maps with RAM in the graphics space, and one whose TV part
   reads its handheld through $4017 in a way MAME doesn't know either.
