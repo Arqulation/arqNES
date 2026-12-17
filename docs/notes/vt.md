@@ -89,7 +89,7 @@ page. No code is taken from either.
 
 ## VT369 (extended console type 10)
 
-From MAME's `nes_vt369_vtunknown_soc.cpp` and `m6502_swap_op_d5_d6.cpp`.
+From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp` and `m6502_swap_op_d5_d6.cpp`.
 
 - $0000-$0FFF RAM; $1000-$1FFF the chip's 4 KB internal ROM (0 without one), carried as NES 2.0
   misc ROM. arqNES keeps a copy after the second 2 KB of RAM and the sound RAM ($4800-$4FFF, 2 KB).
@@ -101,6 +101,28 @@ From MAME's `nes_vt369_vtunknown_soc.cpp` and `m6502_swap_op_d5_d6.cpp`.
 - $411C bit 6: program bank $4112 at $6000 instead of RAM. Bit 7: the CPU at 3x and the new DMA
   ($4014 with $4024 as the low source byte, 2-256 bytes).
 - Reads MAME gives fixed values: $415C $F0, $41B7 4, $4199 2 (serial ready); $418A random.
+- $4160-$4161 (12 bits): where the chip sees the flash start, in 8 KB, for program and graphics.
+- $4034 also sets the new DMA's low source byte to its top four bits unless $201D bit 0 is set.
+- With $2010 bit 7 set the palette's two halves are 15-bit RGB (blue in bits 0-4, red in 10-14).
+
+### New video modes ($201E set)
+
+- Tiles are packed, not planar: 4 bits a pixel (low nibble first, 32 bytes a tile) or with $201C's
+  low bits 2, 8 bits (64 bytes). They come from the flash at $2020-$2021 x 8 KB, plus the attribute
+  bits x 8 KB (16 KB for 8 bits); the pattern table bit in $2000 is ignored. $201C bit 2 is high
+  resolution, which MAME draws by taking every other pixel and line of 16x16 8-bit tiles.
+- Colours come from a separate 1 KB palette at PPU $3C00-$3FFF, written through $2007 and the VRAM
+  DMA: two bytes of 15-bit RGB a pen, $3C00 for tiles (the pixel value, 0 drawn too) and $3E00 for
+  sprites (4-bit pixels add the palette x 16). arqNES keeps it after the internal ROM.
+- OAM is 512 bytes: $2004 and the OAM DMA write the half $2008 bit 0 picks, flipping it as the
+  address wraps. 128 sprites, 4 bytes each, or with $201E bit 2 four tables of 128 (Y, tile,
+  attributes, X). Attribute bits 2-4 are tile bits 8-10, bits 0-1 the palette. With $201D bit 3 set,
+  bit 5 is palette bit 2 and bits 6/7 make X/Y negative; otherwise bit 5 puts the sprite behind
+  tiles. Sprites are 8 pixels of 8 bits, 16 high with the tables; $201D bit 1 makes them 16 pixels
+  of 4 bits, and with the tables, $201D bit 2 clear and $201C bit 4 set they're 4 bits from 32-byte
+  tiles. The first sprite drawn on a pixel wins; none are dropped. Pattern data starts at
+  $2022-$2023 x 8 KB. In high resolution 64 sprites of 8 bytes (Y, tile low/high, size and depth,
+  palette, X), 4-32 pixels each way.
 
 ## Mirroring
 
@@ -125,7 +147,7 @@ From MAME's `nes_vt369_vtunknown_soc.cpp` and `m6502_swap_op_d5_d6.cpp`.
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
-- VT369: the PPU's new modes and RGB palette, the sound CPU, the 3x CPU clock, sets on banked or
-  serial flash.
+- VT369: the sound CPU, which several menus wait for; the 3x CPU clock; LCD sizes ($2040-$2049);
+  the name tables of two bytes a tile; sets on banked or serial flash.
 - Sets MAME rearranges as it loads, or maps with RAM in the graphics space, and one whose TV part
   reads its handheld through $4017 in a way MAME doesn't know either.

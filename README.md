@@ -33,10 +33,10 @@ desktops.
   DualSystem's two boards run together, their screens side by side. The arqNES app opens these sets.
   In RetroArch, use the `arq_nes_arcade` core for them (see Building).
 - MAME's V.R. Technology VT02, VT03, VT09 and VT369 plug-and-play sets, the same way (VT369 without
-  its new graphics modes and sound CPU yet). The pinball's plunger is Down (hold, then let go) and
-  its flippers B or Left and A or Right. The mahjong panel is on the keyboard with Game Focus on:
-  tiles A-N on their letters, Kan left Ctrl, Pon left Alt, Chi Space, Reach left Shift, Ron Z; Start
-  and Select stay on the controller.
+  its sound CPU yet). The pinball's plunger is Down (hold, then let go) and its flippers B or Left and
+  A or Right. The mahjong panel is on the keyboard with Game Focus on: tiles A-N on their letters, Kan
+  left Ctrl, Pon left Alt, Chi Space, Reach left Shift, Ron Z; Start and Select stay on the
+  controller.
 - NSF music files, with a small player.
 - Cheat cartridges, run as themselves:
   - The Game Genie option plugs the Game Genie in between the console and any cart game you load,

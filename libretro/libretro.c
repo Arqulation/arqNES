@@ -85,8 +85,9 @@ static const char* parChosen(void);
 static void parWriteSave(bool now);
 static void setMemoryMaps(void);
 
-// The NES's 512 colours (palette index and emphasis), then from $1000 a VT03's 4096 (src/boards/onebus.c)
-static uint16_t palette565[0x2000];
+// The NES's 512 colours (palette index and emphasis), from $1000 a VT03's 4096 and from $8000 a VT369's
+// 15-bit RGB (src/boards/onebus.c)
+static uint16_t palette565[0x10000];
 
 #ifdef __aarch64__
 #include <arm_neon.h>
@@ -102,11 +103,11 @@ static void convertPicture(uint16_t* out, const uint16_t* in, int count) {
 	for (; i + 16 <= count; i += 16) {
 		uint16x8_t const a = vld1q_u16(in + i), b = vld1q_u16(in + i + 8);
 		int const first = (in[i] >> 6) & 7;
-		uint16x8_t const mask = vdupq_n_u16(0x1FC0), want = vdupq_n_u16(first << 6);
+		uint16x8_t const mask = vdupq_n_u16(0xFFC0), want = vdupq_n_u16(first << 6);
 		uint16x8_t const same = vandq_u16(vceqq_u16(vandq_u16(a, mask), want), vceqq_u16(vandq_u16(b, mask), want));
 		if (vminvq_u16(same) != 0xFFFF) {
 			for (int k = 0; k < 16; k++) {
-				out[i + k] = palette565[in[i + k] & 0x1FFF];
+				out[i + k] = palette565[in[i + k]];
 			}
 			continue;
 		}
@@ -120,13 +121,13 @@ static void convertPicture(uint16_t* out, const uint16_t* in, int count) {
 		vst2q_u8((uint8_t*) (out + i), pixels);
 	}
 	for (; i < count; i++) {
-		out[i] = palette565[in[i] & 0x1FFF];
+		out[i] = palette565[in[i]];
 	}
 }
 #else
 static void convertPicture(uint16_t* out, const uint16_t* in, int count) {
 	for (int i = 0; i < count; i++) {
-		out[i] = palette565[in[i] & 0x1FFF];
+		out[i] = palette565[in[i]];
 	}
 }
 #endif
@@ -792,6 +793,10 @@ static void vtPalette(void) {
 		int g = (int) (63 * fminf(fmaxf(rgb[1], 0), 1) + 0.5f);
 		int b = (int) (31 * fminf(fmaxf(rgb[2], 0), 1) + 0.5f);
 		palette565[0x1000 | c] = (uint16_t) (r << 11 | g << 5 | b);
+	}
+	for (int c = 0; c < 0x8000; c++) {
+		int g = c >> 5 & 31;
+		palette565[0x8000 | c] = (uint16_t) ((c >> 10) << 11 | (g << 1 | g >> 4) << 5 | (c & 31));
 	}
 }
 
