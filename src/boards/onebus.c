@@ -435,6 +435,9 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 			nesBoardSync(nes);
 			vtSoundControl(&s->sound, nes, value);
 		}
+		if (address == 0x411C) {
+			nesSetCpuFast(nes, value & 0x80);
+		}
 		s->r41x[address & 0xFF] = value;
 		int alu = address >= 0x4130 && address <= 0x4137 ? address - 0x4130 : address >= 0x4138 && address <= 0x413D ? address - 0x4138 : -1;
 		if (alu >= 0) {

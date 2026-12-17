@@ -228,6 +228,9 @@ void nesReset(struct NES* nes, bool hard) {
 			memcpy(nes->cart.wram + 0x1000, nes->cart.trainer, 512);
 		}
 	}
+	nes->cpuFast = false;
+	nes->cpuThird = 0;
+	nesSetRegion(nes, nes->region);
 	nes->board->reset(nes, hard);
 	if (keepBattery) {
 		size_t size = 0;
@@ -237,7 +240,7 @@ void nesReset(struct NES* nes, bool hard) {
 		}
 	}
 	nes->ppuEveryCycle = nes->board->m2Rise != NULL;
-	nes->slowCycles = nes->ppuEveryCycle || nes->board->cpuCycle || nes->exactTiming;
+	nes->slowCycles = nes->ppuEveryCycle || nes->board->cpuCycle || nes->exactTiming || nes->cpuFast;
 	nes->boardPending = 0;
 	nes->boardQuiet = nes->board->cpuCycles ? 0 : 0xFFFF;
 	nes->mapperQuietTicks = 0;

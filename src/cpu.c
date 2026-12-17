@@ -81,6 +81,13 @@ void nesApuSync(struct NES* nes) {
 	apuCatchUp(nes);
 }
 
+// The APU and the board's clock in a fast-mode cycle: on every third
+static inline bool fastSlot(struct NES* nes) {
+	bool slot = nes->cpuThird == 0;
+	nes->cpuThird = nes->cpuThird == 2 ? 0 : nes->cpuThird + 1;
+	return slot;
+}
+
 // Runs the board through the CPU cycles passed, for a board with cpuCycles
 static void boardCatchUp(struct NES* nes) {
 	if (nes->boardPending) {
@@ -132,10 +139,16 @@ static inline void irqSample(struct NES* nes) {
 	}
 }
 
+static void fastTick(struct NES* nes);
+
 // One master clock, in TriCNES's order: the NMI line at clock 4, the IRQ line at 7 (M2 going low),
 // the PPU's dot and half dot, then the APU in the CPU's slot. The PPU's part is left for
 // ppuCatchUp() unless something here needs it now.
 static inline __attribute__((always_inline)) void tick(struct NES* nes) {
+	if (__builtin_expect(nes->cpuFast, 0)) {
+		fastTick(nes);
+		return;
+	}
 	if (nes->cpuClock == 4) {
 		nmiSample(nes);
 	} else if (nes->cpuClock == 7) {
@@ -165,6 +178,34 @@ static inline __attribute__((always_inline)) void tick(struct NES* nes) {
 void nesTick(struct NES* nes) {
 	tick(nes);
 	ppuCatchUp(nes);
+}
+
+// A master clock in the fast mode: the NMI line at clock 1, the IRQ line at 2
+static void fastTick(struct NES* nes) {
+	int c = nes->cpuClock;
+	if (c == 1) {
+		nmiSample(nes);
+	} else if (c == 2) {
+		irqSample(nes);
+	}
+	nes->ppuLag++;
+	if (nes->exactTiming) {
+		ppuCatchUp(nes);
+	}
+	if (c == 0 && !nes->overclockTicks && fastSlot(nes)) {
+		if (nes->board->cpuCycle) {
+			nes->board->cpuCycle(nes);
+		}
+		apuCatchUp(nes);
+		apuCycle(nes);
+		nes->apuQuiet = apuQuietCycles(nes);
+		if (nes->board->cpuCycles) {
+			nes->boardPending++;
+			boardCatchUp(nes);
+		}
+	}
+	nes->cpuClock++;
+	nes->masterClock++;
 }
 
 static inline void startCycle(struct NES* nes) {
@@ -206,6 +247,49 @@ static inline void finishCycle(struct NES* nes) {
 	}
 	nes->ppuLag += period - c;
 	nes->cpuClock = period;
+}
+
+// The rest of a fast-mode cycle, as finishCycle() runs a normal one
+static void fastFinishCycle(struct NES* nes) {
+	int c = nes->cpuClock, period = nes->cpuPeriod;
+	nes->masterClock += period - c;
+	if (c == 0 && fastSlot(nes)) {
+		if (nes->board->cpuCycle) {
+			nes->board->cpuCycle(nes);
+		}
+		if (++nes->apuPending > nes->apuQuiet) {
+			apuCatchUp(nes);
+		}
+		if (nes->board->cpuCycles && ++nes->boardPending > nes->boardQuiet) {
+			boardCatchUp(nes);
+		}
+	}
+	if (c <= 1) {
+		nes->ppuLag += 1 - c;
+		c = 1;
+		nmiSample(nes);
+	}
+	if (c <= 2) {
+		nes->ppuLag += 2 - c;
+		c = 2;
+		irqSample(nes);
+	}
+	nes->ppuLag += period - c;
+	nes->cpuClock = period;
+}
+
+// A VT369's fast mode, switched at the start of a cycle, which runs at the new speed. NTSC only: the
+// other regions' cycles don't divide by three.
+void nesSetCpuFast(struct NES* nes, bool fast) {
+	if (nes->cpuFast == fast || nes->region != REGION_NTSC || nes->cpuClock > 4) {
+		return;
+	}
+	ppuCatchUp(nes);
+	nes->cpuFast = fast;
+	nes->cpuThird = 0;
+	nes->cpuPeriod = fast ? 4 : 12;
+	nes->ppuCpuClock %= nes->cpuPeriod;
+	nes->slowCycles = nes->ppuEveryCycle || nes->board->cpuCycle || nes->exactTiming || fast;
 }
 
 // A whole CPU cycle when nothing the CPU can see changes in it: the PPU and the board's IRQ stay
@@ -313,6 +397,8 @@ static inline void endCycle(struct NES* nes) {
 			do {
 				tick(nes);
 			} while (nes->cpuClock != nes->cpuPeriod);
+		} else if (nes->cpuFast) {
+			fastFinishCycle(nes);
 		} else {
 			finishCycle(nes);
 		}
@@ -375,7 +461,8 @@ static void oamPut(struct NES* nes) {
 static void dmaCycle(struct NES* nes) {
 	struct Cpu* cpu = &nes->cpu;
 	apuCatchUp(nes);
-	bool put = nes->apu.putCycle;
+	// The fast mode's DMA gets and puts on the CPU's own cycles
+	bool put = nes->cpuFast ? (nes->cpu.cycles & 1) != 0 : nes->apu.putCycle;
 	startCycle(nes);
 	if (cpu->oamDma && cpu->oamFirst) {
 		cpu->oamFirst = false;

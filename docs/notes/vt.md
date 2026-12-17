@@ -100,7 +100,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - $4130-$4137 (again at $4138): writing $4135 multiplies $4130-1 by $4134-5 into $4130-3; writing
   $4137 divides $4130-3 by $4136-7, quotient to $4130-3, remainder to $4134-5.
 - $411C bit 6: program bank $4112 at $6000 instead of RAM. Bit 7: the CPU at 3x and the new DMA
-  ($4014 with $4024 as the low source byte, 2-256 bytes).
+  ($4014 with $4024 as the low source byte, 2-256 bytes). MAME only speeds up the CPU: the PPU, the
+  APU and the sound CPU keep their clocks. Here the CPU's cycle is 4 master clocks instead of 12,
+  with the APU and the sound CPU's clock on every third (NTSC only, as all these sets are).
 - Reads MAME gives fixed values: $415C $F0, $41B7 4, $4199 2 (serial ready); $418A random.
 - $4160-$4161 (12 bits): where the chip sees the flash start, in 8 KB, for program and graphics.
 - $4034 also sets the new DMA's low source byte to its top four bits unless $201D bit 0 is set.
@@ -170,7 +172,7 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
-- VT369: the 3x CPU clock; LCD sizes ($2040-$2049); the name tables of two bytes a tile; sets on
-  banked or serial flash.
+- VT369: LCD sizes ($2040-$2049); the name tables of two bytes a tile; sets on banked or serial
+  flash.
 - Sets MAME rearranges as it loads, or maps with RAM in the graphics space, and one whose TV part
   reads its handheld through $4017 in a way MAME doesn't know either.

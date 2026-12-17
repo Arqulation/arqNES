@@ -317,6 +317,7 @@ static const struct StateBool machineBools[] = {
 	MACHINE_BOOL(skipPixels), MACHINE_BOOL(busA12Shown), MACHINE_BOOL(prgWritable), MACHINE_BOOL(chrWritable),
 	MACHINE_BOOL(watchPpuBus), MACHINE_BOOL(ppuReadHook), MACHINE_BOOL(hasJumper), MACHINE_BOOL(overclockHolding),
 	MACHINE_BOOL(frameDone), MACHINE_BOOL(vsRamAccess), MACHINE_BOOL(ram4k), MACHINE_BOOL(internalRom),
+	MACHINE_BOOL(cpuFast),
 };
 
 // Whether a state's cartridge is shaped as this run's: one for another, or from a build that sized it
@@ -333,11 +334,13 @@ static bool sameShape(const struct Cart* state, const struct Cart* run) {
 // The machine's own fields in a state, against what it can hold
 static bool machineChecked(struct NES* s) {
 	stateBools(s, machineBools, sizeof(machineBools) / sizeof(machineBools[0]));
-	// The region's clocks are those nesSetRegion() gives it (they divide), with each phase inside them
+	// The region's clocks are those nesSetRegion() gives it (they divide), or an NTSC VT369's fast
+	// mode's, with each phase inside them
 	static const int periods[3][2] = { { 12, 4 }, { 16, 5 }, { 15, 5 } };
 	int region;
 	memcpy(&region, &s->region, sizeof(region));
-	if (!within(region, REGION_NTSC, REGION_DENDY) || s->cpuPeriod != periods[region][0] ||
+	if (!within(region, REGION_NTSC, REGION_DENDY) || (s->cpuFast && region != REGION_NTSC) || s->cpuThird > 2 ||
+		s->cpuPeriod != (s->cpuFast ? 4 : periods[region][0]) ||
 		s->ppuPeriod != periods[region][1] || !within(s->cpuClock, 0, s->cpuPeriod) ||
 		!within(s->ppuClock, 0, s->ppuPeriod) || !within(s->ppuCpuClock, 0, s->cpuPeriod - 1)) {
 		return false;
@@ -494,7 +497,7 @@ bool nesLoadState(struct NES* nes, const void* data, size_t size) {
 	nes->boardQuiet = nes->board->cpuCycles ? 0 : 0xFFFF;
 	// As this build works it out, whatever the build that saved it did (an older one stepped the
 	// Disk System's every cycle)
-	nes->slowCycles = nes->ppuEveryCycle || nes->board->cpuCycle || nes->exactTiming;
+	nes->slowCycles = nes->ppuEveryCycle || nes->board->cpuCycle || nes->exactTiming || nes->cpuFast;
 	nes->quietGranted = nes->quietBudget;
 	nes->busShown = false;
 	const uint8_t* in = (const uint8_t*) data + sizeof(struct StateHeader) + sizeof(struct NES) + 32 * sizeof(uint32_t);
