@@ -29,7 +29,7 @@ struct OneBus {
 	uint8_t r41x[256];
 	uint8_t dmaLow;
 	struct VtSound sound;
-	// The LCD window $2040-$2049 chose, an index into lcdModes plus one (0 for the whole picture)
+	// Whether the LCD as $2040-$2049 set it up at the last $2049 write shows a window of the picture
 	uint8_t lcd;
 	// A VT32's: $411D (bits 0-1 its MMC1, UNROM or CNROM mode, bit 2 CHR RAM), $4242 (bit 0 CHR RAM too),
 	// $4132 and $4134, its MMC1's shift register, control and program bank, and whether $411E has the
@@ -844,25 +844,10 @@ static uint8_t* vt369Nametable(struct NES* nes, uint16_t address) {
 	return &nes->chrPages[v >> 10][v & 0x3FF];
 }
 
-// The LCD windows MAME knows, by all ten of $2040-$2049; other values show the whole picture
-static const struct {
-	uint8_t width, height, regs[10];
-} lcdModes[] = {
-	{ 160, 128, { 0xA0, 0xFF, 0x00, 0x40, 0xFF, 0x04, 0x00, 0xA8, 0x04, 0x0F } },
-	{ 200, 200, { 0xDC, 0xFF, 0x00, 0x58, 0xFF, 0x04, 0x10, 0xA8, 0x04, 0x00 } },
-	{ 128, 160, { 0x80, 0x80, 0x00, 0x50, 0xFF, 0x04, 0x00, 0xAA, 0x08, 0x00 } },
-	{ 128, 160, { 0x80, 0xFF, 0x00, 0x50, 0xFF, 0x04, 0x00, 0xA6, 0x04, 0x00 } },
-	{ 128, 160, { 0x80, 0x3F, 0x00, 0x50, 0xFF, 0x69, 0x00, 0x54, 0x08, 0x00 } },
-	{ 128, 160, { 0x80, 0xFE, 0x00, 0x50, 0xFF, 0x04, 0x00, 0xA8, 0x04, 0x00 } },
-};
-
-static uint8_t lcdMode(const uint8_t* regs) {
-	for (unsigned i = 0; i < sizeof(lcdModes) / sizeof(lcdModes[0]); i++) {
-		if (!memcmp(regs, lcdModes[i].regs, 10)) {
-			return (uint8_t) (i + 1);
-		}
-	}
-	return 0;
+// The LCD panel $2040-$2049 set up: $2040 its width and $2043 half its height. It shows the picture's
+// top-left at one pixel a pixel unless $2042 or $2044 has it drop pixels to fit the whole picture.
+static bool lcdWindow(const uint8_t* r) {
+	return r[0] && r[3] && r[3] < 120 && !r[2] && r[4] == 0xFF;
 }
 
 // $2010-$201F, which the PPU doesn't see, and a VT369's other registers
@@ -886,7 +871,7 @@ static void onebusRegisterWrite(struct NES* nes, uint16_t address, uint8_t value
 		} else if (address >= 0x2040 && address <= 0x2049) {
 			s->r204x[address - 0x2040] = value;
 			if (address == 0x2049) {
-				s->lcd = lcdMode(s->r204x);
+				s->lcd = lcdWindow(s->r204x);
 			}
 		} else if (address == 0x2050) {
 			s->r2050 = value;
@@ -1161,9 +1146,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	c->since = c->since < 0 ? 0 : c->since > 0x1000 ? 0x1000 : c->since;
 	c->ahead = c->ahead < 0 ? 0 : c->ahead > 0x1000 << 16 ? 0x1000 << 16 : c->ahead;
 	c->timer = c->timer < 0 ? 0 : c->timer > 21477272 ? 21477272 : c->timer;
-	if (OB->lcd > sizeof(lcdModes) / sizeof(lcdModes[0])) {
-		OB->lcd = 0;
-	}
+	OB->lcd = OB->lcd && lcdWindow(OB->r204x);
 	OB->outer &= 0xC000;
 	OB->wiring = (uint8_t) lines(nes);
 	OB->isVt32 = vt32(nes);
@@ -1188,8 +1171,8 @@ const struct Board boardOneBus = {
 
 static void vt369Screen(struct NES* nes, int* width, int* height) {
 	const struct OneBus* s = OB;
-	*width = s->lcd ? lcdModes[s->lcd - 1].width : 0;
-	*height = s->lcd ? lcdModes[s->lcd - 1].height : 0;
+	*width = s->lcd ? s->r204x[0] : 0;
+	*height = s->lcd ? s->r204x[3] * 2 : 0;
 }
 
 static void vt369Cycles(struct NES* nes, int cycles) {

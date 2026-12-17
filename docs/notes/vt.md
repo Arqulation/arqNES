@@ -98,9 +98,15 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - Opcode swaps: bits 5 and 6, or bits 1 and 4, on at reset; $4169 = 1 switches it off, 0 on.
 - $2008-$3FFF aren't mirrors: $2008, $2010-$201F, $2020-$2024, $2040-$2049, $2050 registers, $3000-$3FFF
   the name tables.
-- $2040-$2049 set up a handheld's LCD. Nobody knows what each means; MAME matches all ten, when
-  $2049 is written, against the values a few sets write, for a window from the top left (160x128,
-  128x160, or 200x200 as a guess). The frontend shows that window, with square pixels.
+- $2040-$2049 set up a handheld's LCD; no documentation of them is known. Every set traced writes
+  $2040 = the panel's width and $2043 = half its height: 160x128, 128x160 and 220x176 panels (one MAME
+  guessed at 200x200 is 220x176), and 240 lines on the TV consoles. With $2044 at $FF and $2042 at 0
+  the menus drawn for the panel fill its size from the top left exactly, one pixel a pixel. Other
+  values of the two come with pictures drawn for the whole screen, and MAME notes the handhelds
+  shrink those to the panel by dropping pixels; how $2041, $2042 and $2044 pick the pixels isn't
+  known (in two sets' 160x128 shrink, $2041 + $2042 = $60, the 96 columns dropped). $2045-$2049
+  aren't known either. arqNES shows the window when the panel has fewer than 240 lines, $2042 = 0
+  and $2044 = $FF, as $2049 is written, with square pixels; the whole picture otherwise.
 - $4130-$4137 (again at $4138): writing $4135 multiplies $4130-1 by $4134-5 into $4130-3; writing
   $4137 divides $4130-3 by $4136-7, quotient to $4130-3, remainder to $4134-5.
 - $411C bit 6: program bank $4112 at $6000 instead of RAM. Bit 7: the CPU at 3x and the new DMA
