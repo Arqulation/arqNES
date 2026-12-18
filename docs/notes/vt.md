@@ -115,6 +115,20 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   with the APU and the sound CPU's clock on every third (NTSC only, as all these sets are).
 - Reads MAME gives fixed values: $415C $F0, $41B7 4, $4199 2 (serial ready); $418A random.
 - $4160-$4161 (12 bits): where the chip sees the flash start, in 8 KB, for program and graphics.
+- Ports: $414A and $414B with $4148 their direction, $4152 and $4153 with $4150 (bit set: output).
+  A port reads the last value written on its output bits and the pins on the rest; the directions read
+  back. Games change single bits with read-modify-write, so a port that reads $FF breaks them.
+- Boards wire some of the ports past the chip: to the flash's top address lines (A25 from $4152 or
+  $411E bit 0, A25-A26 from $41E6 bits 0-1, A24 from port $4139 bit 1 with $4138 its direction, the
+  chip's own addresses then wrapping within 16 MB), or to a chip. arqNES keeps which in NES 2.0 byte
+  13's high nibble (board/onebus.c vt369Bank()).
+- One protection chip is bit-banged like I2C: a start, a command byte and an 8-bit parameter each with
+  a ninth clock, a stop, 20 rising clocks in all; it then shifts out 256 minus the parameter with its
+  nibbles swapped. A table read from one such chip is exactly that, and the games check the answer the
+  same way.
+- An 8-pin serial ROM of 256 bytes: with its select low it takes an 8-bit command and after $20 or $30
+  shifts out its bytes from the first, a bit a rising clock. The menus copy it to RAM and run it.
+  arqNES carries its dump as misc ROM after the internal ROM's 4 KB.
 - $4034 also sets the new DMA's low source byte to its top four bits unless $201D bit 0 is set.
 - With $2010 bit 7 set the palette's two halves are 15-bit RGB (blue in bits 0-4, red in 10-14).
 
@@ -161,6 +175,15 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   gone, before the CPU touches the sound RAM or $4162. A loop back to where it was with the same
   registers and nothing written passes in whole turns until the timer's next tick.
 
+## Chips with $4FFx registers
+
+- MAME's vt4ffx chips: a VT369's video and registers without its internal ROM, and GPIO at
+  $4FF0-$4FFA that the sets only write. They swap other opcode bits: 4 and 5, 6 and 7 with 1 and 2, 4
+  and 5 with 1 and 2, or 6 and 7, on at reset. $411C = $05 switches the swap off, $07 or $87 (bits
+  4-5) or $C5 (bits 6-7 and 1-2) on again; on these chips it sets neither the fast mode nor the $6000
+  bank, as MAME has it. The chips swapping bits 4-5, 6-7 with 1-2 or 6-7 keep the VT03's 12-bit
+  colours with $2010 bit 7 (their menus' art reads right only that way); the others have 15-bit RGB.
+
 ## VT32 (extended console type 9) and VT42xx
 
 - A VT42xx is a VT09 (console type 8) with $412C. A VT32 is a VT09 with more, below.
@@ -198,6 +221,12 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - $4106 bit 1 maps all four name tables to the page in bit 0 for reads only; writes still go to
   vertical (bit 0 clear) or horizontal mirroring.
 
+## RAM on the bus
+
+- One VT03 board has 8 KB of RAM on the bus at 20 MB, where its game points a pattern bank to write
+  tiles through $2007. MAME maps it there from what the game does; the real decode isn't known.
+  arqNES marks it with 8 KB of CHR RAM in the header and maps those pages to it.
+
 ## Flash wiring
 
 - Some boards wire the flash's address or data lines to the chip in another order (an 8-bit flash's
@@ -224,6 +253,10 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
-- VT369: the name tables of two bytes a tile; sets on banked or serial flash.
-- Sets MAME maps with RAM in the graphics space, and one whose TV part reads its handheld through
-  $4017 in a way MAME doesn't know either.
+- VT369: the name tables of two bytes a tile; sets on banked or serial flash. An I2C EEPROM a board has
+  on $4152-$4153 (its saves aren't kept) and whatever it drives with $4153 writes (sound, MAME guesses).
+- Sets that need a chip's contents nobody has dumped: a serial ROM (two sets), an I2C chip whose bytes
+  the menu checks against its own table, a VT369's internal ROM missing from one set.
+- A set with RAM, an alphanumeric display and a touch pad on its bus, and one whose TV part reads its
+  handheld through $4017 in a way MAME doesn't know either. One set MAME runs only by patching its program, and one by
+  answering its GPIO with fixed bytes.

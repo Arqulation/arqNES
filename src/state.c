@@ -364,7 +364,7 @@ static bool machineChecked(struct NES* s) {
 		return false;
 	}
 	// What picks from a table or shifts, to the bits the hardware has
-	s->cpu.opcodeSwap &= OPCODE_SWAP_OFF | 3;
+	s->cpu.opcodeSwap &= OPCODE_SWAP_OFF | 7;
 	s->ppu.fineX &= 7;
 	s->ppu.vramReadAddress &= 0x3FFF;
 	s->ppu.vramWriteAddress &= 0x3FFF;

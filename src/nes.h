@@ -26,7 +26,8 @@ enum { IRQ_FRAME = 1, IRQ_DMC = 2, IRQ_MAPPER = 4, IRQ_FDS = 8, IRQ_DUAL = 16 };
 struct NES;
 
 // Opcode bits a scrambled one-chip NES swaps as it fetches them, or a VT32's key it XORs them with
-enum { OPCODE_SWAP_NONE, OPCODE_SWAP_5_6, OPCODE_SWAP_1_4, OPCODE_SWAP_XOR, OPCODE_SWAP_OFF = 0x80 };
+enum { OPCODE_SWAP_NONE, OPCODE_SWAP_5_6, OPCODE_SWAP_1_4, OPCODE_SWAP_XOR, OPCODE_SWAP_4_5, OPCODE_SWAP_6_7_1_2,
+	OPCODE_SWAP_4_5_1_2, OPCODE_SWAP_6_7, OPCODE_SWAP_OFF = 0x80 };
 
 struct Cpu {
 	uint16_t pc;

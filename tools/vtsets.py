@@ -29,15 +29,30 @@ def variant(machine):
         if soc + '(' in t or soc + '_PAL(' in t:
             return (0, soc + '_PAL(' in t, 'OPCODE_SWAP_NONE', console, lines)
     # VT369 chips on one plain flash chip, with the opcode swap their chip switches on at reset, and
-    # the port that drives the flash's A25 past 32 MB (board/onebus.c vt369Bank()): 1 $4152, 2 $411E
-    vt369 = re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)(_2banks_lexi(300)?)?', machine)
+    # the port that drives the flash's lines past 32 MB (board/onebus.c vt369Bank()): 1 $4152 on A25,
+    # 2 $411E on A25, 3 $41E6 on A25-A26; or a protection chip on its ports, 5 $4152-$4153, 6 $414A-$414B
+    vt369 = re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)(_2banks_lexi(300)?|_4banks_red5mam|'
+        r'_tetrtin|_lxcap|_pixel|_otrail|_gtct885|_sdcard)?', machine)
     if vt369:
         swap = { 'VT369_SOC_INTROM_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT369_SOC_INTROM_SWAP(': 'OPCODE_SWAP_5_6',
             'VT369_SOC_INTROM_ALTSWAP(': 'OPCODE_SWAP_1_4' }
-        bank = 0 if not vt369.group(3) else 2 if vt369.group(4) else 1
+        bank = { None: 0, '_sdcard': 0, '_4banks_red5mam': 3, '_tetrtin': 5, '_lxcap': 5, '_pixel': 6, '_otrail': 6,
+            '_gtct885': 7 }.get(vt369.group(3),
+            2 if vt369.group(4) else 1)
         return next((0, False, s, 10, bank) for k, s in swap.items() if k in t)
+    # The chips with $4FFx registers: a VT369's video without its internal ROM, swapping other opcode bits
+    # (4: port $4139's bit 1 on A24 under a 16 MB window; 8: a serial ROM on port $4139)
+    ffx = re.fullmatch(r'vt4ffx(_vibesswap|_gbox2020|_s10swap|_rsps300swap)?_(8mb|16mb|32mb|h12p1000)(_goretrop)?', machine)
+    if ffx:
+        swap = { 'VT4FFX_SOC_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT4FFX_SOC_VIBESSWAP(': 'OPCODE_SWAP_4_5',
+            'VT4FFX_SOC_GBOX2020(': 'OPCODE_SWAP_6_7_1_2', 'VT4FFX_SOC_S10SWAP(': 'OPCODE_SWAP_4_5_1_2',
+            'VT4FFX_SOC_RSPS300SWAP(': 'OPCODE_SWAP_6_7' }
+        return next((0, False, s, 10, 4 if ffx.group(2) == 'h12p1000' else 8 if ffx.group(3) else 0) for k, s in swap.items() if k in t)
+    # A VT369 MAME has as its own chip type, only storing $411C
+    if machine == 'vt369_unk_16mb':
+        return (0, False, 'OPCODE_SWAP_NONE', 10, 0)
     soc = re.search(r'NES_VT02_VT03_SOC(\w*)\(', t)
-    if not soc or 'senwld' in t or 'majkon' in t:
+    if not soc or 'senwld' in t:
         return None
     kind = soc.group(1)
     pal = kind.endswith('_PAL')
@@ -54,11 +69,21 @@ def variant(machine):
     return (2 if swapped else sub, pal, 'OPCODE_SWAP_5_6' if kind == '_SCRAMBLE' else 'OPCODE_SWAP_NONE', 0, 0)
 # A VT369's internal ROM, by the macro its sets name it with
 internal = { m.group(1): int(m.group(2), 16) for m in re.finditer(r'#define (VT3XX_INTERNAL_\w+)[^#]*?CRC\(([0-9a-fA-F]+)\)', src) }
-roms, internals = {}, {}
+# and the 256 bytes of a serial ROM on its ports, from a "protection" region
+roms, internals, serials = {}, {}, {}
 for m in re.finditer(r'ROM_START\(\s*(\w+)\s*\)(.*?)ROM_END', src, re.S):
-    loads = re.findall(r'ROM_LOAD(\w*)\(\s*"[^"]*",\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*CRC\(([0-9a-fA-F]+)\)', m.group(2))
+    body = re.sub(r'//[^\n]*', '', m.group(2))
+    regions = re.split(r'ROM_REGION\w*\(\s*0x[0-9a-fA-F]+,\s*"(\w+)"', body)
+    loads, serial = [], None
+    for region, text in zip(regions[1::2], regions[2::2]):
+        found = re.findall(r'ROM_LOAD(\w*)\(\s*"[^"]*",\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(?:BAD_DUMP\s+)?CRC\(([0-9a-fA-F]+)\)', text)
+        if region == 'protection' and len(found) == 1 and found[0][2] == '0x100':
+            serial = int(found[0][3], 16)
+        else:
+            loads += found
     roms[m.group(1)] = loads
-    macro = re.search(r'^\s*(VT3XX_INTERNAL_\w+)', m.group(2), re.M)
+    serials[m.group(1)] = serial
+    macro = re.search(r'^\s*(VT3XX_INTERNAL_\w+)', body, re.M)
     internals[m.group(1)] = internal[macro.group(1)] if macro else None
 sets = []
 # Sets with their own controls, by MAME's driver class: the wireless sensors, pinball, mahjong panel
@@ -69,7 +94,8 @@ controls = []
 # for the boards that wire the flash's address or data lines in another order (ArcadeVariant.flashWiring)
 wirings = { ('empty_init', ''): 0, ('init_lxcmcypp', ''): 1, ('init_g9_666', ''): 2, ('init_rfcp168', ''): 3,
     ('init_hhgc319', ''): 4, ('init_bl339', ''): 5, ('init_gamezn2', '16_WORD_SWAP'): 6, ('init_protpp', ''): 7,
-    ('init_hs36in1', ''): 8 }
+    ('init_hs36in1', ''): 8, ('init_s10fake', ''): 2, ('init_f5_620', ''): 9, ('init_tui240', ''): 10,
+    ('init_dgun2572', ''): 11 }
 for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+),', src, re.M):
     name, parent, machine, cls, init = m.groups()
     loads = roms.get(name, [])
@@ -82,12 +108,22 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
     if int(at, 16) != 0 or size % 0x4000:
         continue
     sub, pal, swap, console, lines = v
-    # One A25 line reaches 64 MB of a bigger chip
-    if console == 10 and lines:
-        size = min(size, 0x4000000)
-    if console == 10 and cls != 'vt36x_state':
+    # One A25 line reaches 64 MB of a bigger chip, A25-A26 128 MB
+    if console == 10 and lines and lines <= 4:
+        size = min(size, 0x8000000 if lines == 3 else 0x4000000)
+    if console == 10 and cls not in ('vt36x_state', 'vt4ffx_state', 'vt36x_tetrtin_state', 'vt36x_otrail_state',
+        'vt36x_gtct885_state', 'vt4ffx_goretrop_state'):
         continue
-    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, lines, internals.get(name)))
+    # A serial ROM board needs the ROM's dump
+    serial = serials.get(name) if console == 10 and lines in (7, 8) else None
+    if console == 10 and lines in (7, 8) and serial is None:
+        continue
+    # 8 KB of RAM on a VT03's bus at 20 MB, as CHR RAM
+    addrmap = re.search(r'set_addrmap\(AS_PROGRAM, &\w+::(\w+)\)', machineText(machine))
+    ram = bool(addrmap) and re.search(r'void \w+::%s\(address_map &map\)\s*\{[^}]*map\(0x1400000, 0x1401fff\)\.ram\(\)'
+        % addrmap.group(1), src) is not None
+    sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, lines, internals.get(name),
+        serial, ram))
     # Motion sensors on the extra inputs, which MAME feeds changing values
     kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else classes.get(cls, 'ARCADE_BUILT_IN_PADS')
     if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE' or wiring:
@@ -95,7 +131,7 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
 print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp, nes_vt09.cpp, nes_vt369_vtunknown.cpp, nes_vt32.cpp')
 print('// and nes_vt42xx.cpp (David Haywood), BSD-3-Clause: their V.R. Technology VT02, VT03, VT09, VT369, VT32')
 print('// and VT42xx sets as NES 2.0 images (mapper 256), the flash as PRG and again as CHR, a VT369\'s')
-print('// internal ROM as misc ROM.')
+print('// internal ROM as misc ROM (4 KB, then a serial ROM\'s 256 bytes on the boards with one).')
 print()
 print('static const struct ArcadePiece vtPieces[] = {')
 for s in sets:
@@ -103,6 +139,8 @@ for s in sets:
         print('\t{ 0x%08X, 0x00000, 0x%06X, 0x%06X },' % (s[2], s[3], to))
     if s[8] is not None:
         print('\t{ 0x%08X, 0x00000, 0x001000, 0x%06X },' % (s[8], 2 * s[3]))
+    if s[9] is not None:
+        print('\t{ 0x%08X, 0x00000, 0x000100, 0x%06X },' % (s[9], 2 * s[3] + 0x1000))
 print('};')
 print()
 print('static const struct ArcadeSet vtSets[] = {')
@@ -115,16 +153,17 @@ def romSize(size, unit):
         return n & 0xFF, n >> 8
     assert size & (size - 1) == 0
     return (size.bit_length() - 1) << 2, 0xF
-for name, parent, crc, size, pal, sub, console, lines, introm in sets:
+for name, parent, crc, size, pal, sub, console, lines, introm, serial, ram in sets:
     (prg, prgHigh), (chr_, chrHigh) = romSize(size, 0x4000), romSize(size, 0x2000)
     # A VT32's 32 KB of work RAM (8 KB of CPU RAM and the extended palette among it) and 8 KB of CHR RAM
     vt32 = console == 9
     h = [0x4E, 0x45, 0x53, 0x1A, prg, chr_, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
-        prgHigh | chrHigh << 4, 0x09 if vt32 else 0x07, 0x07 if vt32 else 0x00, 1 if pal else 0, console | lines << 4,
-        0 if introm is None else 1, 0x00]
-    count = 2 if introm is None else 3
+        prgHigh | chrHigh << 4, 0x09 if vt32 else 0x07, 0x07 if vt32 or ram else 0x00, 1 if pal else 0, console | lines << 4,
+        0 if introm is None and serial is None else 1, 0x00]
+    count = 2 + (introm is not None) + (serial is not None)
+    misc = 0x1100 if serial is not None else 0 if introm is None else 0x1000
     print('\t{ "%s", %s, { %s }, 0x%06X, %d, %d },' % (name, '"%s"' % parent if parent else 'NULL', ', '.join('0x%02X' % b for b in h),
-        2 * size + (0 if introm is None else 0x1000), first, count))
+        2 * size + misc, first, count))
     first += count
 print('};')
 print()

@@ -1080,6 +1080,24 @@ static uint16_t statusPoll(struct NES* nes, uint16_t address, uint64_t startCloc
 #define MODIFY(op, mode) doModify(nes, op, mode); break
 #define STORE(op, mode) doStore(nes, op, mode); break
 
+// The bit pairs each scrambled one-chip NES swaps in its opcodes
+static const uint8_t swapPairs[][2][2] = {
+	[OPCODE_SWAP_5_6] = { { 5, 6 } },
+	[OPCODE_SWAP_1_4] = { { 1, 4 } },
+	[OPCODE_SWAP_4_5] = { { 4, 5 } },
+	[OPCODE_SWAP_6_7_1_2] = { { 6, 7 }, { 1, 2 } },
+	[OPCODE_SWAP_4_5_1_2] = { { 4, 5 }, { 1, 2 } },
+	[OPCODE_SWAP_6_7] = { { 6, 7 } },
+};
+
+static uint8_t swapped(int kind, uint8_t opcode) {
+	for (int i = 0; i < 2; i++) {
+		int a = swapPairs[kind][i][0], b = swapPairs[kind][i][1];
+		opcode ^= (uint8_t) (((opcode >> a ^ opcode >> b) & 1) * (1 << a | 1 << b));
+	}
+	return opcode;
+}
+
 // A VT32 takes on its next key as it fetches a JMP or BRK (the opcode once unscrambled)
 static inline void takeKey(struct NES* nes, uint8_t opcode) {
 	if (opcode == 0x4C || opcode == 0x00 || opcode == 0x6C) {
@@ -1101,13 +1119,11 @@ void cpuStep(struct NES* nes) {
 	uint8_t opcode = fetch(nes);
 	cpu->opcodeCycle = false;
 	if (__builtin_expect(cpu->opcodeSwap, 0)) {
-		if (cpu->opcodeSwap == OPCODE_SWAP_5_6 && ((opcode ^ opcode >> 1) & 0x20)) {
-			opcode ^= 0x60;
-		} else if (cpu->opcodeSwap == OPCODE_SWAP_1_4 && ((opcode ^ opcode >> 3) & 0x02)) {
-			opcode ^= 0x12;
-		} else if (cpu->opcodeSwap == OPCODE_SWAP_XOR) {
+		if (cpu->opcodeSwap == OPCODE_SWAP_XOR) {
 			opcode ^= nes->opcodeKey;
 			takeKey(nes, opcode);
+		} else if (cpu->opcodeSwap < OPCODE_SWAP_OFF) {
+			opcode = swapped(cpu->opcodeSwap, opcode);
 		}
 	}
 	switch (opcode) {
