@@ -52,13 +52,21 @@ struct OneBus {
 		uint8_t bits, answer;
 		bool answering, out, clock, select;
 	} chip;
+	// A 24C04 serial EEPROM's lines (vt369Eeprom()): its mode, the byte coming in, bits counted, the
+	// address and its lines
+	struct {
+		uint16_t address;
+		uint8_t mode, next, data, count;
+		bool scl, sda, out;
+	} ee;
 };
 
 #define OB STATE(OneBus)
+_Static_assert(sizeof(struct OneBus) <= sizeof(((struct NES*) 0)->boardState), "OneBus fits the board state");
 
 // A VT369's extended palette ($3C00-$3FFF in the new modes) and OAM's second 256 bytes, in work RAM
-// after its internal ROM
-enum { EXT_PALETTE = 0x4000, EXT_OAM = 0x4400 };
+// after its internal ROM; a board's 24C04 EEPROM after the sound CPU's RAM
+enum { EXT_PALETTE = 0x4000, EXT_OAM = 0x4400, EEPROM = 0x7000 };
 
 // The scrambled chips by NES 2.0 submapper (1 Waixing VT03, 2 Power Joy, 3 Zechess/Hummer, 4 Sports,
 // 5 Waixing VT02): the bank of $2012-$2017 each of those addresses reaches, the one each of MMC3's
@@ -89,7 +97,8 @@ static bool vt32(const struct NES* nes) {
 }
 
 // A VT32's or VT42xx's $412C, by our use of NES 2.0 byte 13's high nibble: 1 none of its lines on the
-// flash, 2 bit 0 on A25, 3 bit 2 on A24, 4 bit 1 on A24, 5 bits 0 and 1 on A25 and A24; 0 no $412C
+// flash, 2 bit 0 on A25, 3 bit 2 on A24, 4 bit 1 on A24, 5 bits 0 and 1 on A25 and A24, 6 none on the
+// flash and its pin 2 an input tied high; 0 no $412C
 static int lines(const struct NES* nes) {
 	return vt09(nes) && !vt369(nes) ? nes->cart.header[13] >> 4 : 0;
 }
@@ -106,7 +115,74 @@ static int vt369Bank(const struct NES* nes) {
 
 static int vt369Protection(const struct NES* nes) {
 	int board = vt369(nes) ? nes->cart.header[13] >> 4 : 0;
-	return board >= 5 && board <= 8 ? board - 4 : 0;
+	return board >= 5 && board <= 8 ? board - 4 : board == 10 ? 2 : 0;
+}
+
+// 10: the protection chip as 6, and a 24C04 EEPROM on $4152 (bit 2 SCL, bit 3 SDA) and $4153 (bit 3)
+static bool vt369Eeprom(const struct NES* nes) {
+	return vt369(nes) && nes->cart.header[13] >> 4 == 10;
+}
+
+enum { EE_IDLE, EE_DEVICE, EE_ADDRESS, EE_WRITE, EE_READ, EE_ACK, EE_ACK_IN };
+
+// The 24C04's lines: after a start, the device byte ($A0, bit 1 the address's bit 8, bit 0 read), the
+// address and bytes to write (16 to a page), or bytes read from the address on, each acknowledged
+static void eepromPins(struct NES* nes, bool scl, bool sda) {
+	struct OneBus* s = OB;
+	uint8_t* rom = nes->cart.wram + EEPROM;
+	if (s->ee.scl && scl && s->ee.sda != sda) {
+		// A start (data falling with the clock high) or a stop (rising)
+		s->ee.mode = sda ? EE_IDLE : EE_DEVICE;
+		s->ee.count = 0;
+		s->ee.data = 0;
+		s->ee.out = true;
+	} else if (!s->ee.scl && scl) {
+		switch (s->ee.mode) {
+		case EE_DEVICE: case EE_ADDRESS: case EE_WRITE:
+			s->ee.data = (uint8_t) (s->ee.data << 1 | sda);
+			if (++s->ee.count < 8) {
+				break;
+			}
+			if (s->ee.mode == EE_DEVICE && (s->ee.data & 0xFC) != 0xA0) {
+				s->ee.mode = EE_IDLE;
+				break;
+			}
+			if (s->ee.mode == EE_DEVICE) {
+				s->ee.address = (uint16_t) ((s->ee.address & 0xFF) | (s->ee.data & 2) << 7);
+				s->ee.next = s->ee.data & 1 ? EE_READ : EE_ADDRESS;
+			} else if (s->ee.mode == EE_ADDRESS) {
+				s->ee.address = (uint16_t) ((s->ee.address & 0x100) | s->ee.data);
+				s->ee.next = EE_WRITE;
+			} else {
+				rom[s->ee.address] = s->ee.data;
+				s->ee.address = (uint16_t) ((s->ee.address & 0x1F0) | ((s->ee.address + 1) & 0xF));
+				s->ee.next = EE_WRITE;
+			}
+			s->ee.mode = EE_ACK;
+			break;
+		case EE_READ:
+			if (++s->ee.count == 8) {
+				s->ee.address = (s->ee.address + 1) & 0x1FF;
+				s->ee.mode = EE_ACK_IN;
+			}
+			break;
+		case EE_ACK:
+			s->ee.mode = s->ee.next;
+			s->ee.count = 0;
+			s->ee.data = 0;
+			break;
+		case EE_ACK_IN:
+			s->ee.mode = sda ? EE_IDLE : EE_READ;
+			s->ee.count = 0;
+			break;
+		}
+	} else if (s->ee.scl && !scl) {
+		// What it drives on the data line next: an acknowledge, or the byte's next bit
+		s->ee.out = s->ee.mode == EE_ACK ? false :
+			s->ee.mode == EE_READ ? rom[s->ee.address] >> (7 - s->ee.count) & 1 : true;
+	}
+	s->ee.scl = scl;
+	s->ee.sda = sda;
 }
 
 // The serial ROM's lines: selected, it takes an 8-bit command, and after $20 or $30 shifts out its 256
@@ -725,6 +801,9 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 			nesSetCpuFast(nes, value & 0x80);
 		}
 		s->r41x[address & 0xFF] = value;
+		if (address == 0x4152 && vt369Eeprom(nes)) {
+			eepromPins(nes, value & 4, value & 8);
+		}
 		if (address == 0x4152 && s->protection == 1) {
 			chipPins(s, value & 1, value & 2);
 		} else if (address == 0x414A && s->protection == 2) {
@@ -1143,7 +1222,9 @@ static uint8_t vt369Read(struct NES* nes, uint16_t address) {
 	case 0x414A: case 0x414B: case 0x4152: case 0x4153: {
 		// The ports: what the chip on them drives, else high
 		uint8_t in = 0xFF;
-		if ((s->protection == 1 || s->protection == 3) && address == 0x4153) {
+		if (vt369Eeprom(nes) && address == 0x4153) {
+			in = s->ee.out ? 0xFF : 0xF7;
+		} else if ((s->protection == 1 || s->protection == 3) && address == 0x4153) {
 			in = s->chip.out ? (s->protection == 1 ? 0x02 : 0x20) : 0;
 		} else if (s->protection == 2 && address == 0x414B) {
 			in = s->chip.out ? 0x10 : 0;
@@ -1182,6 +1263,9 @@ static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 		}
 		if (vt32(nes) && address == 0x4134) {
 			return OB->r4134;
+		}
+		if (address == 0x412C && lines(nes) == 6) {
+			return 0x04;
 		}
 		return vt32(nes) && address == 0x414A ? inputNoise(nes) : 0;
 	}
@@ -1287,6 +1371,15 @@ static void onebusReset(struct NES* nes, bool hard) {
 	s->isVt32 = vt32(nes);
 	s->bank = (uint8_t) vt369Bank(nes);
 	s->protection = (uint8_t) vt369Protection(nes);
+	if (vt369Eeprom(nes)) {
+		s->ee.out = true;
+	}
+	if (hard && vt369Eeprom(nes)) {
+		// The EEPROM is the save, blank until the game writes it
+		nes->cart.battery = true;
+		nes->cart.batterySize = 0;
+		memset(nes->cart.wram + EEPROM, 0xFF, 512);
+	}
 	nes->ram4k = vt09(nes) && nes->cart.wramSize >= 0x3000;
 	nes->internalRom = vt369(nes) && nes->cart.wramSize >= 0x5000;
 	nes->ram8k = vt32Ram(nes);
@@ -1321,7 +1414,9 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 		STATE_BOOL(struct OneBus, sound.running), STATE_BOOL(struct OneBus, sound.irq), STATE_BOOL(struct OneBus, sound.jammed),
 		STATE_BOOL(struct OneBus, sound.idle), STATE_BOOL(struct OneBus, sound.marked), STATE_BOOL(struct OneBus, sound.wrote),
 		STATE_BOOL(struct OneBus, chrSwap), STATE_BOOL(struct OneBus, chip.answering), STATE_BOOL(struct OneBus, chip.out),
-		STATE_BOOL(struct OneBus, chip.clock), STATE_BOOL(struct OneBus, chip.select) };
+		STATE_BOOL(struct OneBus, chip.clock), STATE_BOOL(struct OneBus, chip.select),
+		STATE_BOOL(struct OneBus, ee.scl), STATE_BOOL(struct OneBus, ee.sda),
+		STATE_BOOL(struct OneBus, ee.out) };
 	stateBools(OB, bools, sizeof(bools) / sizeof(bools[0]));
 	struct VtSound* c = &OB->sound;
 	c->turn = c->turn < 2 ? 2 : c->turn > 0x1000 ? 0x1000 : c->turn;
@@ -1335,6 +1430,10 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	OB->bank = (uint8_t) vt369Bank(nes);
 	OB->protection = (uint8_t) vt369Protection(nes);
 	OB->chip.command &= 0xFFFFF;
+	OB->ee.address &= 0x1FF;
+	OB->ee.mode = OB->ee.mode <= EE_ACK_IN ? OB->ee.mode : EE_IDLE;
+	OB->ee.next = OB->ee.next <= EE_ACK_IN ? OB->ee.next : EE_IDLE;
+	OB->ee.count = OB->ee.count <= 8 ? OB->ee.count : 0;
 	OB->chip.bits = OB->chip.bits <= 20 ? OB->chip.bits : 0;
 	OB->chrSwap = OB->chrSwap && vt32(nes);
 	nes->ppuReadHook = OB->chrSwap;
@@ -1354,6 +1453,14 @@ const struct Board boardOneBus = {
 	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
 	.stateSize = sizeof(struct OneBus),
 };
+
+static uint8_t* vt369BatteryRam(struct NES* nes, size_t* size) {
+	if (!vt369Eeprom(nes)) {
+		return NULL;
+	}
+	*size = 512;
+	return nes->cart.wram + EEPROM;
+}
 
 static void vt369Screen(struct NES* nes, int* width, int* height) {
 	const struct OneBus* s = OB;
@@ -1384,5 +1491,5 @@ const struct Board boardVt369 = {
 	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister,
 	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
 	.cpuCycles = vt369Cycles, .cpuQuiet = vt369Quiet, .audioSum = vt369AudioSum, .screen = vt369Screen,
-	.stateSize = sizeof(struct OneBus),
+	.batteryRam = vt369BatteryRam, .stateSize = sizeof(struct OneBus),
 };

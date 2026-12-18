@@ -21,7 +21,8 @@ def variant(machine):
     can't run yet"""
     t = '\n'.join(l for l in machineText(machine).split('\n') if not l.strip().startswith('//'))
     if 'NES_VT09_SOC(' in t:
-        return None if 'external_space_map_cart' in t else (0, False, 'OPCODE_SWAP_NONE', 8, 0)
+        # the handheld with a cartridge slot reads its board's strap on $412C pin 2 high
+        return (0, False, 'OPCODE_SWAP_NONE', 8, 6 if 'external_space_map_cart' in t else 0)
     # VT32 and VT42xx chips, with what their $412C lines reach (board/onebus.c lines())
     lines = next((n for k, n in (('fcpocket_412c_w', 2), ('bittboy_412c_w', 3), ('gprnrs16_412c_w', 4),
         ('fapocket_412c_w', 5)) if k in t), 1)
@@ -30,13 +31,14 @@ def variant(machine):
             return (0, soc + '_PAL(' in t, 'OPCODE_SWAP_NONE', console, lines)
     # VT369 chips on one plain flash chip, with the opcode swap their chip switches on at reset, and
     # the port that drives the flash's lines past 32 MB (board/onebus.c vt369Bank()): 1 $4152 on A25,
-    # 2 $411E on A25, 3 $41E6 on A25-A26; or a protection chip on its ports, 5 $4152-$4153, 6 $414A-$414B
+    # 2 $411E on A25, 3 $41E6 on A25-A26; or a protection chip on its ports, 5 $4152-$4153, 6 $414A-$414B,
+    # 10 as 6 with a 24C04 EEPROM on $4152-$4153
     vt369 = re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)(_2banks_lexi(300)?|_4banks_red5mam|'
         r'_tetrtin|_lxcap|_pixel|_otrail|_gtct885|_sdcard)?', machine)
     if vt369:
         swap = { 'VT369_SOC_INTROM_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT369_SOC_INTROM_SWAP(': 'OPCODE_SWAP_5_6',
             'VT369_SOC_INTROM_ALTSWAP(': 'OPCODE_SWAP_1_4' }
-        bank = { None: 0, '_sdcard': 0, '_4banks_red5mam': 3, '_tetrtin': 5, '_lxcap': 5, '_pixel': 6, '_otrail': 6,
+        bank = { None: 0, '_sdcard': 0, '_4banks_red5mam': 3, '_tetrtin': 5, '_lxcap': 5, '_pixel': 6, '_otrail': 10,
             '_gtct885': 7 }.get(vt369.group(3),
             2 if vt369.group(4) else 1)
         return next((0, False, s, 10, bank) for k, s in swap.items() if k in t)
@@ -85,6 +87,10 @@ for m in re.finditer(r'ROM_START\(\s*(\w+)\s*\)(.*?)ROM_END', src, re.S):
     serials[m.group(1)] = serial
     macro = re.search(r'^\s*(VT3XX_INTERNAL_\w+)', body, re.M)
     internals[m.group(1)] = internal[macro.group(1)] if macro else None
+# Boards MAME lists without the internal ROM their menus call (the one other sets keep), and one whose
+# 8-pin chip its menu reads as the other's, the same routine for the same entries
+internals.update({ 'gtct885': 0xDA5850F0, 'rd5_240': 0xDA5850F0 })
+serials['rd5_240'] = serials['gtct885']
 sets = []
 # Sets with their own controls, by MAME's driver class: the wireless sensors, pinball, mahjong panel
 classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzpp_state': 'ARCADE_SENSOR',

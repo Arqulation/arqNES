@@ -163,6 +163,8 @@ void nesSetRegion(struct NES* nes, enum Region region) {
 	}
 }
 
+static void resetMachine(struct NES* nes, bool hard, bool keepBoardSave);
+
 bool nesLoad(struct NES* nes, const uint8_t* data, size_t size) {
 	if (!cartLoad(nes, data, size)) {
 		return false;
@@ -173,21 +175,26 @@ bool nesLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		return false;
 	}
 	nesSetRegion(nes, nes->cart.region);
-	nesReset(nes, true);
+	resetMachine(nes, true, false);
 	return true;
 }
 
 void nesReset(struct NES* nes, bool hard) {
+	resetMachine(nes, hard, true);
+}
+
+// A reset; the hard one as the game loads (keepBoardSave false) starts the board's own save blank
+static void resetMachine(struct NES* nes, bool hard, bool keepBoardSave) {
 	if (!hard && nes->board && nes->board->cpuCycles) {
 		nesBoardSync(nes);
 	}
 	// The game's own pages for its board's reset; the Pro Action Replay's go back over them after
 	parUnmap(nes);
 	genieUnmap(nes);
-	// A board's own battery-backed RAM (the Namco 163's sound RAM) keeps its save through the power
-	uint8_t battery[256];
+	// A board's own battery-backed RAM (the Namco 163's sound RAM, a VT369's EEPROM) keeps its save through the power
+	uint8_t battery[512];
 	size_t batterySize = 0;
-	uint8_t* batteryRam = hard && nes->board && nes->board->batteryRam ? nes->board->batteryRam(nes, &batterySize) : NULL;
+	uint8_t* batteryRam = hard && keepBoardSave && nes->board && nes->board->batteryRam ? nes->board->batteryRam(nes, &batterySize) : NULL;
 	bool const keepBattery = batteryRam && batterySize <= sizeof(battery);
 	if (keepBattery) {
 		memcpy(battery, batteryRam, batterySize);

@@ -126,6 +126,14 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   a ninth clock, a stop, 20 rising clocks in all; it then shifts out 256 minus the parameter with its
   nibbles swapped. A table read from one such chip is exactly that, and the games check the answer the
   same way.
+- A 24C04 EEPROM (512 bytes) on $4152 (bit 2 SCL, bit 3 SDA) and $4153 (bit 3 SDA in): device byte
+  $A0 with bit 1 the address's bit 8, 16-byte page writes, sequential reads. It's the set's save, blank
+  ($FF) at first; the game formats it and marks it with $AA $55 at $1FE. arqNES keeps it in work RAM
+  after the sound CPU's RAM (byte 13's high nibble 10).
+- Some boards' menus call the internal ROM where MAME's set lists none; arqNES takes it from another
+  set's files that list it. One board's 8-pin chip is taken as another's: its menu reads it with the
+  same routine for the same entries, and the two flashes share 124 of their 128 64 KB blocks. That's
+  an inference, not a dump.
 - An 8-pin serial ROM of 256 bytes: with its select low it takes an 8-bit command and after $20 or $30
   shifts out its bytes from the first, a bit a rising clock. The menus copy it to RAM and run it.
   arqNES carries its dump as misc ROM after the internal ROM's 4 KB.
@@ -191,6 +199,12 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   the chip's own top bits over a 16 MB window (32 MB with only A25 wired). arqNES keeps the wiring in
   NES 2.0 byte 13's high nibble, which the standard leaves 0: 1 none, 2 bit 0 on A25, 3 bit 2 on A24, 4
   bit 1 on A24, 5 bits 0 and 1 on A25 and A24. $412C and $412D read a cartridge switch, 0 by default.
+- $412B is $412C's direction (bit clear: input; nesdev wiki, mapper 270). A VT09 handheld with a
+  cartridge slot writes $412B = $61 and reads $412C bit 2, a strap; high, it writes $C0, $A0, $80 to
+  $411E (write-only, an encryption control on later chips per mapper 296) and reads each back to pick
+  its LCD's setup, and with the last 0 it sets $2010 bit 6, the other 4bpp tile order. arqNES's 6 is
+  that board: no lines on the flash, pin 2 high, and the rest of $4020-$5FFF reading 0 as above. MAME
+  reads $412C as 0 and patches the program to set bit 6 instead.
   For console type 3 the loader reads byte 13 only as the extended type, never as VS. PPU or hardware
   (a VS. hardware type of 4 would hold Start, and boot one set past its menu).
 - VT32 and VT42xx: the PPU at $2000-$2007 alone, no mirrors (a write to $2008 would turn NMIs off),
@@ -253,10 +267,14 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
-- VT369: the name tables of two bytes a tile; sets on banked or serial flash. An I2C EEPROM a board has
-  on $4152-$4153 (its saves aren't kept) and whatever it drives with $4153 writes (sound, MAME guesses).
-- Sets that need a chip's contents nobody has dumped: a serial ROM (two sets), an I2C chip whose bytes
-  the menu checks against its own table, a VT369's internal ROM missing from one set.
-- A set with RAM, an alphanumeric display and a touch pad on its bus, and one whose TV part reads its
-  handheld through $4017 in a way MAME doesn't know either. One set MAME runs only by patching its program, and one by
-  answering its GPIO with fixed bytes.
+- VT369: the name tables of two bytes a tile; sets on banked or serial flash. Whatever the EEPROM
+  board drives with $4153 writes (sound, MAME guesses).
+- Sets that need a chip's contents nobody has dumped: an 8-pin chip a menu calls into (MAME's stand-in
+  doesn't fit it), an I2C chip at $70 whose 60 bytes the menu copies to RAM and runs, the program a
+  sound board's MCU sends at boot through a port handshake. One dump has a stuck address line (each
+  even byte repeats the odd one).
+- One set's LCD controller is an ILI9335 on the GPIO pins, its frame signal an NMI, but its menu also
+  needs answers to a protection chip command that only MAME's table of four observed values gives.
+- A set with 64 KB of RAM on the bus, an HD44780 text LCD on $410E-$410F and a touch pad read as a
+  serial ADC through $410F and $4016, and one whose TV part reads its handheld through $4017 in a way
+  MAME doesn't know either.

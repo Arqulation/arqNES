@@ -2017,17 +2017,34 @@ static void freeChips(struct Chips* c) {
 	c->count = 0;
 }
 
-static struct Chips parent;
+// Other sets' files beside the set's own, each read once while it's built (none if absent)
+static struct {
+	char name[64];
+	struct Chips chips;
+} others[64];
+static int otherCount;
 
-static const struct ArcadeChip* parentChips(const char* set, int* count) {
+static const struct ArcadeChip* setChips(const char* set, int* count) {
 	static const char* const kinds[] = { "zip", "7z" };
-	for (int i = 0; i < 2 && !parent.count; i++) {
+	*count = 0;
+	for (int i = 0; i < otherCount; i++) {
+		if (!strcmp(others[i].name, set)) {
+			*count = others[i].chips.count;
+			return others[i].chips.chips;
+		}
+	}
+	if (otherCount == (int) (sizeof(others) / sizeof(others[0]))) {
+		return NULL;
+	}
+	struct Chips* c = &others[otherCount].chips;
+	snprintf(others[otherCount++].name, sizeof(others[0].name), "%s", set);
+	for (int i = 0; i < 2 && !c->count; i++) {
 		char path[1100];
 		snprintf(path, sizeof(path), "%s%s.%s", romDir, set, kinds[i]);
-		readChips(path, &parent);
+		readChips(path, c);
 	}
-	*count = parent.count;
-	return parent.chips;
+	*count = c->count;
+	return c->chips;
 }
 
 static bool unpackArchive(const char* path, const uint8_t** data, size_t* size) {
@@ -2052,9 +2069,11 @@ static bool unpackArchive(const char* path, const uint8_t** data, size_t* size) 
 	}
 	struct Chips own;
 	readChips(path, &own);
-	unpacked = arcadeBuild(own.chips, own.count, name, parentChips, size, &arcadeSetup);
+	unpacked = arcadeBuild(own.chips, own.count, name, setChips, size, &arcadeSetup);
 	freeChips(&own);
-	freeChips(&parent);
+	while (otherCount) {
+		freeChips(&others[--otherCount].chips);
+	}
 	*data = unpacked;
 	return unpacked != NULL;
 }
