@@ -179,7 +179,7 @@ static uint8_t swapped(uint8_t b) {
 
 // A pattern byte as the VT03 fetches it: in the extended modes the bank's top bits are eva, and a
 // 16-colour tile's planes 2 and 3 (upper) follow its planes 0 and 1
-static uint8_t vtFetch(struct NES* nes, const struct OneBus* s, uint16_t a, bool upper, bool four, bool extended, int eva) {
+static inline __attribute__((always_inline)) uint8_t vtFetch(struct NES* nes, const struct OneBus* s, uint16_t a, bool upper, bool four, bool extended, int eva) {
 	if (chrRam(nes, s)) {
 		return nes->cart.vram[a & 0x1FFF];
 	}
@@ -223,7 +223,7 @@ static bool tiles16(const struct OneBus* s) {
 
 // A pen's colour: 12 bits from the palette's two halves, a VT03's (marked $1000 for the frontend) or a
 // VT32's RGB (red in the low bits, made 15-bit RGB marked $8000), a VT369's 15-bit RGB, or an NES colour
-static uint16_t vtColor(const struct NES* nes, const struct OneBus* s, int pen, int pens) {
+static inline __attribute__((always_inline)) uint16_t vtColor(const struct NES* nes, const struct OneBus* s, int pen, int pens) {
 	const struct Ppu* ppu = &nes->ppu;
 	if (s->r20[0] & 0x80) {
 		if (pens == PENS_VT369) {
@@ -350,10 +350,12 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 	for (int x = 0; x < 256; x++) {
 		int pen = bg[x];
 		if (sp[x] && (!pen || !behind[x])) {
-			out[x] = vtColor(nes, s, sp[x], pens);
-		} else {
-			out[x] = big ? direct[x] : vtColor(nes, s, pen, pens);
+			pen = sp[x];
+		} else if (big) {
+			out[x] = direct[x];
+			continue;
 		}
+		out[x] = vtColor(nes, s, pen, pens);
 	}
 }
 
