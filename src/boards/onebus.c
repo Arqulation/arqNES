@@ -42,6 +42,8 @@ struct OneBus {
 	// The header's $412C wiring and whether the chip is a VT32, kept at reset and load for the fetches
 	uint8_t wiring;
 	bool isVt32;
+	// A VT369's line on the flash's A25 (vt369Bank())
+	uint8_t bank;
 };
 
 #define OB STATE(OneBus)
@@ -81,7 +83,12 @@ static bool vt32(const struct NES* nes) {
 // A VT32's or VT42xx's $412C, by our use of NES 2.0 byte 13's high nibble: 1 none of its lines on the
 // flash, 2 bit 0 on A25, 3 bit 2 on A24, 4 bit 1 on A24, 5 bits 0 and 1 on A25 and A24; 0 no $412C
 static int lines(const struct NES* nes) {
-	return vt09(nes) ? nes->cart.header[13] >> 4 : 0;
+	return vt09(nes) && !vt369(nes) ? nes->cart.header[13] >> 4 : 0;
+}
+
+// A VT369's flash past 32 MB, by the same nibble: 1 $4152's bit 0 on A25, 2 $411E's; 0 none
+static int vt369Bank(const struct NES* nes) {
+	return vt369(nes) ? nes->cart.header[13] >> 4 : 0;
 }
 
 // A VT32 with the RAM it needs in the work RAM: 8 KB of CPU RAM and the extended palette
@@ -99,12 +106,18 @@ static int relative(const struct OneBus* s) {
 	return s->r41x[0x60] | (s->r41x[0x61] & 0x0F) << 8;
 }
 
+// The flash's A25 a VT369's port drives: its 32 MB the chip's own addresses wrap within
+static uint32_t flashHigh(const struct OneBus* s) {
+	return s->bank == 1 ? s->r41x[0x52] & 1u : s->bank == 2 ? s->r41x[0x1E] & 1u : 0;
+}
+
 // A 1 KB page of the flash from the SoC's own: a VT369's start ($4160-$4161) moves it on, and $412C's
 // lines replace its top bits over a window of 32 MB (one line on A25) or 16 MB
 static uint32_t flashPage(const struct OneBus* s, uint32_t page) {
 	switch (s->wiring) {
 	case 0: case 1:
-		return page + (uint32_t) relative(s) * 8;
+		page += (uint32_t) relative(s) * 8;
+		return s->bank ? (page & 0x7FFF) | flashHigh(s) << 15 : page;
 	case 2:
 		return (page & 0x7FFF) | s->outer;
 	default:
@@ -346,7 +359,9 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 
 // A byte of the flash as a VT369's new modes read it, from a base in 8 KB ($2020-$2023)
 static uint8_t vt369Fetch(const struct NES* nes, const struct OneBus* s, int base, uint32_t at) {
-	return nes->cart.chr[(((uint32_t) (base + relative(s)) << 13) + at) % nes->cart.chrSize];
+	uint32_t a = ((uint32_t) (base + relative(s)) << 13) + at;
+	a = s->bank ? (a & 0x1FFFFFF) | flashHigh(s) << 25 : a;
+	return nes->cart.chr[a % nes->cart.chrSize];
 }
 
 // An extended palette entry: 15-bit RGB, blue in the low bits
@@ -555,18 +570,36 @@ static void timerWrite(struct NES* nes, int reg, uint8_t value) {
 	}
 }
 
+// $4201: 512 bytes from the page on into both halves of the OAM, which is how high resolution sprites load
+static void vt369SpriteDma(struct NES* nes, uint8_t page) {
+	nesPpuSync(nes);
+	for (int i = 0; i < 512; i++) {
+		nes->cpu.addressBus = (uint16_t) ((page << 8) + i);
+		uint8_t value = busRead(nes, nes->cpu.addressBus);
+		if (i < 256) {
+			nes->ppu.oam[i] = value;
+		} else {
+			nes->cart.wram[EXT_OAM | (i & 0xFF)] = value;
+		}
+	}
+}
+
 // A VT369's registers past the VT03's
 static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
 	if (address == 0x4024) {
 		s->dmaLow = value;
+	} else if (address == 0x4201) {
+		vt369SpriteDma(nes, value);
 	} else if (address >= 0x4800 && address <= 0x4FFF) {
 		nesBoardSync(nes);
 		vtSoundWake(&s->sound);
 		nes->cart.wram[0x2800 | (address & 0x7FF)] = value;
 	} else if (address >= 0x410C && address <= 0x41FF) {
-		if (address == 0x4162) {
+		if (address == 0x4162 || (address == 0x4152 && s->bank == 1) || (address == 0x411E && s->bank == 2)) {
 			nesBoardSync(nes);
+		}
+		if (address == 0x4162) {
 			vtSoundControl(&s->sound, nes, value);
 		}
 		if (address == 0x411C) {
@@ -596,7 +629,8 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 		if (address == 0x4169 && (nes->cpu.opcodeSwap & ~OPCODE_SWAP_OFF) && value <= 1) {
 			nes->cpu.opcodeSwap = (uint8_t) ((nes->cpu.opcodeSwap & ~OPCODE_SWAP_OFF) | (value ? OPCODE_SWAP_OFF : 0));
 		}
-		if (address == 0x4112 || address == 0x411C || address == 0x4160 || address == 0x4161) {
+		if (address == 0x4112 || address == 0x411C || address == 0x4160 || address == 0x4161 || address == 0x4152 ||
+			address == 0x411E) {
 			onebusSync(nes);
 		}
 	}
@@ -1106,6 +1140,7 @@ static void onebusReset(struct NES* nes, bool hard) {
 	memset(s, 0, sizeof(*s));
 	s->wiring = (uint8_t) lines(nes);
 	s->isVt32 = vt32(nes);
+	s->bank = (uint8_t) vt369Bank(nes);
 	nes->ram4k = vt09(nes) && nes->cart.wramSize >= 0x3000;
 	nes->internalRom = vt369(nes) && nes->cart.wramSize >= 0x5000;
 	nes->ram8k = vt32Ram(nes);
@@ -1150,6 +1185,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	OB->outer &= 0xC000;
 	OB->wiring = (uint8_t) lines(nes);
 	OB->isVt32 = vt32(nes);
+	OB->bank = (uint8_t) vt369Bank(nes);
 	OB->chrSwap = OB->chrSwap && vt32(nes);
 	nes->ppuReadHook = OB->chrSwap;
 	nes->ram8k = vt32Ram(nes);
@@ -1177,7 +1213,8 @@ static void vt369Screen(struct NES* nes, int* width, int* height) {
 
 static void vt369Cycles(struct NES* nes, int cycles) {
 	struct OneBus* s = OB;
-	vtSoundRun(&s->sound, nes, cycles, (uint32_t) relative(s) << 13);
+	struct VtFlash flash = { (uint32_t) relative(s) << 13, s->bank ? 0x1FFFFFFu : UINT32_MAX, flashHigh(s) << 25 };
+	vtSoundRun(&s->sound, nes, cycles, flash);
 }
 
 static int vt369Quiet(struct NES* nes) {

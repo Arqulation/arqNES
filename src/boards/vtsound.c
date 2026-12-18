@@ -298,8 +298,8 @@ static uint8_t ror(struct VtSound* c, uint8_t v) {
 }
 
 // A byte of the flash through the data bank
-static uint8_t flash(struct NES* nes, uint32_t start, uint32_t address) {
-	return nes->cart.prg[(uint32_t) (((uint64_t) start + address) % nes->cart.prgSize)];
+static uint8_t flash(struct NES* nes, const struct VtFlash* f, uint32_t address) {
+	return nes->cart.prg[(((f->start + address) & f->mask) | f->high) % nes->cart.prgSize];
 }
 
 static uint16_t fetch16(struct VtSound* c, struct NES* nes) {
@@ -308,7 +308,7 @@ static uint16_t fetch16(struct VtSound* c, struct NES* nes) {
 }
 
 // One instruction, or the timer's interrupt; its cycles
-static int step(struct VtSound* c, struct NES* nes, uint32_t start) {
+static int step(struct VtSound* c, struct NES* nes, const struct VtFlash* f) {
 	if (c->irq && !(c->p & I)) {
 		c->irq = false;
 		push(c, nes, (uint8_t) (c->pc >> 8));
@@ -641,11 +641,11 @@ static int step(struct VtSound* c, struct NES* nes, uint32_t start) {
 	case 0xA7: {
 		uint8_t z = rd(c, nes, c->pc++);
 		uint16_t base = (uint16_t) (rd(c, nes, z) | rd(c, nes, (uint8_t) (z + 1)) << 8);
-		setNZ(c, c->a = flash(nes, start, (uint32_t) c->bank << 16 | (uint32_t) (base + c->y)));
+		setNZ(c, c->a = flash(nes, f, (uint32_t) c->bank << 16 | (uint32_t) (base + c->y)));
 		break;
 	}
 	case 0xBF:
-		setNZ(c, c->a = flash(nes, start, ((uint32_t) c->bank << 16 | fetch16(c, nes)) + c->x));
+		setNZ(c, c->a = flash(nes, f, ((uint32_t) c->bank << 16 | fetch16(c, nes)) + c->x));
 		break;
 	case 0x62: {
 		m = rd(c, nes, ea);
@@ -689,7 +689,7 @@ void vtSoundControl(struct VtSound* c, struct NES* nes, uint8_t value) {
 	c->running = run;
 }
 
-void vtSoundRun(struct VtSound* c, struct NES* nes, int count, uint32_t flashStart) {
+void vtSoundRun(struct VtSound* c, struct NES* nes, int count, struct VtFlash window) {
 	cartLevelsStart(nes, count);
 	// Each DAC at a fifth of full scale, as MAME mixes them
 	int32_t level = (c->out[0] + c->out[1]) / 5;
@@ -718,7 +718,7 @@ void vtSoundRun(struct VtSound* c, struct NES* nes, int count, uint32_t flashSta
 			continue;
 		}
 		uint16_t const from = c->pc;
-		int n = step(c, nes, flashStart);
+		int n = step(c, nes, &window);
 		done += (int64_t) n << 16;
 		// A loop back to where it was with the same registers and nothing written runs the same way
 		// again until the timer interrupts it

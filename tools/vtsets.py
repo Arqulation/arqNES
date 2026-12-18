@@ -28,11 +28,14 @@ def variant(machine):
     for soc, console in (('NES_VT32_SOC', 9), ('NES_VT42XX_SOC', 8)):
         if soc + '(' in t or soc + '_PAL(' in t:
             return (0, soc + '_PAL(' in t, 'OPCODE_SWAP_NONE', console, lines)
-    # VT369 chips on one plain flash chip, with the opcode swap their chip switches on at reset
-    if re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)', machine):
+    # VT369 chips on one plain flash chip, with the opcode swap their chip switches on at reset, and
+    # the port that drives the flash's A25 past 32 MB (board/onebus.c vt369Bank()): 1 $4152, 2 $411E
+    vt369 = re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)(_2banks_lexi(300)?)?', machine)
+    if vt369:
         swap = { 'VT369_SOC_INTROM_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT369_SOC_INTROM_SWAP(': 'OPCODE_SWAP_5_6',
             'VT369_SOC_INTROM_ALTSWAP(': 'OPCODE_SWAP_1_4' }
-        return next((0, False, s, 10, 0) for k, s in swap.items() if k in t)
+        bank = 0 if not vt369.group(3) else 2 if vt369.group(4) else 1
+        return next((0, False, s, 10, bank) for k, s in swap.items() if k in t)
     soc = re.search(r'NES_VT02_VT03_SOC(\w*)\(', t)
     if not soc or 'senwld' in t or 'majkon' in t:
         return None
@@ -62,11 +65,14 @@ sets = []
 classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzpp_state': 'ARCADE_SENSOR',
     'nes_vt_ablpinb_state': 'ARCADE_PINBALL', 'nes_vt_tvmjfc_state': 'ARCADE_MAHJONG' }
 controls = []
-# Sets whose ROM MAME rearranges as it loads (an init function) aren't taken
+# Sets whose ROM MAME rearranges as it loads (an init function) aren't taken, but for the flash
+# data lines some boards wire in another order (ArcadeVariant.flashWiring)
+wirings = { 'empty_init': 0, 'init_lxcmcypp': 1 }
 for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+),', src, re.M):
     name, parent, machine, cls, init = m.groups()
-    if init != 'empty_init':
+    if init not in wirings:
         continue
+    wiring = wirings[init]
     loads = roms.get(name, [])
     v = variant(machine)
     if not v or len(loads) != 1 or loads[0][0] != '':
@@ -76,13 +82,16 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
     if int(at, 16) != 0 or size % 0x4000:
         continue
     sub, pal, swap, console, lines = v
+    # One A25 line reaches 64 MB of a bigger chip
+    if console == 10 and lines:
+        size = min(size, 0x4000000)
     if console == 10 and cls != 'vt36x_state':
         continue
     sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, lines, internals.get(name)))
     # Motion sensors on the extra inputs, which MAME feeds changing values
     kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else classes.get(cls, 'ARCADE_BUILT_IN_PADS')
-    if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE':
-        controls.append((name, kind, swap))
+    if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE' or wiring:
+        controls.append((name, kind, swap, wiring))
 print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp, nes_vt09.cpp, nes_vt369_vtunknown.cpp, nes_vt32.cpp')
 print('// and nes_vt42xx.cpp (David Haywood), BSD-3-Clause: their V.R. Technology VT02, VT03, VT09, VT369, VT32')
 print('// and VT42xx sets as NES 2.0 images (mapper 256), the flash as PRG and again as CHR, a VT369\'s')
@@ -120,6 +129,6 @@ for name, parent, crc, size, pal, sub, console, lines, introm in sets:
 print('};')
 print()
 print('static const struct ArcadeVariant vtVariants[] = {')
-for name, kind, swap in controls:
-    print('\t{ "%s", %s, %s },' % (name, kind, swap))
+for name, kind, swap, wiring in controls:
+    print('\t{ "%s", %s, %s, %d },' % (name, kind, swap, wiring))
 print('};')

@@ -22,11 +22,17 @@ struct ArcadeSet {
 	uint16_t first, count;
 };
 
+// A set's controls and opcode swap, and its flash's wiring: 1 a 16-bit flash's data lines in another
+// order, each word's bytes swapped and each nibble's bits reversed
 struct ArcadeVariant {
 	const char* name;
 	int controls;
-	uint8_t opcodeSwap;
+	uint8_t opcodeSwap, flashWiring;
 };
+
+static uint8_t nibblesReversed(uint8_t b) {
+	return (uint8_t) ((b & 0x11) << 3 | (b & 0x22) << 1 | (b & 0x44) >> 1 | (b & 0x88) >> 3);
+}
 
 #include "arcade-sets.inc"
 #include "vt-sets.inc"
@@ -93,6 +99,10 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 	if (found(set, pieces, chips, count) < set->count && set->parent && parentChips) {
 		parent = parentChips(set->parent, &parentCount);
 	}
+	const struct ArcadeVariant* variant = NULL;
+	for (size_t i = 0; pieces == vtPieces && i < sizeof(vtVariants) / sizeof(vtVariants[0]); i++) {
+		variant = strcmp(set->name, vtVariants[i].name) ? variant : &vtVariants[i];
+	}
 	uint8_t* image = calloc(1, 16 + set->size);
 	for (int i = 0; image && i < set->count; i++) {
 		const struct ArcadePiece* p = &pieces[set->first + i];
@@ -102,19 +112,20 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 			free(image);
 			return NULL;
 		}
-		memcpy(image + 16 + p->to, chip->data + p->from, p->size);
+		if (variant && variant->flashWiring == 1 && p->crc == pieces[set->first].crc) {
+			for (uint32_t b = 0; b + 1 < p->size; b += 2) {
+				image[16 + p->to + b] = nibblesReversed(chip->data[p->from + b + 1]);
+				image[16 + p->to + b + 1] = nibblesReversed(chip->data[p->from + b]);
+			}
+		} else {
+			memcpy(image + 16 + p->to, chip->data + p->from, p->size);
+		}
 	}
 	if (image) {
 		memcpy(image, set->header, 16);
 		*imageSize = 16 + set->size;
-		setup->controls = pieces == vtPieces ? ARCADE_BUILT_IN_PADS : ARCADE_PADS;
-		setup->opcodeSwap = OPCODE_SWAP_NONE;
-		for (size_t i = 0; i < sizeof(vtVariants) / sizeof(vtVariants[0]); i++) {
-			if (!strcmp(set->name, vtVariants[i].name)) {
-				setup->controls = vtVariants[i].controls;
-				setup->opcodeSwap = vtVariants[i].opcodeSwap;
-			}
-		}
+		setup->controls = variant ? variant->controls : pieces == vtPieces ? ARCADE_BUILT_IN_PADS : ARCADE_PADS;
+		setup->opcodeSwap = variant ? variant->opcodeSwap : OPCODE_SWAP_NONE;
 	}
 	return image;
 }

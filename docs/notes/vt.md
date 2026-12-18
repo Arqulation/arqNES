@@ -135,7 +135,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   of 4 bits, and with the tables, $201D bit 2 clear and $201C bit 4 set they're 4 bits from 32-byte
   tiles. The first sprite drawn on a pixel wins; none are dropped. Pattern data starts at
   $2022-$2023 x 8 KB. In high resolution 64 sprites of 8 bytes (Y, tile low/high, size and depth,
-  palette, X), 4-32 pixels each way.
+  palette, X), 4-32 pixels each way. Writing a page to $4201 copies 512 bytes from it into the
+  whole OAM; menus in high resolution load their sprites only that way (MAME does the same and
+  marks it unconfirmed).
 
 ### Sound CPU
 

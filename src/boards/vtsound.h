@@ -28,8 +28,12 @@ struct VtSound {
 void vtSoundControl(struct VtSound*, struct NES*, uint8_t value);
 // The CPU wrote what the sound CPU reads, so a loop it waits in may not be idle
 void vtSoundWake(struct VtSound*);
-// The CPU's cycles passed, with its level over them for Board.audioSum; its data bank reads the flash
-// from flashStart
-void vtSoundRun(struct VtSound*, struct NES*, int cycles, uint32_t flashStart);
+// Where the sound CPU's data bank reads the flash: from start, within the window mask leaves, past high
+struct VtFlash {
+	uint32_t start, mask, high;
+};
+
+// The CPU's cycles passed, with its level over them for Board.audioSum
+void vtSoundRun(struct VtSound*, struct NES*, int cycles, struct VtFlash window);
 
 #endif
