@@ -65,18 +65,18 @@ sets = []
 classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzpp_state': 'ARCADE_SENSOR',
     'nes_vt_ablpinb_state': 'ARCADE_PINBALL', 'nes_vt_tvmjfc_state': 'ARCADE_MAHJONG' }
 controls = []
-# Sets whose ROM MAME rearranges as it loads (an init function) aren't taken, but for the flash
-# data lines some boards wire in another order (ArcadeVariant.flashWiring)
-wirings = { 'empty_init': 0, 'init_lxcmcypp': 1 }
+# Sets whose ROM MAME rearranges as it loads (an init function, a byte-swapped load) aren't taken, but
+# for the boards that wire the flash's address or data lines in another order (ArcadeVariant.flashWiring)
+wirings = { ('empty_init', ''): 0, ('init_lxcmcypp', ''): 1, ('init_g9_666', ''): 2, ('init_rfcp168', ''): 3,
+    ('init_hhgc319', ''): 4, ('init_bl339', ''): 5, ('init_gamezn2', '16_WORD_SWAP'): 6, ('init_protpp', ''): 7,
+    ('init_hs36in1', ''): 8 }
 for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+),', src, re.M):
     name, parent, machine, cls, init = m.groups()
-    if init not in wirings:
-        continue
-    wiring = wirings[init]
     loads = roms.get(name, [])
     v = variant(machine)
-    if not v or len(loads) != 1 or loads[0][0] != '':
+    if not v or len(loads) != 1 or (init, loads[0][0]) not in wirings:
         continue
+    wiring = wirings[(init, loads[0][0])]
     _, at, size, crc = loads[0]
     size = int(size, 16)
     if int(at, 16) != 0 or size % 0x4000:

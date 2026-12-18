@@ -22,16 +22,55 @@ struct ArcadeSet {
 	uint16_t first, count;
 };
 
-// A set's controls and opcode swap, and its flash's wiring: 1 a 16-bit flash's data lines in another
-// order, each word's bytes swapped and each nibble's bits reversed
+// A set's controls and opcode swap, and its board's flash wiring (flashWirings, 0 straight)
 struct ArcadeVariant {
 	const char* name;
 	int controls;
 	uint8_t opcodeSwap, flashWiring;
 };
 
-static uint8_t nibblesReversed(uint8_t b) {
-	return (uint8_t) ((b & 0x11) << 3 | (b & 0x22) << 1 | (b & 0x44) >> 1 | (b & 0x88) >> 3);
+// How a board wires its flash: the flash address pin each moved CPU address line reaches, and the
+// flash data bit each CPU data line reaches (an 8-bit flash's bits as two bytes of a word)
+static const struct {
+	uint8_t address[10][2];
+	uint8_t data[16];
+} flashWirings[] = {
+	{ { { 0 } }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 } },
+	{ { { 0 } }, { 11, 10, 9, 8, 15, 14, 13, 12, 3, 2, 1, 0, 7, 6, 5, 4 } },
+	{ { { 0 } }, { 0, 9, 10, 3, 4, 5, 6, 7, 8, 1, 2, 11, 12, 13, 14, 15 } },
+	{ { { 12, 13 }, { 13, 12 }, { 14, 15 }, { 15, 14 } }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 } },
+	{ { { 12, 13 }, { 13, 12 }, { 14, 15 }, { 15, 14 }, { 19, 22 }, { 22, 19 }, { 9, 10 }, { 10, 9 }, { 3, 4 }, { 4, 3 } },
+		{ 0, 1, 10, 11, 4, 12, 13, 7, 8, 9, 2, 3, 5, 6, 14, 15 } },
+	{ { { 12, 13 }, { 13, 12 }, { 14, 15 }, { 15, 14 }, { 10, 11 }, { 11, 10 }, { 2, 3 }, { 3, 2 } },
+		{ 0, 8, 9, 11, 12, 5, 6, 14, 1, 2, 10, 3, 4, 13, 7, 15 } },
+	{ { { 0 } }, { 9, 8, 10, 11, 12, 13, 14, 15, 1, 0, 2, 3, 4, 5, 6, 7 } },
+	{ { { 0 } }, { 4, 6, 5, 7, 0, 2, 1, 3, 12, 14, 13, 15, 8, 10, 9, 11 } },
+	{ { { 7, 14 }, { 14, 7 }, { 9, 13 }, { 13, 8 }, { 8, 9 }, { 10, 12 }, { 12, 10 } },
+		{ 0, 2, 1, 3, 5, 4, 6, 7, 8, 10, 9, 11, 13, 12, 14, 15 } },
+};
+
+static void wireFlash(int wiring, uint8_t* to, const uint8_t* from, uint32_t size) {
+	uint16_t low[256] = { 0 }, high[256] = { 0 };
+	for (int v = 0; v < 256; v++) {
+		for (int bit = 0; bit < 16; bit++) {
+			int source = flashWirings[wiring].data[bit];
+			uint16_t* table = source < 8 ? low : high;
+			table[v] |= (uint16_t) (((v >> (source & 7)) & 1) << bit);
+		}
+	}
+	uint32_t moved = 0;
+	for (int i = 0; i < 10 && flashWirings[wiring].address[i][0]; i++) {
+		moved |= 1u << flashWirings[wiring].address[i][0];
+	}
+	for (uint32_t b = 0; b + 1 < size; b += 2) {
+		uint32_t at = b & ~moved;
+		for (int i = 0; i < 10 && flashWirings[wiring].address[i][0]; i++) {
+			at |= (b >> flashWirings[wiring].address[i][1] & 1) << flashWirings[wiring].address[i][0];
+		}
+		uint16_t word = (uint16_t) (low[from[b]] | high[from[b + 1]]);
+		to[at] = (uint8_t) word;
+		to[at + 1] = (uint8_t) (word >> 8);
+	}
 }
 
 #include "arcade-sets.inc"
@@ -112,11 +151,8 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 			free(image);
 			return NULL;
 		}
-		if (variant && variant->flashWiring == 1 && p->crc == pieces[set->first].crc) {
-			for (uint32_t b = 0; b + 1 < p->size; b += 2) {
-				image[16 + p->to + b] = nibblesReversed(chip->data[p->from + b + 1]);
-				image[16 + p->to + b + 1] = nibblesReversed(chip->data[p->from + b]);
-			}
+		if (variant && variant->flashWiring && p->crc == pieces[set->first].crc) {
+			wireFlash(variant->flashWiring, image + 16 + p->to, chip->data + p->from, p->size);
 		} else {
 			memcpy(image + 16 + p->to, chip->data + p->from, p->size);
 		}

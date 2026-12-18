@@ -198,6 +198,14 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - $4106 bit 1 maps all four name tables to the page in bit 0 for reads only; writes still go to
   vertical (bit 0 clear) or horizontal mirroring.
 
+## Flash wiring
+
+- Some boards wire the flash's address or data lines to the chip in another order (an 8-bit flash's
+  data bits permuted, a 16-bit one's bytes swapped, pairs or rings of address lines exchanged). MAME
+  rearranges those dumps as it loads them. arqNES keeps each board's wiring as the flash pin each
+  moved CPU address line reaches and the flash bit each CPU data line reads, and builds the image in
+  the CPU's order; each wiring gives the same bytes as MAME's load.
+
 ## Power-on and controls
 
 - The chip's SDK sample reads RAM it never wrote and expects it zero, as MAME starts it.
@@ -217,5 +225,5 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
 - VT369: the name tables of two bytes a tile; sets on banked or serial flash.
-- Sets MAME rearranges as it loads, or maps with RAM in the graphics space, and one whose TV part
-  reads its handheld through $4017 in a way MAME doesn't know either.
+- Sets MAME maps with RAM in the graphics space, and one whose TV part reads its handheld through
+  $4017 in a way MAME doesn't know either.
