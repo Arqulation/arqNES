@@ -264,6 +264,8 @@ struct Board {
 	// With ppuReadHook set and watchPpuBus not: the board reads the PPU's fetches through ppuRead, and
 	// while rendering is off is shown the bus (v, as the CPU moves it) as a watching board is
 	bool busShownBlank;
+	// OAM keeps sprite attribute bits 2-4, which a 2C02 doesn't store (the VT chips' extra pattern bank bits)
+	bool oamAttributeBits;
 	// Reads of the PPU's pattern and name tables, for boards that change data as it's fetched
 	uint8_t (*ppuRead)(struct NES*, uint16_t address);
 	void (*cpuCycle)(struct NES*);

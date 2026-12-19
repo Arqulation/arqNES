@@ -1079,7 +1079,7 @@ void ppuWriteRegister(struct NES* nes, uint16_t address, uint8_t value, uint8_t 
 		break;
 	case 4:
 		if ((ppu->scanline >= 240 && ppu->scanline < preLine(nes) && rendering(ppu)) || !rendering(ppu)) {
-			if ((ppu->oamAddr & 3) == 2) {
+			if ((ppu->oamAddr & 3) == 2 && !nes->board->oamAttributeBits) {
 				value &= 0xE3;
 			}
 			ppu->oam[ppu->oamAddr++] = value;

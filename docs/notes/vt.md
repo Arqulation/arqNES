@@ -66,6 +66,7 @@ taken from either.
   the low byte is an NES colour.
 - Extended banks: the pattern bank is shifted up 3 bits and the low 3 come from the attribute (and
   $4106 bit 0 or $2018 bit 3) for the background, OAM attribute bits 2-4 for sprites.
+- OAM keeps attribute bits 2-4, which a 2C02 doesn't store, through $2004 and the OAM DMA.
 - arqNES draws a line again once the PPU has finished it, from the scroll and registers at its start;
   the PPU's own pass still makes the fetches and sprite 0 hits.
 - 12-bit colours to RGB from NewRisingSun's measurements of the chip (as in MAME's VT03 palette).

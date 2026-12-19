@@ -2436,7 +2436,7 @@ bool fastOamWriteAhead(struct NES* nes, uint8_t value) {
 		return false;
 	}
 	setBusAt(ppu, value, 0xFF, ppu->dots + ticks / nes->ppuPeriod);
-	if ((ppu->oamAddr & 3) == 2) {
+	if ((ppu->oamAddr & 3) == 2 && !nes->board->oamAttributeBits) {
 		value &= 0xE3;
 	}
 	ppu->oam[ppu->oamAddr++] = value;
@@ -2564,7 +2564,7 @@ void fastWriteRegister(struct NES* nes, uint16_t address, uint8_t value, uint8_t
 		if (rendering(ppu) && (ppu->scanline < 240 || ppu->scanline == preLine(nes))) {
 			ppu->oamAddr = (ppu->oamAddr + 4) & 0xFC;
 		} else {
-			if ((ppu->oamAddr & 3) == 2) {
+			if ((ppu->oamAddr & 3) == 2 && !nes->board->oamAttributeBits) {
 				value &= 0xE3;
 			}
 			ppu->oam[ppu->oamAddr++] = value;
