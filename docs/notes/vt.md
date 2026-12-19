@@ -283,6 +283,11 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   arqNES gives them X, Y and L, which then aren't turbo buttons.
 - One set's pad reports Up and Down where an NES pad's A and B report, and A and B where Up and Down
   do.
+- One TV unit reads its handheld's keypad as a Family BASIC keyboard ($4016 bit 0 resets to row 0,
+  bit 1 picks the column, $4017 bits 1-4 low for keys down, 10 rows). Its games test 10 matrix
+  positions: up 56, down 30, left 24, right 27, OK 62, pause 0, and actions 29, 53, 61 and 69 (row * 8
+  + column, Family BASIC order). arqNES puts them on the pad: OK on A, pause on Start, the actions on B,
+  Y, L and X; which handheld button is which isn't known. A keyboard works too.
 - $4114-$4115 and $411A-$411B are an RS-232 port, which MAME names but doesn't run and no set needs.
 - MAME's VT DMC fetches read 0, so its DMC is silent; arqNES fetches the bytes, and sets that play
   sampled music or voices sound where MAME's don't.
@@ -297,5 +302,4 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   sound board's MCU sends at boot through a port handshake. One dump has a stuck address line (each
   even byte repeats the odd one).
 - A set with 64 KB of RAM on the bus, an HD44780 text LCD on $410E-$410F and a touch pad read as a
-  serial ADC through $410F and $4016, and one whose TV part reads its handheld through $4017 in a way
-  MAME doesn't know either.
+  serial ADC through $410F and $4016.

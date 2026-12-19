@@ -1545,11 +1545,12 @@ static void readDevices(void) {
 	in->padsEndLow = arcadeSetup.controls != ARCADE_PADS;
 	if (arcadeSetup.controls > ARCADE_BUILT_IN_PADS) {
 		static const uint8_t controls[] = { EXPANSION_NONE, EXPANSION_NONE, EXPANSION_VT_SENSOR, EXPANSION_VT_PINBALL,
-			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES, EXPANSION_NONE };
+			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES, EXPANSION_NONE,
+			EXPANSION_VT_KEYPAD };
 		in->expansion = controls[arcadeSetup.controls];
 	}
 	extraButtons = arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_BUTTONS
-		|| arcadeSetup.controls == ARCADE_SWITCHES;
+		|| arcadeSetup.controls == ARCADE_SWITCHES || arcadeSetup.controls == ARCADE_KEYPAD;
 	nes.extraButtons = 0;
 	if (extraButtons) {
 		static const unsigned ids[3] = { RETRO_DEVICE_ID_JOYPAD_X, RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_L };
@@ -1888,7 +1889,7 @@ void retro_run(void) {
 		return;
 	}
 	if (nes.board == &boardYuxing || nes.input.expansion == EXPANSION_KEYBOARD
-		|| nes.input.expansion == EXPANSION_VT_MAHJONG) {
+		|| nes.input.expansion == EXPANSION_VT_MAHJONG || nes.input.expansion == EXPANSION_VT_KEYPAD) {
 		memset(nes.keys, 0, sizeof(nes.keys));
 		for (unsigned key = 1; key < RETROK_LAST; key++) {
 			if (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, key)) {

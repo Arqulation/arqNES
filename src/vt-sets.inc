@@ -822,6 +822,7 @@ static const struct ArcadeVariant vtVariants[] = {
 	{ "timetp36", ARCADE_SWITCHES, OPCODE_SWAP_NONE, 0 },
 	{ "timetp7", ARCADE_SWITCHES, OPCODE_SWAP_NONE, 0 },
 	{ "majgnc", ARCADE_BUTTONS, OPCODE_SWAP_NONE, 0 },
+	{ "lg600fr", ARCADE_KEYPAD, OPCODE_SWAP_NONE, 0 },
 	{ "vsmaxx17", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 0 },
 	{ "vsmax25v", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 0 },
 	{ "polmega", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 0 },

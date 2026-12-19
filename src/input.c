@@ -186,6 +186,25 @@ uint8_t inputExtraPins(struct NES* nes, int port) {
 	return 0;
 }
 
+// A plug-and-play handheld's keypad, read through a Family BASIC keyboard's matrix (key = row * 8 +
+// column): directions, OK (A), pause (Start) and four action keys (B, X, Y, L)
+static bool vtKeypad(struct NES* nes, int key) {
+	uint8_t pad = nes->pads[0], extra = nes->extraButtons;
+	switch (key) {
+	case 0: return pad & 0x08;
+	case 24: return pad & 0x40;
+	case 27: return pad & 0x80;
+	case 29: return pad & 0x02;
+	case 30: return pad & 0x20;
+	case 53: return extra & 2;
+	case 56: return pad & 0x10;
+	case 61: return extra & 4;
+	case 62: return pad & 0x01;
+	case 69: return extra & 1;
+	}
+	return false;
+}
+
 // The VT pinball's plunger, pulled back by Down: low for as many reads as it's pulled (128 at most),
 // then high for 5
 static uint8_t vtPlunger(struct NES* nes) {
@@ -276,6 +295,7 @@ uint8_t inputBits(struct NES* nes, int port) {
 		}
 		break;
 	case EXPANSION_KEYBOARD:
+	case EXPANSION_VT_KEYPAD:
 		if (port && st->keyboardEnable) {
 			bits |= 0x1E;
 			if (st->keyboardRow < 9) {
@@ -296,7 +316,8 @@ uint8_t inputBits(struct NES* nes, int port) {
 				const uint16_t* keys = &matrix[st->keyboardRow][st->keyboardColumn ? 4 : 0];
 				for (int i = 0; i < 4; i++) {
 					uint16_t key = keys[i];
-					if ((nes->keys[key >> 3] >> (key & 7)) & 1) {
+					if (((nes->keys[key >> 3] >> (key & 7)) & 1)
+						|| (in->expansion == EXPANSION_VT_KEYPAD && vtKeypad(nes, st->keyboardRow * 8 + (st->keyboardColumn ? 4 : 0) + i))) {
 						bits &= ~(0x10 >> i);
 					}
 				}
@@ -359,7 +380,7 @@ void inputWrite(struct NES* nes, uint8_t value) {
 			nes->dual->vsRamAccess = !(value & 2);
 		}
 	}
-	if (nes->input.expansion == EXPANSION_KEYBOARD) {
+	if (nes->input.expansion == EXPANSION_KEYBOARD || nes->input.expansion == EXPANSION_VT_KEYPAD) {
 		if (value & 1) {
 			st->keyboardRow = 0;
 			st->keyboardColumn = false;

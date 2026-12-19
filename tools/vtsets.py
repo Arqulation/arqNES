@@ -94,6 +94,7 @@ serials['rd5_240'] = serials['gtct885']
 sets = []
 # Sets with their own controls, by MAME's driver class: the wireless sensors, pinball, mahjong panel
 classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzpp_state': 'ARCADE_SENSOR',
+    'nes_vt_waixing_alt_lg600fr_state': 'ARCADE_KEYPAD',
     'nes_vt_ablpinb_state': 'ARCADE_PINBALL', 'nes_vt_tvmjfc_state': 'ARCADE_MAHJONG' }
 # Input layouts with buttons or switches on the extra inputs, or the pad's bits in another order
 layouts = { 'majgnc': 'ARCADE_BUTTONS', 'timetp36': 'ARCADE_SWITCHES', 'lxnoddy': 'ARCADE_UP_DOWN_FIRST' }
