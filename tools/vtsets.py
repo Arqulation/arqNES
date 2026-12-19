@@ -95,6 +95,8 @@ sets = []
 # Sets with their own controls, by MAME's driver class: the wireless sensors, pinball, mahjong panel
 classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzpp_state': 'ARCADE_SENSOR',
     'nes_vt_ablpinb_state': 'ARCADE_PINBALL', 'nes_vt_tvmjfc_state': 'ARCADE_MAHJONG' }
+# Input layouts with buttons or switches on the extra inputs
+layouts = { 'majgnc': 'ARCADE_BUTTONS', 'timetp36': 'ARCADE_SWITCHES' }
 controls = []
 # Sets whose ROM MAME rearranges as it loads (an init function, a byte-swapped load) aren't taken, but
 # for the boards that wire the flash's address or data lines in another order (ArcadeVariant.flashWiring)
@@ -102,8 +104,8 @@ wirings = { ('empty_init', ''): 0, ('init_lxcmcypp', ''): 1, ('init_g9_666', '')
     ('init_hhgc319', ''): 4, ('init_bl339', ''): 5, ('init_gamezn2', '16_WORD_SWAP'): 6, ('init_protpp', ''): 7,
     ('init_hs36in1', ''): 8, ('init_s10fake', ''): 2, ('init_f5_620', ''): 9, ('init_tui240', ''): 10,
     ('init_dgun2572', ''): 11 }
-for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+),', src, re.M):
-    name, parent, machine, cls, init = m.groups()
+for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+),\s*(\w+),\s*(\w+),', src, re.M):
+    name, parent, machine, layout, cls, init = m.groups()
     loads = roms.get(name, [])
     v = variant(machine)
     if not v or len(loads) != 1 or (init, loads[0][0]) not in wirings:
@@ -133,7 +135,7 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
     sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, lines, internals.get(name),
         serial, ram, start))
     # Motion sensors on the extra inputs, which MAME feeds changing values
-    kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else classes.get(cls, 'ARCADE_BUILT_IN_PADS')
+    kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else layouts.get(layout, classes.get(cls, 'ARCADE_BUILT_IN_PADS'))
     if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE' or wiring:
         controls.append((name, kind, swap, wiring))
 print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp, nes_vt09.cpp, nes_vt369_vtunknown.cpp, nes_vt32.cpp')

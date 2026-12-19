@@ -360,7 +360,7 @@ enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE }
 // The VT sets' own controls come in as expansions: wireless sensors, pinball, a mahjong panel, motion
 // sensors on the chip's extra inputs
 enum { EXPANSION_NONE, EXPANSION_HORI, EXPANSION_PADDLE, EXPANSION_MAT, EXPANSION_KEYBOARD, EXPANSION_VT_SENSOR,
-	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION };
+	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES };
 
 // What the frontend plugged in and holds: players 3 and 4 (pads), the Zapper's aim (-1 off the
 // screen), the paddle's button, the Power Pad's 12 buttons
@@ -481,6 +481,8 @@ struct NES {
 	// whether the game has looked at them
 	int jumper;
 	bool hasJumper;
+	// Buttons beyond a pad's eight, for the plug-and-play sets that have them: bit 0 X, 1 Y, 2 L
+	uint8_t extraButtons;
 
 	// Options that leave the hardware behind. Overclocking adds overclockLines lines each frame, in
 	// vblank or after the picture (overclockPostRender): the PPU repeats an idle line that many times
@@ -620,6 +622,8 @@ static inline uint8_t* nesRam(struct NES* nes, uint16_t address) {
 }
 // Bits MAME leaves to chance on the VT sets' controls, from the cycle count so a state replays them
 uint8_t inputNoise(struct NES*);
+// The VT chips' extra input pins: 0-7 at $410E (port 0), 8-15 at $410F
+uint8_t inputExtraPins(struct NES*, int port);
 uint8_t vsProtectionRead(struct NES*, uint16_t address);
 void inputWrite(struct NES*, uint8_t value);
 

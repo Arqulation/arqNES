@@ -1279,6 +1279,8 @@ static void readInputOptions(void) {
 	expansion = optionChoice(environ_cb, "arq_nes_expansion", expansionChoices, 5, AUTO);
 }
 
+static bool extraButtons;
+
 static uint8_t readPad(unsigned port) {
 	// NES bits: A, B, Select, Start, Up, Down, Left, Right
 	static const unsigned ids[8] = {
@@ -1291,8 +1293,9 @@ static uint8_t readPad(unsigned port) {
 			pad |= 1 << i;
 		}
 	}
-	// Turbo A and B: held for the first half of each period, up to 15 frames
-	if (turboPeriod && turboFrame % (unsigned) turboPeriod < (unsigned) (turboPeriod / 2 < 15 ? turboPeriod / 2 : 15)) {
+	// Turbo A and B: held for the first half of each period, up to 15 frames (X and Y are a set's own
+	// buttons on the sets with more)
+	if (turboPeriod && !extraButtons && turboFrame % (unsigned) turboPeriod < (unsigned) (turboPeriod / 2 < 15 ? turboPeriod / 2 : 15)) {
 		if (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X)) {
 			pad |= 0x01;
 		}
@@ -1530,8 +1533,17 @@ static void readDevices(void) {
 	in->padsEndLow = arcadeSetup.controls != ARCADE_PADS;
 	if (arcadeSetup.controls > ARCADE_BUILT_IN_PADS) {
 		static const uint8_t controls[] = { EXPANSION_NONE, EXPANSION_NONE, EXPANSION_VT_SENSOR, EXPANSION_VT_PINBALL,
-			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION };
+			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES };
 		in->expansion = controls[arcadeSetup.controls];
+	}
+	extraButtons = arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_BUTTONS
+		|| arcadeSetup.controls == ARCADE_SWITCHES;
+	nes.extraButtons = 0;
+	if (extraButtons) {
+		static const unsigned ids[3] = { RETRO_DEVICE_ID_JOYPAD_X, RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_L };
+		for (int i = 0; i < 3; i++) {
+			nes.extraButtons |= (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, ids[i]) != 0) << i;
+		}
 	}
 	for (unsigned port = 0; port < 2; port++) {
 		nes.pads[port] = in->device[port] == DEVICE_PAD ? readPad(port) : 0;

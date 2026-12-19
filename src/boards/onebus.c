@@ -1390,6 +1390,9 @@ static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 	if (address == 0x4119) {
 		return nes->region == REGION_NTSC || vt32(nes) ? 0 : 0x18;
 	}
+	if (address == 0x410E || address == 0x410F) {
+		return inputExtraPins(nes, address & 1);
+	}
 	// A VT32's latches and random byte; MAME's VT32 and VT42xx read 0 from the rest (the cartridge switches
 	// on $412C-$412D among them)
 	if (lines(nes) && address >= 0x4020 && address < 0x6000) {
@@ -1403,10 +1406,6 @@ static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 			return 0x04;
 		}
 		return vt32(nes) && address == 0x414A ? inputNoise(nes) : 0;
-	}
-	// Motion sensors on the last two extra inputs
-	if (address == 0x410F && nes->input.expansion == EXPANSION_VT_MOTION) {
-		return inputNoise(nes);
 	}
 	return vt369(nes) ? vt369Read(nes, address) : nes->cpu.openBus;
 }

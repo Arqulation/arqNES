@@ -164,6 +164,24 @@ uint8_t inputNoise(struct NES* nes) {
 	return (uint8_t) ((z ^ (z >> 31)) >> 24);
 }
 
+uint8_t inputExtraPins(struct NES* nes, int port) {
+	uint8_t b = nes->extraButtons;
+	switch (nes->input.expansion) {
+	case EXPANSION_VT_PINBALL:
+		// Nudge (X) on pin 15
+		return port && (b & 1) ? 0x80 : 0;
+	case EXPANSION_VT_BUTTONS:
+		// Buttons 3, 5 and 4 (X, L, Y) on pins 12, 14 and 15, low when pressed; the other pins high
+		return port ? (uint8_t) ~((b & 1) << 4 | (b & 4) << 4 | (b & 2) << 6) : 0xFF;
+	case EXPANSION_VT_SWITCHES:
+		// X on pin 0, low when pressed; switches on pins 1-7 (difficulty normal)
+		return port ? 0 : (uint8_t) (0xDE | !(b & 1));
+	case EXPANSION_VT_MOTION:
+		return port ? inputNoise(nes) : 0;
+	}
+	return 0;
+}
+
 // The VT pinball's plunger, pulled back by Down: low for as many reads as it's pulled (128 at most),
 // then high for 5
 static uint8_t vtPlunger(struct NES* nes) {
