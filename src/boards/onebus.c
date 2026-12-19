@@ -1728,7 +1728,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 		STATE_BOOL(struct OneBus, text.enable), STATE_BOOL(struct OneBus, text.read) };
 	stateBools(OB, bools, sizeof(bools) / sizeof(bools[0]));
 	struct VtSound* c = &OB->sound;
-	c->turn = c->turn < 2 ? 2 : c->turn > 0x1000 ? 0x1000 : c->turn;
+	c->turn = c->turn <= 0 && !c->idle ? 0 : c->turn < 2 ? 2 : c->turn > 0x1000 ? 0x1000 : c->turn;
 	c->since = c->since < 0 ? 0 : c->since > 0x1000 ? 0x1000 : c->since;
 	c->ahead = c->ahead < 0 ? 0 : c->ahead > 0x1000 << 16 ? 0x1000 << 16 : c->ahead;
 	c->timer = c->timer < 0 ? 0 : c->timer > 21477272 ? 21477272 : c->timer;
@@ -1738,7 +1738,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	OB->isVt32 = vt32(nes);
 	OB->bank = (uint8_t) vt369Bank(nes);
 	OB->protection = (uint8_t) vt369Protection(nes);
-	nes->frameNmi = vt369Lcd(nes) && (OB->r2050 & 1) && !nes->ppu.vblank;
+	nes->frameNmi = nes->frameNmi && vt369Lcd(nes);
 	OB->chip.command &= 0xFFFFF;
 	OB->chip.late = OB->chip.late <= 2 ? OB->chip.late : 0;
 	OB->ee.address &= 0x1FF;
