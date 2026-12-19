@@ -32,14 +32,14 @@ def variant(machine):
     # VT369 chips on one plain flash chip, with the opcode swap their chip switches on at reset, and
     # the port that drives the flash's lines past 32 MB (board/onebus.c vt369Bank()): 1 $4152 on A25,
     # 2 $411E on A25, 3 $41E6 on A25-A26; or a protection chip on its ports, 5 $4152-$4153, 6 $414A-$414B,
-    # 10 as 6 with a 24C04 EEPROM on $4152-$4153
+    # 9 the serial ROM as 7 with an ILI9335 LCD on the GPIO pins, 10 as 6 with a 24C04 EEPROM on $4152-$4153
     vt369 = re.fullmatch(r'vt36x(_swap|_altswap)?_(512kb|1mb|2mb|4mb|8mb|16mb|32mb)(_2banks_lexi(300)?|_4banks_red5mam|'
-        r'_tetrtin|_lxcap|_pixel|_otrail|_gtct885|_sdcard)?', machine)
+        r'_tetrtin|_lxcap|_pixel|_otrail|_gtct885|_sdcard|_36pcase)?', machine)
     if vt369:
         swap = { 'VT369_SOC_INTROM_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT369_SOC_INTROM_SWAP(': 'OPCODE_SWAP_5_6',
             'VT369_SOC_INTROM_ALTSWAP(': 'OPCODE_SWAP_1_4' }
         bank = { None: 0, '_sdcard': 0, '_4banks_red5mam': 3, '_tetrtin': 5, '_lxcap': 5, '_pixel': 6, '_otrail': 10,
-            '_gtct885': 7 }.get(vt369.group(3),
+            '_gtct885': 7, '_36pcase': 9 }.get(vt369.group(3),
             2 if vt369.group(4) else 1)
         return next((0, False, s, 10, bank) for k, s in swap.items() if k in t)
     # The chips with $4FFx registers: a VT369's video without its internal ROM, swapping other opcode bits
@@ -121,15 +121,17 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*\w+,
         'vt36x_gtct885_state', 'vt4ffx_goretrop_state'):
         continue
     # A serial ROM board needs the ROM's dump
-    serial = serials.get(name) if console == 10 and lines in (7, 8) else None
-    if console == 10 and lines in (7, 8) and serial is None:
+    serial = serials.get(name) if console == 10 and lines in (7, 8, 9) else None
+    if console == 10 and lines in (7, 8, 9) and serial is None:
         continue
+    # The byte of the serial ROM's dump its reads start from
+    start = int(re.search(r'set_read_start_byte\((\d+)\)', machineText(machine)).group(1)) if 'set_read_start_byte(' in machineText(machine) else 0
     # 8 KB of RAM on a VT03's bus at 20 MB, as CHR RAM
     addrmap = re.search(r'set_addrmap\(AS_PROGRAM, &\w+::(\w+)\)', machineText(machine))
     ram = bool(addrmap) and re.search(r'void \w+::%s\(address_map &map\)\s*\{[^}]*map\(0x1400000, 0x1401fff\)\.ram\(\)'
         % addrmap.group(1), src) is not None
     sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, lines, internals.get(name),
-        serial, ram))
+        serial, ram, start))
     # Motion sensors on the extra inputs, which MAME feeds changing values
     kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else classes.get(cls, 'ARCADE_BUILT_IN_PADS')
     if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE' or wiring:
@@ -146,7 +148,7 @@ for s in sets:
     if s[8] is not None:
         print('\t{ 0x%08X, 0x00000, 0x001000, 0x%06X },' % (s[8], 2 * s[3]))
     if s[9] is not None:
-        print('\t{ 0x%08X, 0x00000, 0x000100, 0x%06X },' % (s[9], 2 * s[3] + 0x1000))
+        print('\t{ 0x%08X, 0x%05X, 0x%06X, 0x%06X },' % (s[9], s[11], 0x100 - s[11], 2 * s[3] + 0x1000))
 print('};')
 print()
 print('static const struct ArcadeSet vtSets[] = {')
@@ -159,7 +161,7 @@ def romSize(size, unit):
         return n & 0xFF, n >> 8
     assert size & (size - 1) == 0
     return (size.bit_length() - 1) << 2, 0xF
-for name, parent, crc, size, pal, sub, console, lines, introm, serial, ram in sets:
+for name, parent, crc, size, pal, sub, console, lines, introm, serial, ram, start in sets:
     (prg, prgHigh), (chr_, chrHigh) = romSize(size, 0x4000), romSize(size, 0x2000)
     # A VT32's 32 KB of work RAM (8 KB of CPU RAM and the extended palette among it) and 8 KB of CHR RAM
     vt32 = console == 9

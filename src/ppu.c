@@ -1138,7 +1138,7 @@ int ppuQuietDots(const struct NES* nes) {
 }
 
 bool ppuNmiOutput(const struct NES* nes) {
-	return nes->ppu.nmiEnabled && nes->ppu.vblank;
+	return (nes->ppu.nmiEnabled || nes->frameNmi) && nes->ppu.vblank;
 }
 
 void ppuReset(struct NES* nes, bool hard) {

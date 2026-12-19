@@ -137,6 +137,11 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - An 8-pin serial ROM of 256 bytes: with its select low it takes an 8-bit command and after $20 or $30
   shifts out its bytes from the first, a bit a rising clock. The menus copy it to RAM and run it.
   arqNES carries its dump as misc ROM after the internal ROM's 4 KB.
+- One board with a serial ROM drives an ILI9335 LCD controller from the GPIO ports and takes the
+  panel's frame signal as an NMI each vertical blank while $2050 bit 0 is set, whatever $2000 bit 7
+  says. Its chip answers command $10 with one byte for the parameter after it (start, command, 8
+  clocks, parameter, 8 clocks out). Only the answers to the four parameters its menu sends are known,
+  from MAME's table of observed values; the chip's function isn't (byte 13's high nibble 9).
 - $4034 also sets the new DMA's low source byte to its top four bits unless $201D bit 0 is set.
 - With $2010 bit 7 set the palette's two halves are 15-bit RGB (blue in bits 0-4, red in 10-14).
 
@@ -160,6 +165,10 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   palette, X), 4-32 pixels each way. Writing a page to $4201 copies 512 bytes from it into the
   whole OAM; menus in high resolution load their sprites only that way (MAME does the same and
   marks it unconfirmed).
+- $201C = $12 with $201D = $09, $201E = $0F, $2020 bit 4 and $2022 = $08: name tables of two bytes a
+  tile (a 12-bit tile, 64 bytes a row in one 2 KB table, the vertical table 30 rows further), no
+  attributes, $2000's pattern table bit adding 256 tiles. The combination is from the one set that
+  uses it, the meaning from MAME's drawing of it.
 
 ### Sound CPU
 
@@ -267,14 +276,12 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 
 - $410D-$410F extra I/O beyond the motion sensors: the pinball's nudge, two sets' extra buttons and
   DIP switches. One set's pad wired in another bit order. The RS232 port.
-- VT369: the name tables of two bytes a tile; sets on banked or serial flash. Whatever the EEPROM
-  board drives with $4153 writes (sound, MAME guesses).
+- VT369: sets on banked or serial flash. Whatever the EEPROM board drives with $4153 writes (sound,
+  MAME guesses).
 - Sets that need a chip's contents nobody has dumped: an 8-pin chip a menu calls into (MAME's stand-in
   doesn't fit it), an I2C chip at $70 whose 60 bytes the menu copies to RAM and runs, the program a
   sound board's MCU sends at boot through a port handshake. One dump has a stuck address line (each
   even byte repeats the odd one).
-- One set's LCD controller is an ILI9335 on the GPIO pins, its frame signal an NMI, but its menu also
-  needs answers to a protection chip command that only MAME's table of four observed values gives.
 - A set with 64 KB of RAM on the bus, an HD44780 text LCD on $410E-$410F and a touch pad read as a
   serial ADC through $410F and $4016, and one whose TV part reads its handheld through $4017 in a way
   MAME doesn't know either.

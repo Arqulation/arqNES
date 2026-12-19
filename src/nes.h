@@ -456,6 +456,8 @@ struct NES {
 	// reads its internal ROM at $1000-$1FFF, a copy kept 4 KB further on; a VT32 has 8 KB of RAM, its
 	// $1000-$1FFF there too
 	bool ram4k, internalRom, ram8k;
+	// A board's frame signal on the NMI line at each vertical blank, whatever $2000 bit 7 says
+	bool frameNmi;
 	// A VT32's opcode key, and the one the next jump or BRK takes on
 	uint8_t opcodeKey, nextKey;
 	// $0000-$3FFF on the PPU bus in 1 KB pages
