@@ -450,8 +450,11 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 	// Short images are padded with open-bus-like 0xFF rather than refused
 	cart->prg = malloc(cart->prgSize);
 	uint32_t chrAlloc = cart->chrSize ? cart->chrSize : 0x2000;
-	cart->chr = calloc(1, chrAlloc);
-	if (!cart->prg || !cart->chr) {
+	// A one-chip NES's flash is both its PRG and its CHR: one copy serves both when the two are the same
+	bool shared = cart->mapper == 256 && chrFile && chrFile == prgFile && cart->chrSize == cart->prgSize
+		&& size > offset && size - offset >= (size_t) prgFile + chrFile;
+	cart->chr = shared ? NULL : calloc(1, chrAlloc);
+	if (!cart->prg || (!cart->chr && !shared)) {
 		cartFree(nes);
 		return false;
 	}
@@ -467,7 +470,15 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 
 	if (!cart->chrRam) {
 		have = size > offset ? size - offset : 0;
-		memcpy(cart->chr, data + offset, have < chrFile ? have : chrFile);
+		if (shared && !memcmp(cart->prg, data + offset, chrFile)) {
+			cart->chr = cart->prg;
+		} else if (shared && !(cart->chr = malloc(chrFile))) {
+			cartFree(nes);
+			return false;
+		}
+		if (cart->chr != cart->prg) {
+			memcpy(cart->chr, data + offset, have < chrFile ? have : chrFile);
+		}
 		offset += chrFile;
 	} else {
 		cart->chrSize = chrAlloc;
@@ -518,8 +529,10 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 }
 
 void cartFree(struct NES* nes) {
+	if (nes->cart.chr != nes->cart.prg) {
+		free(nes->cart.chr);
+	}
 	free(nes->cart.prg);
-	free(nes->cart.chr);
 	if (!nes->cart.wramBorrowed) {
 		free(nes->cart.wram);
 	}
