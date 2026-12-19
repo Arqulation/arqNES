@@ -107,7 +107,11 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   shrink those to the panel by dropping pixels; how $2041, $2042 and $2044 pick the pixels isn't
   known (in two sets' 160x128 shrink, $2041 + $2042 = $60, the 96 columns dropped). $2045-$2049
   aren't known either. arqNES shows the window when the panel has fewer than 240 lines, $2042 = 0
-  and $2044 = $FF, as $2049 is written, with square pixels; the whole picture otherwise.
+  and $2044 = $FF, as $2049 is written, with square pixels; otherwise on a panel it shrinks the whole
+  picture to the panel's size, dropping rows and columns evenly (an option shows it whole).
+- A 128x160 window holds a menu drawn a quarter turn round (the text runs up the screen) in every
+  set that sets one up; on those handhelds the games use the same panel as 160x128, so the panel is
+  landscape and arqNES turns the window back to 160x128.
 - $4130-$4137 (again at $4138): writing $4135 multiplies $4130-1 by $4134-5 into $4130-3; writing
   $4137 divides $4130-3 by $4136-7, quotient to $4130-3, remainder to $4134-5.
 - $411C bit 6: program bank $4112 at $6000 instead of RAM. Bit 7: the CPU at 3x and the new DMA

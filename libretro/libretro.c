@@ -424,6 +424,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_nes_crop_vertical", "Crop Top and Bottom", NULL,
 		"Pixels hidden at the top and bottom, as a TV's overscan hid them.",
 		NULL, "video", { { "0", NULL }, { "4", NULL }, { "8", NULL }, { "12", NULL }, { "16", NULL }, { NULL, NULL } }, "8" },
+	{ "arq_nes_lcd_shrink", "Shrink to Handheld Screen", NULL,
+		"A plug-and-play handheld shows a picture drawn for a TV shrunk to its small screen, dropping rows "
+		"and columns. Off shows the whole picture.",
+		NULL, "video", { { "On", NULL }, { "Off", NULL }, { NULL, NULL } }, "On" },
 	{ "arq_nes_crop_horizontal", "Crop Sides", NULL,
 		"Pixels hidden at the left and right edges.",
 		NULL, "video", { { "0", NULL }, { "4", NULL }, { "8", NULL }, { "12", NULL }, { "16", NULL }, { NULL, NULL } }, "0" },
@@ -617,6 +621,7 @@ static void swapDisk(void);
 static int aspect, cropVertical, cropHorizontal, filter, scanlines = 256;
 // A handheld's LCD window, from the top left, in place of the crop (width 0 for none)
 static int lcdWidth, lcdHeight;
+static bool lcdShrink;
 
 enum { SCREENS_BOTH, SCREENS_MAIN, SCREENS_SECOND };
 static int screens;
@@ -683,6 +688,7 @@ static void readVideoOptions(void) {
 	aspect = optionChoice(environ_cb, "arq_nes_aspect", aspectChoices, 3, ASPECT_TV);
 	cropVertical = optionChoice(environ_cb, "arq_nes_crop_vertical", cropChoices, 5, 8);
 	cropHorizontal = optionChoice(environ_cb, "arq_nes_crop_horizontal", cropChoices, 5, 0);
+	lcdShrink = optionChoice(environ_cb, "arq_nes_lcd_shrink", onOffChoices, 2, 1);
 	filter = nes.cart.vs || nes.cart.playchoice ? COMPOSITE_OFF : optionChoice(environ_cb, "arq_nes_filter", filterChoices, 3, COMPOSITE_OFF);
 	scanlines = optionChoice(environ_cb, "arq_nes_scanlines", scanlineChoices, 4, 256);
 	screens = optionChoice(environ_cb, "arq_nes_vs_screens", screenChoices, 3, SCREENS_BOTH);
@@ -693,12 +699,17 @@ static void readVideoOptions(void) {
 		(optionIs(environ_cb, "arq_nes_layer_sprites_behind", "Hidden") ? LAYER_SPRITES_BEHIND : 0);
 }
 
-// The part of the picture shown: the crop's, or the LCD window
+// The part of the picture shown: the crop's, or the LCD window. A window taller than wide is a
+// landscape panel the handheld fills a quarter turn round, so it's shown turned back.
+static bool lcdTurned(void) {
+	return lcdHeight > lcdWidth && !filter;
+}
+
 static void shownArea(int* left, int* top, int* width, int* height) {
 	*left = lcdWidth ? 0 : cropHorizontal;
 	*top = lcdWidth ? 0 : cropVertical;
-	*width = lcdWidth ? lcdWidth : NES_WIDTH - 2 * cropHorizontal;
-	*height = lcdWidth ? lcdHeight : NES_HEIGHT - 2 * cropVertical;
+	*width = lcdWidth ? (lcdTurned() ? lcdHeight : lcdWidth) : NES_WIDTH - 2 * cropHorizontal;
+	*height = lcdWidth ? (lcdTurned() ? lcdWidth : lcdHeight) : NES_HEIGHT - 2 * cropVertical;
 }
 
 static void geometry(struct retro_game_geometry* g) {
@@ -1086,6 +1097,7 @@ static bool showOptions(void) {
 		{ "arq_nes_cart_code_4", !loaded || (parLoaded && *parTop && !parIsGenie) },
 		{ "arq_nes_cart_code_5", !loaded || (parLoaded && *parTop && !parIsGenie) },
 		{ "arq_nes_jumper", !loaded || nes.hasJumper || nes.cart.jumper >= 0 },
+		{ "arq_nes_lcd_shrink", !loaded || nes.board->screen },
 		{ "arq_nes_palette", !optionIs(environ_cb, "arq_nes_filter", "Composite") && !optionIs(environ_cb, "arq_nes_filter", "S-Video") },
 		{ "arq_nes_scanlines", optionIs(environ_cb, "arq_nes_filter", "Composite") || optionIs(environ_cb, "arq_nes_filter", "S-Video") },
 		{ "arq_nes_volume_cart", !loaded || cartSound() },
@@ -1777,15 +1789,24 @@ static void swipeBarcode(void) {
 	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 }
 
-// The board's LCD window, the picture's shape following it when it changes
+// The board's LCD, the picture's shape following it when it changes: a window on the picture, or the
+// whole picture shrunk to it (lcdWhole) unless the filter or Shrink to Handheld Screen is off
+static bool lcdWhole;
+
 static void checkLcd(void) {
 	int width = 0, height = 0;
+	bool whole = false;
 	if (nes.board->screen) {
-		nes.board->screen(&nes, &width, &height);
+		nes.board->screen(&nes, &width, &height, &whole);
 	}
-	if (width != lcdWidth || height != lcdHeight) {
+	if (whole && (filter || !lcdShrink)) {
+		width = height = 0;
+		whole = false;
+	}
+	if (width != lcdWidth || height != lcdHeight || whole != lcdWhole) {
 		lcdWidth = width;
 		lcdHeight = height;
+		lcdWhole = whole;
 		struct retro_game_geometry g;
 		geometry(&g);
 		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
@@ -1922,6 +1943,25 @@ void retro_run(void) {
 		}
 		video_cb(tall + (2 * top * NES_WIDTH + left) * COMPOSITE_SCALE, (unsigned) width * COMPOSITE_SCALE, 2 * (unsigned) height,
 			COMPOSITE_WIDTH * sizeof(uint16_t));
+	} else if (lcdWhole) {
+		// Rows and columns dropped evenly
+		static uint16_t shrunk[NES_WIDTH * NES_HEIGHT];
+		for (int y = 0; y < height; y++) {
+			const uint16_t* line = &video[y * NES_HEIGHT / height * NES_WIDTH];
+			for (int x = 0; x < width; x++) {
+				shrunk[y * width + x] = line[x * NES_WIDTH / width];
+			}
+		}
+		video_cb(shrunk, (unsigned) width, (unsigned) height, (size_t) width * sizeof(uint16_t));
+	} else if (lcdWidth && lcdTurned()) {
+		// A quarter turn anticlockwise: the window's right column is the top row
+		static uint16_t turned[NES_WIDTH * NES_HEIGHT];
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				turned[y * width + x] = video[x * NES_WIDTH + lcdWidth - 1 - y];
+			}
+		}
+		video_cb(turned, (unsigned) width, (unsigned) height, (size_t) width * sizeof(uint16_t));
 	} else {
 		video_cb(video + top * NES_WIDTH + left, (unsigned) width, (unsigned) height, NES_WIDTH * sizeof(uint16_t));
 	}
@@ -3205,6 +3245,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 void retro_unload_game(void) {
 	useSensor(-1);
 	lcdWidth = lcdHeight = 0;
+	lcdWhole = false;
 	if (parLoaded) {
 		parWriteSave(true);
 	}

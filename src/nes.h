@@ -284,9 +284,9 @@ struct Board {
 	void (*scanline)(struct NES*, int line);
 	// scanline on lines 0-240 with rendering off too
 	bool scanlineBlank;
-	// The part of the picture a handheld's LCD shows, from the top left (width 0 for all of it); NULL
-	// for none
-	void (*screen)(struct NES*, int* width, int* height);
+	// A handheld's LCD: its size and whether it shows the whole picture shrunk to it, or else the part
+	// that size from the top left (width 0 for no LCD); NULL for none
+	void (*screen)(struct NES*, int* width, int* height, bool* whole);
 	// The board's own sound, mixed with the APU's
 	int (*audio)(struct NES*);
 	// The same, voice by voice (ids[i] an enum Voice, levels[i] its share, summing to audio()); the

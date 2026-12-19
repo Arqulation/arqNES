@@ -1220,8 +1220,12 @@ static uint8_t* vt369Nametable(struct NES* nes, uint16_t address) {
 
 // The LCD panel $2040-$2049 set up: $2040 its width and $2043 half its height. It shows the picture's
 // top-left at one pixel a pixel unless $2042 or $2044 has it drop pixels to fit the whole picture.
+static bool lcdPanel(const uint8_t* r) {
+	return r[0] && r[3] && r[3] < 120;
+}
+
 static bool lcdWindow(const uint8_t* r) {
-	return r[0] && r[3] && r[3] < 120 && !r[2] && r[4] == 0xFF;
+	return lcdPanel(r) && !r[2] && r[4] == 0xFF;
 }
 
 // $2010-$201F, which the PPU doesn't see, and a VT369's other registers
@@ -1604,10 +1608,12 @@ static uint8_t* vt369BatteryRam(struct NES* nes, size_t* size) {
 	return nes->cart.wram + EEPROM;
 }
 
-static void vt369Screen(struct NES* nes, int* width, int* height) {
+static void vt369Screen(struct NES* nes, int* width, int* height, bool* whole) {
 	const struct OneBus* s = OB;
-	*width = s->lcd ? s->r204x[0] : 0;
-	*height = s->lcd ? s->r204x[3] * 2 : 0;
+	bool panel = s->lcd || lcdPanel(s->r204x);
+	*width = panel ? s->r204x[0] : 0;
+	*height = panel ? s->r204x[3] * 2 : 0;
+	*whole = panel && !s->lcd;
 }
 
 static void vt369Cycles(struct NES* nes, int cycles) {
