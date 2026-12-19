@@ -278,16 +278,18 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   The changing bits come from a hash of the CPU cycle count, so a state replays them.
 - $410E-$410F read 16 extra input pins, 0 where MAME wires nothing. The pinball's nudge on pin 15;
   one casino set's buttons 3, 5 and 4 on pins 12, 14 and 15, low when pressed, its other pins high;
-  one family's X button on pin 0 (low when pressed) and switches on pins 1-7 at MAME's defaults
-  (normal difficulty). arqNES gives them X, Y and L, which then aren't turbo buttons.
+  one family's X button on pin 0 (low when pressed) and switches on pins 1-7, off but for the
+  difficulty slider on pins 5-6 (3 easy, 2 normal, 1 and 0 hard), which the Cart Jumper sets.
+  arqNES gives them X, Y and L, which then aren't turbo buttons.
 - One set's pad reports Up and Down where an NES pad's A and B report, and A and B where Up and Down
   do.
+- $4114-$4115 and $411A-$411B are an RS-232 port, which MAME names but doesn't run and no set needs.
 - MAME's VT DMC fetches read 0, so its DMC is silent; arqNES fetches the bytes, and sets that play
   sampled music or voices sound where MAME's don't.
 
 ## Not yet
 
-- The RS232 port. Which extra pins the other switch positions and unknown switches change.
+- What that family's other switches change.
 - VT369: sets on banked or serial flash. Whatever the EEPROM board drives with $4153 writes (sound,
   MAME guesses).
 - Sets that need a chip's contents nobody has dumped: an 8-pin chip a menu calls into (MAME's stand-in

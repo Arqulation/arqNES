@@ -173,9 +173,13 @@ uint8_t inputExtraPins(struct NES* nes, int port) {
 	case EXPANSION_VT_BUTTONS:
 		// Buttons 3, 5 and 4 (X, L, Y) on pins 12, 14 and 15, low when pressed; the other pins high
 		return port ? (uint8_t) ~((b & 1) << 4 | (b & 4) << 4 | (b & 2) << 6) : 0xFF;
-	case EXPANSION_VT_SWITCHES:
-		// X on pin 0, low when pressed; switches on pins 1-7 (difficulty normal)
-		return port ? 0 : (uint8_t) (0xDE | !(b & 1));
+	case EXPANSION_VT_SWITCHES: {
+		// X on pin 0, low when pressed; switches on pins 1-7, the difficulty slider on 5-6 the cart
+		// jumper's (3 easy, 2 normal, 1 or 0 hard), the others off (high)
+		nes->hasJumper = true;
+		int slider = nes->jumper >= 0 ? nes->jumper & 3 : 2;
+		return port ? 0 : (uint8_t) (0x9E | slider << 5 | !(b & 1));
+	}
 	case EXPANSION_VT_MOTION:
 		return port ? inputNoise(nes) : 0;
 	}
