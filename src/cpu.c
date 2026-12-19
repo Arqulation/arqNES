@@ -88,6 +88,13 @@ static inline bool fastSlot(struct NES* nes) {
 	return slot;
 }
 
+// The APU and board clocks in the next n fast-mode CPU cycles: every third
+static __attribute__((noinline)) int fastSlots(struct NES* nes, int n) {
+	int t = nes->cpuThird;
+	nes->cpuThird = (t + n) % 3;
+	return (t + n + 2) / 3 - (t + 2) / 3;
+}
+
 // Runs the board through the CPU cycles passed, for a board with cpuCycles
 static void boardCatchUp(struct NES* nes) {
 	if (nes->boardPending) {
@@ -335,9 +342,10 @@ static inline __attribute__((always_inline)) void quietSettle(struct NES* nes) {
 		nes->slotTick = nes->masterClock + (uint64_t) (n - 1) * period;
 		nes->masterClock += (uint64_t) n * period;
 		nes->ppuLag += n * period;
-		nes->apuPending += n;
+		int slots = __builtin_expect(nes->cpuFast, 0) ? fastSlots(nes, n) : n;
+		nes->apuPending += slots;
 		if (nes->board->cpuCycles) {
-			nes->boardPending += n;
+			nes->boardPending += slots;
 		}
 		nes->cpu.cycles += n;
 	}
@@ -352,9 +360,10 @@ static inline void quietSettleTo(struct NES* nes, int mark) {
 		nes->slotTick = nes->masterClock + (uint64_t) (n - 1) * period;
 		nes->masterClock += (uint64_t) n * period;
 		nes->ppuLag += n * period;
-		nes->apuPending += n;
+		int slots = __builtin_expect(nes->cpuFast, 0) ? fastSlots(nes, n) : n;
+		nes->apuPending += slots;
 		if (nes->board->cpuCycles) {
-			nes->boardPending += n;
+			nes->boardPending += slots;
 		}
 		nes->cpu.cycles += n;
 		nes->quietGranted = mark;
@@ -364,6 +373,33 @@ static inline void quietSettleTo(struct NES* nes, int mark) {
 static inline void quietEnd(struct NES* nes) {
 	quietSettle(nes);
 	nes->quietBudget = nes->quietGranted = 0;
+}
+
+// A fast-mode cycle: a quiet one as endCycle() runs it, with the APU and board clocks on every third
+static void fastCycle(struct NES* nes) {
+	struct Cpu* cpu = &nes->cpu;
+	if (nes->ppuEveryCycle || nes->board->cpuCycle || !quietCycle(nes)) {
+		fastFinishCycle(nes);
+		return;
+	}
+	int period = nes->cpuPeriod;
+	nes->masterClock += period;
+	nes->ppuLag += period;
+	if (fastSlot(nes)) {
+		nes->apuPending++;
+		if (nes->board->cpuCycles) {
+			nes->boardPending++;
+		}
+	}
+	bool out = ppuNmiOutput(nes);
+	cpu->nmiLine |= out;
+	if (cpu->opcodeCycle && !out) {
+		cpu->nmiLine = false;
+	}
+	apuLatchIrq(nes);
+	cpu->irqSampled = cpu->irqLine != 0;
+	nes->cpuClock = period;
+	quietAhead(nes);
 }
 
 static inline void endCycle(struct NES* nes) {
@@ -398,7 +434,7 @@ static inline void endCycle(struct NES* nes) {
 				tick(nes);
 			} while (nes->cpuClock != nes->cpuPeriod);
 		} else if (nes->cpuFast) {
-			fastFinishCycle(nes);
+			fastCycle(nes);
 		} else {
 			finishCycle(nes);
 		}
