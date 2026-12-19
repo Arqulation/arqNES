@@ -37,6 +37,9 @@ uint32_t inputReport(struct NES* nes, int port) {
 		return 0;
 	}
 	uint8_t pad = nes->pads[port];
+	if (nes->board->padLines) {
+		pad = nes->board->padLines(nes, port, pad);
+	}
 	// Two VS. boards wire the pads' fourth bit high (MAME's vsnes.cpp; Mesen too)
 	if (nes->cart.vsHardware == 4 || nes->cart.vsHardware == 6) {
 		pad |= 0x08;

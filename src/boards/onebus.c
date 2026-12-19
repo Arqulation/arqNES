@@ -63,6 +63,21 @@ struct OneBus {
 		uint8_t mode, next, data, count;
 		bool scl, sda, out;
 	} ee;
+	// A VT02's or VT03's extra I/O ports: $410D (per port, bit 0 output and bit 1 enabled) and the
+	// outputs as last written to $410E-$410F
+	uint8_t r410d, extraOut[2];
+	// A drawing pad's ADC0832 (drawingAdc()): the command clocked in, the conversion shifted out, clocks
+	// since the start bit, and its lines
+	struct {
+		uint8_t command, value, count;
+		bool clock, out;
+	} adc;
+	// An HD44780 text LCD (textLcd()): its display RAM, the address, its E line and R/W while E was high
+	struct {
+		char ram[0x80];
+		uint8_t address;
+		bool enable, read;
+	} text;
 };
 
 #define OB STATE(OneBus)
@@ -93,6 +108,15 @@ static bool vt09(const struct NES* nes) {
 // A VT369 (NES 2.0 extended console type 10)
 static bool vt369(const struct NES* nes) {
 	return nes->cart.nes2 && (nes->cart.header[7] & 3) == 3 && (nes->cart.header[13] & 0x0F) == 10;
+}
+
+// A VT02 or VT03 board with 64 KB of RAM on the bus at 1 MB, kept in the work RAM's second 64 KB
+static bool busRam(const struct NES* nes) {
+	return !vt09(nes) && nes->cart.wramSize == 0x20000;
+}
+
+static uint8_t* busRamPage(struct NES* nes, uint32_t page) {
+	return busRam(nes) && (page & ~0x3Fu) == 0x400 ? nes->cart.wram + 0x10000 + ((page & 0x3F) << 10) : NULL;
 }
 
 // A VT32 (NES 2.0 extended console type 9)
@@ -411,7 +435,14 @@ static inline __attribute__((always_inline)) uint8_t vtFetch(struct NES* nes, co
 	if (four) {
 		at = s->r20[0] & 0x40 ? at << 1 | upper : ((at & ~0xFu) << 1) | upper << 4 | (at & 0xF);
 	}
-	uint8_t value = nes->cart.chr[(flashPage(s, at >> 10) << 10 | (at & 0x3FF)) % nes->cart.chrSize];
+	uint32_t page = flashPage(s, at >> 10);
+	if (__builtin_expect(nes->cart.wramSize == 0x20000, 0)) {
+		const uint8_t* ram = busRamPage(nes, page);
+		if (ram) {
+			return ram[at & 0x3FF];
+		}
+	}
+	uint8_t value = nes->cart.chr[(page << 10 | (at & 0x3FF)) % nes->cart.chrSize];
 	return s->chrSwap ? swapped(value) : value;
 }
 
@@ -801,16 +832,26 @@ static void mmc1Prg(struct NES* nes, const struct OneBus* s) {
 	}
 }
 
+// An 8 KB program bank, or the bus RAM's where it is: written with $410B bit 3 set, which sends
+// $8000-$FFFF writes to the bus instead of the MMC3 registers
+static void busPrg8(struct NES* nes, uint16_t address, int bank) {
+	if (busRamPage(nes, (uint32_t) bank * 8)) {
+		nesMapWram(nes, address, 0x2000, 8 + (bank & 7), OB->r41[0xB] & 8);
+	} else {
+		prg8(nes, address, bank);
+	}
+}
+
 static void onebusSync(struct NES* nes) {
 	struct OneBus* s = OB;
 	bool two = s->r41[0xB] & 0x40, swap = s->r41[5] & 0x40;
 	if (vt32(nes) && (s->r411d & 3) == 1) {
 		mmc1Prg(nes, s);
 	} else {
-		prg8(nes, 0x8000, prgBank(s, two || !swap ? (swap ? s->r41[9] : s->r41[7]) : 0xFE));
-		prg8(nes, 0xA000, prgBank(s, s->r41[8]));
-		prg8(nes, 0xC000, prgBank(s, two || swap ? (swap ? s->r41[7] : s->r41[9]) : 0xFE));
-		prg8(nes, 0xE000, prgBank(s, 0xFF));
+		busPrg8(nes, 0x8000, prgBank(s, two || !swap ? (swap ? s->r41[9] : s->r41[7]) : 0xFE));
+		busPrg8(nes, 0xA000, prgBank(s, s->r41[8]));
+		busPrg8(nes, 0xC000, prgBank(s, two || swap ? (swap ? s->r41[7] : s->r41[9]) : 0xFE));
+		busPrg8(nes, 0xE000, prgBank(s, 0xFF));
 	}
 	// A VT369's $411C bit 6 puts a program bank at $6000, chosen by $4112
 	if (vt369(nes)) {
@@ -826,7 +867,11 @@ static void onebusSync(struct NES* nes) {
 		// A VT03 board's 8 KB of RAM on the bus at 20 MB (CHR RAM in the header)
 		for (int i = 0; i < 8; i++) {
 			int page = chrPage(s, (uint16_t) (i << 10));
-			if (!vt09(nes) && nes->cart.vram && (page & 0x7FF8) == 0x5000) {
+			uint8_t* ram = busRamPage(nes, (uint32_t) page);
+			if (ram) {
+				nes->chrPages[i] = ram;
+				nes->chrWritable[i] = true;
+			} else if (!vt09(nes) && nes->cart.vram && (page & 0x7FF8) == 0x5000) {
 				nesMapVram(nes, (uint16_t) (i << 10), 0x400, page & 7);
 			} else {
 				chr1(nes, (uint16_t) (i << 10), page);
@@ -1092,6 +1137,110 @@ static void vt32Mapper(struct NES* nes, uint16_t address, uint8_t value) {
 	onebusSync(nes);
 }
 
+// A drawing pad's voltage on an ADC channel, by how $410F's bits 0-3 drive its two layers: 0111 checks
+// for a touch (low while pressed), 0110 puts X on channel 0 and 1001 Y on channel 1. The pad spans the
+// picture.
+static uint8_t drawingPad(struct NES* nes, int channel) {
+	const struct InputConfig* in = &nes->input;
+	bool down = in->zapperTrigger && in->zapperX >= 0 && in->zapperY >= 0;
+	int x = in->zapperX < 0 ? 0 : in->zapperX > 255 ? 255 : in->zapperX;
+	int y = in->zapperY < 0 ? 0 : in->zapperY * 256 / NES_HEIGHT > 255 ? 255 : in->zapperY * 256 / NES_HEIGHT;
+	switch (OB->extraOut[1] & 0x0F) {
+	case 0x07:
+		return channel == 0 && down ? 0x00 : 0xFF;
+	case 0x06:
+		return channel == 0 ? (uint8_t) x : 0xFF;
+	case 0x09:
+		return channel == 1 ? (uint8_t) y : 0xFF;
+	}
+	return 0xFF;
+}
+
+// The pad's ADC0832 on $410F bit 5 (chip select, low), bit 4 (clock) and bit 6 (data in): a start bit
+// and two (single-ended, channel) clocked in on rising edges, then one clock, then the conversion out on
+// falling edges, MSB first and again LSB first. Its data out is on the built-in pad's Up line.
+static void drawingAdc(struct NES* nes, uint8_t lines) {
+	struct OneBus* s = OB;
+	bool clock = lines & 0x10;
+	if (lines & 0x20) {
+		s->adc.count = 0;
+		s->adc.out = true;
+	} else if (clock && !s->adc.clock) {
+		if (s->adc.count) {
+			s->adc.count += s->adc.count < 19;
+			if (s->adc.count <= 3) {
+				s->adc.command = (uint8_t) (s->adc.command << 1 | !!(lines & 0x40));
+			}
+			if (s->adc.count == 3) {
+				s->adc.value = drawingPad(nes, s->adc.command & 1);
+			}
+		} else if (lines & 0x40) {
+			s->adc.count = 1;
+			s->adc.command = 0;
+		}
+	} else if (!clock && s->adc.clock) {
+		int n = s->adc.count;
+		if (n >= 4 && n <= 18) {
+			s->adc.out = s->adc.value >> (n <= 11 ? 11 - n : n - 11) & 1;
+		}
+	}
+	s->adc.clock = clock;
+}
+
+// The pen's tip switch is on the built-in pad's Down line
+static uint8_t drawingPadLines(struct NES* nes, int port, uint8_t pad) {
+	const struct OneBus* s = OB;
+	if (port || nes->input.expansion != EXPANSION_VT_DRAWING) {
+		return pad;
+	}
+	return (uint8_t) (pad | (s->adc.count && !s->adc.out ? 0x10 : 0) | (nes->input.zapperTrigger ? 0x20 : 0));
+}
+
+// An HD44780 text LCD on $410E with $4016's bit 0 on RS, bit 1 on R/W and bit 2 on E: a falling E after
+// a write takes $410E (RS low a command, high a character); the busy flag reads 0
+static void textLcd(struct NES* nes, uint8_t value) {
+	struct OneBus* s = OB;
+	bool enable = value & 4;
+	if (s->text.enable && !enable && !s->text.read) {
+		uint8_t d = s->extraOut[0];
+		if (value & 1) {
+			s->text.ram[s->text.address] = (char) d;
+			s->text.address = (uint8_t) ((s->text.address & 0x40) | ((s->text.address & 0x3F) + 1) % 0x28);
+		} else if (d & 0x80) {
+			s->text.address = d & 0x7F;
+		} else if (d == 1) {
+			memset(s->text.ram, ' ', sizeof(s->text.ram));
+			s->text.address = 0;
+		} else if ((d & 0xFE) == 2) {
+			s->text.address = 0;
+		}
+	}
+	if (enable) {
+		s->text.read = value & 2;
+	}
+	s->text.enable = enable;
+}
+
+// The LCD's one line of 16 characters, its halves at 0x00 and 0x40
+static const char* drawingText(struct NES* nes) {
+	static char line[17];
+	const struct OneBus* s = OB;
+	if (nes->input.expansion != EXPANSION_VT_DRAWING) {
+		return NULL;
+	}
+	for (int i = 0; i < 16; i++) {
+		char c = s->text.ram[(i & 8) << 3 | (i & 7)];
+		line[i] = c >= 0x20 && c < 0x7F ? c : ' ';
+	}
+	return line;
+}
+
+static void drawingOut(struct NES* nes, uint8_t value) {
+	if (nes->input.expansion == EXPANSION_VT_DRAWING) {
+		textLcd(nes, value);
+	}
+}
+
 static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
 	if (address == 0x4034) {
@@ -1124,6 +1273,17 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 			}
 			s->r41[reg] = value;
 			onebusSync(nes);
+		}
+		return;
+	}
+	if (address == 0x410D) {
+		s->r410d = value;
+		return;
+	}
+	if (address == 0x410E || address == 0x410F) {
+		s->extraOut[address & 1] = value;
+		if (address == 0x410F && nes->input.expansion == EXPANSION_VT_DRAWING) {
+			drawingAdc(nes, value);
 		}
 		return;
 	}
@@ -1394,8 +1554,12 @@ static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 	if (address == 0x4119) {
 		return nes->region == REGION_NTSC || vt32(nes) ? 0 : 0x18;
 	}
+	// The extra ports set as outputs read back what was written
 	if (address == 0x410E || address == 0x410F) {
-		return inputExtraPins(nes, address & 1);
+		const struct OneBus* s = OB;
+		int ports = s->r410d >> (address & 1) * 4;
+		uint8_t out = ((ports & 3) == 3 ? 0x0F : 0) | ((ports >> 2 & 3) == 3 ? 0xF0 : 0);
+		return (uint8_t) ((inputExtraPins(nes, address & 1) & ~out) | (s->extraOut[address & 1] & out));
 	}
 	// A VT32's latches and random byte; MAME's VT32 and VT42xx read 0 from the rest (the cartridge switches
 	// on $412C-$412D among them)
@@ -1560,7 +1724,8 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 		STATE_BOOL(struct OneBus, chrSwap), STATE_BOOL(struct OneBus, chip.answering), STATE_BOOL(struct OneBus, chip.out),
 		STATE_BOOL(struct OneBus, chip.clock), STATE_BOOL(struct OneBus, chip.select),
 		STATE_BOOL(struct OneBus, lcdLow), STATE_BOOL(struct OneBus, ee.scl), STATE_BOOL(struct OneBus, ee.sda),
-		STATE_BOOL(struct OneBus, ee.out) };
+		STATE_BOOL(struct OneBus, ee.out), STATE_BOOL(struct OneBus, adc.clock), STATE_BOOL(struct OneBus, adc.out),
+		STATE_BOOL(struct OneBus, text.enable), STATE_BOOL(struct OneBus, text.read) };
 	stateBools(OB, bools, sizeof(bools) / sizeof(bools[0]));
 	struct VtSound* c = &OB->sound;
 	c->turn = c->turn < 2 ? 2 : c->turn > 0x1000 ? 0x1000 : c->turn;
@@ -1581,6 +1746,8 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	OB->ee.next = OB->ee.next <= EE_ACK_IN ? OB->ee.next : EE_IDLE;
 	OB->ee.count = OB->ee.count <= 8 ? OB->ee.count : 0;
 	OB->chip.bits = OB->chip.bits <= 20 ? OB->chip.bits : 0;
+	OB->adc.count = OB->adc.count <= 19 ? OB->adc.count : 0;
+	OB->text.address &= 0x7F;
 	OB->chrSwap = OB->chrSwap && vt32(nes);
 	nes->ppuReadHook = OB->chrSwap;
 	nes->ram8k = vt32Ram(nes);
@@ -1598,6 +1765,7 @@ const struct Board boardOneBus = {
 	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister, .ppuRead = onebusPpuRead,
 	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
 	.stateSize = sizeof(struct OneBus),
+	.out = drawingOut, .padLines = drawingPadLines, .text = drawingText,
 };
 
 static uint8_t* vt369BatteryRam(struct NES* nes, size_t* size) {

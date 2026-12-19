@@ -1546,7 +1546,7 @@ static void readDevices(void) {
 	if (arcadeSetup.controls > ARCADE_BUILT_IN_PADS) {
 		static const uint8_t controls[] = { EXPANSION_NONE, EXPANSION_NONE, EXPANSION_VT_SENSOR, EXPANSION_VT_PINBALL,
 			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES, EXPANSION_NONE,
-			EXPANSION_VT_KEYPAD };
+			EXPANSION_VT_KEYPAD, EXPANSION_VT_DRAWING };
 		in->expansion = controls[arcadeSetup.controls];
 	}
 	extraButtons = arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_BUTTONS
@@ -1654,6 +1654,18 @@ static void readDevices(void) {
 	}
 	if (in->expansion == EXPANSION_MAT) {
 		in->powerPad = readMat(0);
+	}
+	// A drawing pad's pen: a touch, or the mouse with its button
+	if (in->expansion == EXPANSION_VT_DRAWING) {
+		bool touch = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED);
+		int x = touch ? input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X)
+			: input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X);
+		int y = touch ? input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y)
+			: input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y);
+		int width = NES_WIDTH - 2 * cropHorizontal, height = NES_HEIGHT - 2 * cropVertical;
+		in->zapperTrigger = touch || input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_TRIGGER);
+		in->zapperX = (int16_t) (cropHorizontal + (x + 0x7FFF) * width / 0xFFFF);
+		in->zapperY = (int16_t) (cropVertical + (y + 0x7FFF) * height / 0xFFFF);
 	}
 }
 
@@ -1932,6 +1944,12 @@ void retro_run(void) {
 	}
 	if (crossShown) {
 		drawCrosshair(scale);
+	}
+	// A handheld's text LCD, shown while R is held
+	const char* text = nes.board->text ? nes.board->text(&nes) : NULL;
+	if (text && !filter && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R)) {
+		memset(&video[(NES_HEIGHT - 28) * NES_WIDTH], 0, 18 * NES_WIDTH * sizeof(uint16_t));
+		drawText(NES_HEIGHT - 25, text, 0xFFFF);
 	}
 	if (filter) {
 		// Each line twice, the second dimmed as the scanline

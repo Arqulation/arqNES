@@ -14,10 +14,10 @@ struct ArcadeChip {
 };
 
 // What a set is played with: controllers, a plug-and-play set's own pads (reporting 0 after their 8
-// buttons, as MAME's VT sets do; one with Up and Down where A and B report), its other controls or a
-// keypad read as a Family BASIC keyboard
+// buttons, as MAME's VT sets do; one with Up and Down where A and B report), its other controls, a
+// keypad read as a Family BASIC keyboard, or a drawing pad with a text LCD
 enum { ARCADE_PADS, ARCADE_BUILT_IN_PADS, ARCADE_SENSOR, ARCADE_PINBALL, ARCADE_MAHJONG, ARCADE_MOTION, ARCADE_BUTTONS,
-	ARCADE_SWITCHES, ARCADE_UP_DOWN_FIRST, ARCADE_KEYPAD };
+	ARCADE_SWITCHES, ARCADE_UP_DOWN_FIRST, ARCADE_KEYPAD, ARCADE_DRAWING };
 
 // What a set needs beyond its image: its ARCADE_* controls, and the opcode bits its CPU swaps as it
 // fetches them (OPCODE_SWAP_*)

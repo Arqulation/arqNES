@@ -309,6 +309,11 @@ struct Board {
 	const void* data;
 	// Writes to $4016, for boards wired to the controller port's OUT pins (the VS. System's)
 	void (*out)(struct NES*, uint8_t value);
+	// A pad's buttons with the lines the board pulls low among them, for boards wired to a built-in pad's
+	// inputs; NULL for none
+	uint8_t (*padLines)(struct NES*, int port, uint8_t pad);
+	// A text LCD's line, for boards with one; NULL for none
+	const char* (*text)(struct NES*);
 };
 
 struct Cart {
@@ -361,7 +366,7 @@ enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE }
 // sensors on the chip's extra inputs
 enum { EXPANSION_NONE, EXPANSION_HORI, EXPANSION_PADDLE, EXPANSION_MAT, EXPANSION_KEYBOARD, EXPANSION_VT_SENSOR,
 	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES,
-	EXPANSION_VT_KEYPAD };
+	EXPANSION_VT_KEYPAD, EXPANSION_VT_DRAWING };
 
 // What the frontend plugged in and holds: players 3 and 4 (pads), the Zapper's aim (-1 off the
 // screen), the paddle's button, the Power Pad's 12 buttons

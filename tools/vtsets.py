@@ -54,7 +54,7 @@ def variant(machine):
     if machine == 'vt369_unk_16mb':
         return (0, False, 'OPCODE_SWAP_NONE', 10, 0)
     soc = re.search(r'NES_VT02_VT03_SOC(\w*)\(', t)
-    if not soc or 'senwld' in t:
+    if not soc:
         return None
     kind = soc.group(1)
     pal = kind.endswith('_PAL')
@@ -98,6 +98,8 @@ classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzp
     'nes_vt_ablpinb_state': 'ARCADE_PINBALL', 'nes_vt_tvmjfc_state': 'ARCADE_MAHJONG' }
 # Input layouts with buttons or switches on the extra inputs, or the pad's bits in another order
 layouts = { 'majgnc': 'ARCADE_BUTTONS', 'timetp36': 'ARCADE_SWITCHES', 'lxnoddy': 'ARCADE_UP_DOWN_FIRST' }
+# Boards with a drawing pad, by MAME's machine
+machines = { 'nes_vt_senwld_512kb': 'ARCADE_DRAWING' }
 controls = []
 # Sets whose ROM MAME rearranges as it loads (an init function, a byte-swapped load) aren't taken, but
 # for the boards that wire the flash's address or data lines in another order (ArcadeVariant.flashWiring)
@@ -131,12 +133,15 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+
     start = int(re.search(r'set_read_start_byte\((\d+)\)', machineText(machine)).group(1)) if 'set_read_start_byte(' in machineText(machine) else 0
     # 8 KB of RAM on a VT03's bus at 20 MB, as CHR RAM
     addrmap = re.search(r'set_addrmap\(AS_PROGRAM, &\w+::(\w+)\)', machineText(machine))
-    ram = bool(addrmap) and re.search(r'void \w+::%s\(address_map &map\)\s*\{[^}]*map\(0x1400000, 0x1401fff\)\.ram\(\)'
-        % addrmap.group(1), src) is not None
+    body = re.search(r'void \w+::%s\(address_map &map\)\s*\{([^}]*)\}' % addrmap.group(1), src).group(1) if addrmap else ''
+    ram = 'map(0x1400000, 0x1401fff).ram()' in body
+    # 64 KB of RAM on the bus at 1 MB: 128 KB of work RAM, the RAM its second half
+    ram64 = 'map(0x0100000, 0x010ffff).ram()' in body
     sets.append((name, None if parent == '0' else parent, int(crc, 16), size, pal, sub, console, lines, internals.get(name),
-        serial, ram, start))
+        serial, ram, start, ram64))
     # Motion sensors on the extra inputs, which MAME feeds changing values
-    kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else layouts.get(layout, classes.get(cls, 'ARCADE_BUILT_IN_PADS'))
+    kind = 'ARCADE_MOTION' if 'ablping_extraio_r' in machineText(machine) else machines.get(machine,
+        layouts.get(layout, classes.get(cls, 'ARCADE_BUILT_IN_PADS')))
     if kind != 'ARCADE_BUILT_IN_PADS' or swap != 'OPCODE_SWAP_NONE' or wiring:
         controls.append((name, kind, swap, wiring))
 print('// Made by tools/vtsets.py from MAME\'s nes_vt02_vt03.cpp, nes_vt09.cpp, nes_vt369_vtunknown.cpp, nes_vt32.cpp')
@@ -164,12 +169,12 @@ def romSize(size, unit):
         return n & 0xFF, n >> 8
     assert size & (size - 1) == 0
     return (size.bit_length() - 1) << 2, 0xF
-for name, parent, crc, size, pal, sub, console, lines, introm, serial, ram, start in sets:
+for name, parent, crc, size, pal, sub, console, lines, introm, serial, ram, start, ram64 in sets:
     (prg, prgHigh), (chr_, chrHigh) = romSize(size, 0x4000), romSize(size, 0x2000)
     # A VT32's 32 KB of work RAM (8 KB of CPU RAM and the extended palette among it) and 8 KB of CHR RAM
     vt32 = console == 9
     h = [0x4E, 0x45, 0x53, 0x1A, prg, chr_, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
-        prgHigh | chrHigh << 4, 0x09 if vt32 else 0x07, 0x07 if vt32 or ram else 0x00, 1 if pal else 0, console | lines << 4,
+        prgHigh | chrHigh << 4, 0x09 if vt32 else 0x0B if ram64 else 0x07, 0x07 if vt32 or ram else 0x00, 1 if pal else 0, console | lines << 4,
         0 if introm is None and serial is None else 1, 0x00]
     count = 2 + (introm is not None) + (serial is not None)
     misc = 0x1100 if serial is not None else 0 if introm is None else 0x1000

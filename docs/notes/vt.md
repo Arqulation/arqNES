@@ -254,6 +254,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - One VT03 board has 8 KB of RAM on the bus at 20 MB, where its game points a pattern bank to write
   tiles through $2007. MAME maps it there from what the game does; the real decode isn't known.
   arqNES marks it with 8 KB of CHR RAM in the header and maps those pages to it.
+- Another has 64 KB at 1 MB, for program and pattern banks alike (MAME's map). arqNES marks it with
+  128 KB of work RAM in the header, the RAM its second half; with $410B bit 3 set the CPU's
+  $8000-$FFFF writes reach it instead of the MMC3 registers.
 
 ## Flash wiring
 
@@ -288,6 +291,18 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   positions: up 56, down 30, left 24, right 27, OK 62, pause 0, and actions 29, 53, 61 and 69 (row * 8
   + column, Family BASIC order). arqNES puts them on the pad: OK on A, pause on Start, the actions on B,
   Y, L and X; which handheld button is which isn't known. A keyboard works too.
+- $410D sets each extra port (four bits of $410E-$410F) as input or output (bit 0) and enabled
+  (bit 1); an output port reads back what was written.
+- One party game has a drawing pad and a 16-character text LCD:
+  - The pad is a resistive panel on an ADC0832. $410F bits 0-3 drive the panel (0111 to check for a
+    touch, which reads under $32 on channel 0; 0110 X on channel 0; 1001 Y on channel 1); bit 5 is
+    the ADC's chip select (low), bit 4 its clock and bit 6 its data in. Its data out is on the
+    built-in pad's Up line, read as $4016's fifth bit, and the pen's tip switch is on Down.
+  - The LCD is an HD44780 with its data on $410E and $4016's bit 0 on RS, bit 1 on R/W and bit 2 on
+    E; its 16 characters are two halves of 8 at $00 and $40. A falling E latches $410E only if R/W
+    was low while E was high: the game changes RS as E falls and leaves E high after its busy polls.
+  - arqNES takes the pen from a touch or the mouse (its button is the tip), the pad spanning the
+    picture, and shows the LCD at the picture's foot while R is held.
 - $4114-$4115 and $411A-$411B are an RS-232 port, which MAME names but doesn't run and no set needs.
 - MAME's VT DMC fetches read 0, so its DMC is silent; arqNES fetches the bytes, and sets that play
   sampled music or voices sound where MAME's don't.
@@ -301,5 +316,3 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   doesn't fit it), an I2C chip at $70 whose 60 bytes the menu copies to RAM and runs, the program a
   sound board's MCU sends at boot through a port handshake. One dump has a stuck address line (each
   even byte repeats the odd one).
-- A set with 64 KB of RAM on the bus, an HD44780 text LCD on $410E-$410F and a touch pad read as a
-  serial ADC through $410F and $4016.
