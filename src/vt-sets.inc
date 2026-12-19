@@ -832,7 +832,7 @@ static const struct ArcadeVariant vtVariants[] = {
 	{ "vsmaxxvd", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 0 },
 	{ "vsmaxx77", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 0 },
 	{ "joysti30", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 0 },
-	{ "lxnoddy", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 0 },
+	{ "lxnoddy", ARCADE_UP_DOWN_FIRST, OPCODE_SWAP_5_6, 0 },
 	{ "gamezn2", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_NONE, 6 },
 	{ "protpp", ARCADE_BUILT_IN_PADS, OPCODE_SWAP_5_6, 7 },
 	{ "ablping", ARCADE_MOTION, OPCODE_SWAP_NONE, 0 },

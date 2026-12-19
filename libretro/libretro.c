@@ -1545,7 +1545,7 @@ static void readDevices(void) {
 	in->padsEndLow = arcadeSetup.controls != ARCADE_PADS;
 	if (arcadeSetup.controls > ARCADE_BUILT_IN_PADS) {
 		static const uint8_t controls[] = { EXPANSION_NONE, EXPANSION_NONE, EXPANSION_VT_SENSOR, EXPANSION_VT_PINBALL,
-			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES };
+			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES, EXPANSION_NONE };
 		in->expansion = controls[arcadeSetup.controls];
 	}
 	extraButtons = arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_BUTTONS
@@ -1560,6 +1560,10 @@ static void readDevices(void) {
 	for (unsigned port = 0; port < 2; port++) {
 		nes.pads[port] = in->device[port] == DEVICE_PAD ? readPad(port) : 0;
 		in->pads[port] = fourPlayers ? readPad(port + 2) : 0;
+	}
+	if (arcadeSetup.controls == ARCADE_UP_DOWN_FIRST) {
+		uint8_t pad = nes.pads[0];
+		nes.pads[0] = (uint8_t) ((pad & 0xCC) | (pad >> 4 & 3) | (pad & 3) << 4);
 	}
 	// The pinball and mahjong panel are read whole, in place of the controllers' reports
 	if (arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_MAHJONG) {

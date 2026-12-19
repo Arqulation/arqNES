@@ -280,13 +280,14 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   one casino set's buttons 3, 5 and 4 on pins 12, 14 and 15, low when pressed, its other pins high;
   one family's X button on pin 0 (low when pressed) and switches on pins 1-7 at MAME's defaults
   (normal difficulty). arqNES gives them X, Y and L, which then aren't turbo buttons.
+- One set's pad reports Up and Down where an NES pad's A and B report, and A and B where Up and Down
+  do.
 - MAME's VT DMC fetches read 0, so its DMC is silent; arqNES fetches the bytes, and sets that play
   sampled music or voices sound where MAME's don't.
 
 ## Not yet
 
-- One set's pad wired in another bit order. The RS232 port. Which extra pins the other switch
-  positions and unknown switches change.
+- The RS232 port. Which extra pins the other switch positions and unknown switches change.
 - VT369: sets on banked or serial flash. Whatever the EEPROM board drives with $4153 writes (sound,
   MAME guesses).
 - Sets that need a chip's contents nobody has dumped: an 8-pin chip a menu calls into (MAME's stand-in
