@@ -493,13 +493,32 @@ static void tiles16Line(const struct NES* nes, const struct OneBus* s, uint16_t*
 	}
 }
 
+// Each bit of a pattern byte as a byte of its own, the leftmost pixel lowest: eight pixels at once
+static uint64_t spread[256];
+
+static void buildSpread(void) {
+	if (spread[1]) {
+		return;
+	}
+	for (int b = 0; b < 256; b++) {
+		for (int i = 0; i < 8; i++) {
+			spread[b] |= (uint64_t) (b >> (7 - i) & 1) << (i * 8);
+		}
+	}
+}
+
+typedef uint8_t Bytes16 __attribute__((vector_size(16)));
+
 // A whole line again, from where it started: 16-colour tiles and sprites, 16-pixel-wide sprites, the
 // extended modes' banks and the 12-bit colours
 static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 	const struct Ppu* ppu = &nes->ppu;
 	uint8_t mode = s->r20[0];
 	bool bgFour = mode & 2, spFour = mode & 4, bgExt = mode & 0x10, spExt = mode & 8, wide = (mode & 5) == 5;
-	uint8_t bg[256] = { 0 }, sp[256] = { 0 }, behind[256] = { 0 };
+	// The tiles' pixels with a tile's room either side: the scroll starts a tile early, the last runs past
+	uint8_t bgLine[8 + 256 + 8] __attribute__((aligned(16))) = { 0 };
+	uint8_t* bg = bgLine + 8;
+	uint8_t sp[256] __attribute__((aligned(16))) = { 0 }, behind[256] __attribute__((aligned(16))) = { 0 };
 	uint16_t direct[256];
 	bool big = ppu->showBg && tiles16(s);
 	if (big) {
@@ -517,19 +536,20 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 			uint8_t p0 = vtFetch(nes, s, a, false, bgFour, bgExt, eva), p1 = vtFetch(nes, s, a + 8, false, bgFour, bgExt, eva);
 			uint8_t p2 = bgFour ? vtFetch(nes, s, a, true, true, bgExt, eva) : 0;
 			uint8_t p3 = bgFour ? vtFetch(nes, s, a + 8, true, true, bgExt, eva) : 0;
-			for (int i = 0; i < 8; i++) {
-				int x = t * 8 + i - s->lineX;
-				if (x < 0 || x > 255 || (x < 8 && !ppu->showBgLeft)) {
-					continue;
-				}
-				int pix = bit(p0, i) | bit(p1, i) << 1 | bit(p2, i) << 5 | bit(p3, i) << 6;
-				bg[x] = pix ? pix + (bgFour && bgExt ? 0 : 4 * attr) : 0;
+			uint64_t pix = spread[p0] | spread[p1] << 1 | spread[p2] << 5 | spread[p3] << 6;
+			if (!(bgFour && bgExt)) {
+				// The palette on the opaque pixels alone
+				pix += ((pix | pix >> 1 | pix >> 5 | pix >> 6) & 0x0101010101010101ull) * (uint64_t) (4 * attr);
 			}
+			memcpy(bg + t * 8 - s->lineX, &pix, 8);
 			if ((v & 0x1F) == 0x1F) {
 				v = (v & ~0x1F) ^ 0x400;
 			} else {
 				v++;
 			}
+		}
+		if (!ppu->showBgLeft) {
+			memset(bg, 0, 8);
 		}
 	}
 	if (ppu->showSprites) {
@@ -572,15 +592,31 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 	}
 	uint16_t* out = &nes->frameBuffer[line * NES_WIDTH];
 	int pens = vt369(nes) && !vt03Colours(nes) ? PENS_VT369 : vt32(nes) ? PENS_VT32 : PENS_VT03;
-	for (int x = 0; x < 256; x++) {
-		int pen = bg[x];
-		if (sp[x] && (!pen || !behind[x])) {
-			pen = sp[x];
-		} else if (big) {
-			out[x] = direct[x];
-			continue;
+	// Every pen a line can use is below 128: a tile's at most $6F, a sprite's $7F
+	uint16_t colors[128];
+	for (int pen = 0; pen < 128; pen++) {
+		colors[pen] = vtColor(nes, s, pen, pens);
+	}
+	// Sixteen pixels at a time: a sprite's pen where it's opaque and the tile's isn't, or it's in front
+	uint8_t pen[256] __attribute__((aligned(16))), spriteShown[256] __attribute__((aligned(16)));
+	for (int x = 0; x < 256; x += 16) {
+		Bytes16 b, p, h;
+		memcpy(&b, bg + x, 16);
+		memcpy(&p, sp + x, 16);
+		memcpy(&h, behind + x, 16);
+		Bytes16 shown = (Bytes16) ((p != 0) & ((b == 0) | (h == 0)));
+		Bytes16 chosen = (p & shown) | (b & ~shown);
+		memcpy(pen + x, &chosen, 16);
+		memcpy(spriteShown + x, &shown, 16);
+	}
+	if (big) {
+		for (int x = 0; x < 256; x++) {
+			out[x] = spriteShown[x] ? colors[pen[x] & 0x7F] : direct[x];
 		}
-		out[x] = vtColor(nes, s, pen, pens);
+	} else {
+		for (int x = 0; x < 256; x++) {
+			out[x] = colors[pen[x] & 0x7F];
+		}
 	}
 }
 
@@ -589,6 +625,23 @@ static uint8_t vt369Fetch(const struct NES* nes, const struct OneBus* s, int bas
 	uint32_t a = ((uint32_t) (base + relative(s)) << 13) + at;
 	a = s->bank ? (a & (flashWindow(s) << 10 | 0x3FF)) | flashHigh(s) << 10 : a;
 	return nes->cart.chr[a % nes->cart.chrSize];
+}
+
+// n bytes of the flash from at, as vt369Fetch reads them one by one: at once while they share a 1 KB
+// page and don't wrap the chip
+static void vt369Bytes(const struct NES* nes, const struct OneBus* s, int base, uint32_t at, uint8_t* out, int n) {
+	uint32_t a = ((uint32_t) (base + relative(s)) << 13) + at;
+	if ((a & 0x3FF) + (uint32_t) n <= 0x400) {
+		a = s->bank ? (a & (flashWindow(s) << 10 | 0x3FF)) | flashHigh(s) << 10 : a;
+		uint32_t i = a % nes->cart.chrSize;
+		if (i + (uint32_t) n <= nes->cart.chrSize) {
+			memcpy(out, &nes->cart.chr[i], (size_t) n);
+			return;
+		}
+	}
+	for (int k = 0; k < n; k++) {
+		out[k] = vt369Fetch(nes, s, base, at + (uint32_t) k);
+	}
 }
 
 // An extended palette entry: 15-bit RGB, blue in the low bits
@@ -617,6 +670,9 @@ static void vt369Line(struct NES* nes, const struct OneBus* s, int line) {
 	if (ppu->showBg) {
 		uint16_t v = s->lineV;
 		int fineY = v >> 12 & 7;
+		// The tiles' pixels with a tile's room either side, as in vtLine()
+		uint8_t tilesLine[8 + 256 + 8] = { 0 };
+		uint8_t* tiles = tilesLine + 8;
 		for (int t = 0; t < 33; t++) {
 			uint32_t tile;
 			int attr = 0;
@@ -630,28 +686,31 @@ static void vt369Line(struct NES* nes, const struct OneBus* s, int line) {
 				uint16_t ad = 0x23C0 | (v & 0x0C00) | (v >> 4 & 0x38) | (v >> 2 & 7);
 				attr = nes->chrPages[ad >> 10][ad & 0x3FF] >> ((v >> 4 & 4) | (v & 2)) & 3;
 			}
-			uint8_t pix[8];
-			for (int i = 0; i < 8; i++) {
-				if (high) {
-					pix[i] = vt369Fetch(nes, s, bgBase, (uint32_t) attr << 16 | tile << 8 | fineY << 5 | i * 2);
-				} else if (eight) {
-					pix[i] = vt369Fetch(nes, s, bgBase, (uint32_t) attr << 14 | tile << 6 | fineY << 3 | i);
-				} else {
-					pix[i] = vt369Fetch(nes, s, bgBase, (uint32_t) attr << 13 | tile << 5 | fineY << 2 | i >> 1) >> (i & 1) * 4 & 15;
+			uint8_t pix[8], b[16];
+			if (high) {
+				vt369Bytes(nes, s, bgBase, (uint32_t) attr << 16 | tile << 8 | fineY << 5, b, 16);
+				for (int i = 0; i < 8; i++) {
+					pix[i] = b[i * 2];
+				}
+			} else if (eight) {
+				vt369Bytes(nes, s, bgBase, (uint32_t) attr << 14 | tile << 6 | fineY << 3, pix, 8);
+			} else {
+				vt369Bytes(nes, s, bgBase, (uint32_t) attr << 13 | tile << 5 | fineY << 2, b, 4);
+				for (int i = 0; i < 8; i++) {
+					pix[i] = b[i >> 1] >> (i & 1) * 4 & 15;
 				}
 			}
-			for (int i = 0; i < 8; i++) {
-				int x = t * 8 + i - s->lineX;
-				if (x < 0 || x > 255 || (x < 8 && !ppu->showBgLeft) || !pix[i]) {
-					continue;
-				}
-				out[x] = vt369Color(palette, pix[i]);
-				taken[x] = 2;
-			}
+			memcpy(tiles + t * 8 - s->lineX, pix, 8);
 			if ((v & 0x1F) == 0x1F) {
 				v = (v & ~0x1F) ^ (wideNames ? 0 : 0x400);
 			} else {
 				v++;
+			}
+		}
+		for (int x = ppu->showBgLeft ? 0 : 8; x < 256; x++) {
+			if (tiles[x]) {
+				out[x] = vt369Color(palette, tiles[x]);
+				taken[x] = 2;
 			}
 		}
 	}
@@ -672,8 +731,11 @@ static void vt369Line(struct NES* nes, const struct OneBus* s, int line) {
 				continue;
 			}
 			uint32_t at = (uint32_t) (o[1] | o[2] << 8) * (bytes ? 4 : 2) * height * width + row * (bytes ? 4 : 2) * width;
-			for (int px = 0; px < width && o[7] + px < 256; px++) {
-				int pix = bytes ? vt369Fetch(nes, s, spBase, at + px * 2) : vt369Fetch(nes, s, spBase, at + px) & 15;
+			int shown = width < 256 - o[7] ? width : 256 - o[7];
+			uint8_t row8[64];
+			vt369Bytes(nes, s, spBase, at, row8, bytes ? shown * 2 : shown);
+			for (int px = 0; px < shown; px++) {
+				int pix = bytes ? row8[px * 2] : row8[px] & 15;
 				if (pix) {
 					out[o[7] + px] = vt369Color(palette, bytes ? pix : (pix | o[6] << 4) & 0xFF);
 				}
@@ -717,9 +779,7 @@ static void vt369Line(struct NES* nes, const struct OneBus* s, int line) {
 		}
 		uint32_t at = narrow ? tile * 32 + row * 4 : (four ? tile * 128 : tile * 64) + row * 8;
 		uint8_t b[8];
-		for (int k = 0; k < 8; k++) {
-			b[k] = vt369Fetch(nes, s, spBase, at + k);
-		}
+		vt369Bytes(nes, s, spBase, at, b, 8);
 		for (int px = 0; px < width; px++) {
 			int xx = x + px, pix = four ? b[px >> 1] >> (px & 1) * 4 & 15 : b[px];
 			if (xx < 0 || xx > 255 || !pix || (taken[xx] & (behind ? 3 : 1))) {
@@ -1432,6 +1492,7 @@ static void onebusScanline(struct NES* nes, int line) {
 
 static void onebusReset(struct NES* nes, bool hard) {
 	struct OneBus* s = OB;
+	buildSpread();
 	// The chip's own SDK sample reads RAM it never wrote, expecting it zero (as MAME starts it)
 	if (hard) {
 		memset(nes->ram, 0, sizeof(nes->ram));
