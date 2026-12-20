@@ -1691,7 +1691,7 @@ static int textWidth(const char* text) {
 }
 
 // A line centered at y; characters outside ASCII show as ?
-static void drawText(int y, const char* text, uint16_t color) {
+static void drawText(int y, const char* text, uint16_t color, int scale) {
 	int x = (NES_WIDTH - textWidth(text)) / 2;
 	x = x < 4 ? 4 : x;
 	for (; *text; text++) {
@@ -1701,7 +1701,9 @@ static void drawText(int y, const char* text, uint16_t color) {
 			for (int bit = 0; bit < font[c].width; bit++) {
 				int px = x + bit;
 				if ((font[c].rows[row] >> bit) & 1 && px < NES_WIDTH - 4) {
-					video[(y + row) * NES_WIDTH + px] = color;
+					for (int s = 0; s < scale; s++) {
+						video[((y + row) * NES_WIDTH + px) * scale + s] = color;
+					}
 				}
 			}
 		}
@@ -1732,15 +1734,15 @@ static void runNsf(void) {
 	songFrames++;
 	memset(video, 0, NES_WIDTH * NES_HEIGHT * sizeof(video[0]));
 	char line[64];
-	drawText(40, info.title, 0xFFFF);
-	drawText(60, info.artist, 0xC618);
-	drawText(76, info.copyright, 0xC618);
+	drawText(40, info.title, 0xFFFF, 1);
+	drawText(60, info.artist, 0xC618, 1);
+	drawText(76, info.copyright, 0xC618, 1);
 	snprintf(line, sizeof(line), "Song %d of %d", info.song + 1, info.songs);
-	drawText(112, line, 0xFFFF);
+	drawText(112, line, 0xFFFF, 1);
 	unsigned seconds = songFrames / (nes.region == REGION_NTSC ? 60 : 50);
 	snprintf(line, sizeof(line), "%u:%02u", seconds / 60, seconds % 60);
-	drawText(128, line, 0xC618);
-	drawText(184, "Left / Right: song    A: from the start", 0x8410);
+	drawText(128, line, 0xC618, 1);
+	drawText(184, "Left / Right: song    A: from the start", 0x8410, 1);
 	video_cb(video, NES_WIDTH, NES_HEIGHT, NES_WIDTH * sizeof(uint16_t));
 	if (nes.audioCount) {
 		audio_batch_cb(nes.audioOut, nes.audioCount / 2);
@@ -1947,9 +1949,9 @@ void retro_run(void) {
 	}
 	// A handheld's text LCD, shown while R is held
 	const char* text = nes.board->text ? nes.board->text(&nes) : NULL;
-	if (text && !filter && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R)) {
-		memset(&video[(NES_HEIGHT - 28) * NES_WIDTH], 0, 18 * NES_WIDTH * sizeof(uint16_t));
-		drawText(NES_HEIGHT - 25, text, 0xFFFF);
+	if (text && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R)) {
+		memset(&video[(NES_HEIGHT - 28) * NES_WIDTH * scale], 0, 18 * NES_WIDTH * scale * sizeof(uint16_t));
+		drawText(NES_HEIGHT - 25, text, 0xFFFF, scale);
 	}
 	if (filter) {
 		// Each line twice, the second dimmed as the scanline
