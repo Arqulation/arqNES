@@ -1143,8 +1143,10 @@ static void vt32Mapper(struct NES* nes, uint16_t address, uint8_t value) {
 static uint8_t drawingPad(struct NES* nes, int channel) {
 	const struct InputConfig* in = &nes->input;
 	bool down = in->zapperTrigger && in->zapperX >= 0 && in->zapperY >= 0;
-	int x = in->zapperX < 0 ? 0 : in->zapperX > 255 ? 255 : in->zapperX;
-	int y = in->zapperY < 0 ? 0 : in->zapperY * 256 / NES_HEIGHT > 255 ? 255 : in->zapperY * 256 / NES_HEIGHT;
+	// The pad's area as the game draws it: x 4-241 and y 41-187 on screen
+	int x = (in->zapperX - 4) * 276 / 256, y = (in->zapperY - 41) * 447 / 256;
+	x = x < 0 ? 0 : x > 255 ? 255 : x;
+	y = y < 0 ? 0 : y > 255 ? 255 : y;
 	switch (OB->extraOut[1] & 0x0F) {
 	case 0x07:
 		return channel == 0 && down ? 0x00 : 0xFF;

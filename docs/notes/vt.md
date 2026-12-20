@@ -302,8 +302,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   - The LCD is an HD44780 with its data on $410E and $4016's bit 0 on RS, bit 1 on R/W and bit 2 on
     E; its 16 characters are two halves of 8 at $00 and $40. A falling E latches $410E only if R/W
     was low while E was high: the game changes RS as E falls and leaves E high after its busy polls.
-  - arqNES takes the pen from a touch or the mouse (its button is the tip), the pad spanning the
-    picture, and shows the LCD at the picture's foot while R is held.
+  - The game draws readings of 0-255 at x 4-241 and y 41-187 on screen. arqNES takes the pen from a
+    touch or the mouse (its button is the tip), scaled to that area so the pen lands under the
+    pointer, and shows the LCD at the picture's foot while R is held.
 - $4114-$4115 and $411A-$411B are an RS-232 port, which MAME names but doesn't run and no set needs.
 - MAME's VT DMC fetches read 0, so its DMC is silent; arqNES fetches the bytes, and sets that play
   sampled music or voices sound where MAME's don't.
