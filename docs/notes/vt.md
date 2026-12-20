@@ -289,8 +289,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - One TV unit reads its handheld's keypad as a Family BASIC keyboard ($4016 bit 0 resets to row 0,
   bit 1 picks the column, $4017 bits 1-4 low for keys down, 10 rows). Its games test 10 matrix
   positions: up 56, down 30, left 24, right 27, OK 62, pause 0, and actions 29, 53, 61 and 69 (row * 8
-  + column, Family BASIC order). arqNES puts them on the pad: OK on A, pause on Start, the actions on B,
-  Y, L and X; which handheld button is which isn't known. A keyboard works too.
+  + column, Family BASIC order). 29 and 69 do the same in every game, as do 53 and 61: two action
+  buttons, each at two keys. arqNES puts OK on A, pause on Start and the actions on B and Y. A keyboard
+  works too.
 - $410D sets each extra port (four bits of $410E-$410F) as input or output (bit 0) and enabled
   (bit 1); an output port reads back what was written.
 - One party game has a drawing pad and a 16-character text LCD:

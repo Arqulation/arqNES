@@ -190,20 +190,18 @@ uint8_t inputExtraPins(struct NES* nes, int port) {
 }
 
 // A plug-and-play handheld's keypad, read through a Family BASIC keyboard's matrix (key = row * 8 +
-// column): directions, OK (A), pause (Start) and four action keys (B, X, Y, L)
+// column): directions, OK (A), pause (Start) and two action buttons (B, Y), each at two keys
 static bool vtKeypad(struct NES* nes, int key) {
-	uint8_t pad = nes->pads[0], extra = nes->extraButtons;
+	uint8_t pad = nes->pads[0];
 	switch (key) {
 	case 0: return pad & 0x08;
 	case 24: return pad & 0x40;
 	case 27: return pad & 0x80;
-	case 29: return pad & 0x02;
+	case 29: case 69: return pad & 0x02;
 	case 30: return pad & 0x20;
-	case 53: return extra & 2;
+	case 53: case 61: return nes->extraButtons & 2;
 	case 56: return pad & 0x10;
-	case 61: return extra & 4;
 	case 62: return pad & 0x01;
-	case 69: return extra & 1;
 	}
 	return false;
 }
