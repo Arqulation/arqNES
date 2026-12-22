@@ -37,6 +37,7 @@ set(CORE_SOURCES
 	src/ppu.c
 	src/ppu-fast.c
 	src/state.c
+	src/state-v1.c
 	src/arcade.c
 )
 
@@ -92,6 +93,10 @@ target_link_libraries(lazytest arq_nes)
 # Checks DMA lengths, resets and the $4017 rule on small programs, and save states with bad bytes in them
 add_executable(machinetest tests/machinetest.c)
 target_link_libraries(machinetest arq_nes)
+
+# Checks that a save state from arqNES 1.0 to 1.8 loads, and that a damaged one does no harm
+add_executable(oldstates tests/oldstates.c)
+target_link_libraries(oldstates arq_nes)
 
 # The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
 # games in a .zip or .7z (arqulators-archive)

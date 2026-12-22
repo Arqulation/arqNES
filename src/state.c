@@ -9,9 +9,8 @@
 #include <string.h>
 
 // Save states: the machine as it is in memory, with the bank pointers written as which buffer and
-// where in it, then the cartridge's work RAM and CHR RAM.
-
-enum { STATE_MAGIC = 0x53454E41, STATE_VERSION = 2 };
+// where in it, then the cartridge's work RAM and CHR RAM. A change in how the machine is laid out raises
+// STATE_VERSION (nes.h) and needs a conversion for the states before it (state-v1.c).
 
 struct StateHeader {
 	uint32_t magic, version, size, prgCrc;

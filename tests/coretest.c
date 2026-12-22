@@ -378,6 +378,19 @@ int main(int argc, char** argv) {
 		printf("BENCH %.0f fps\n", frames / seconds);
 		return 0;
 	}
+	// CORETEST_LOAD=<file>: a save state to start from, handed over at the file's size as frontends do
+	if (getenv("CORETEST_LOAD")) {
+		static uint8_t from[1 << 24];
+		FILE* in = fopen(getenv("CORETEST_LOAD"), "rb");
+		size_t const length = in ? fread(from, 1, sizeof(from), in) : 0;
+		if (in) {
+			fclose(in);
+		}
+		if (!p_retro_unserialize(from, length)) {
+			printf("STATE NOT LOADED: %zu bytes, the core's are %zu\n", length, p_retro_serialize_size());
+			return 1;
+		}
+	}
 	unsigned start = getenv("CORETEST_FRAME") ? atoi(getenv("CORETEST_FRAME")) + 1 : 600;
 	start = start < 600 ? 600 : start;
 	dumpingSound = true;
@@ -401,6 +414,12 @@ int main(int argc, char** argv) {
 	if (!p_retro_serialize(state, stateSize)) {
 		printf("SERIALIZE FAILED\n");
 		return 1;
+	}
+	// CORETEST_KEEP=<file>: the save state taken here, for CORETEST_LOAD
+	FILE* keep = getenv("CORETEST_KEEP") ? fopen(getenv("CORETEST_KEEP"), "wb") : NULL;
+	if (keep) {
+		fwrite(state, 1, stateSize, keep);
+		fclose(keep);
 	}
 	uint32_t hashes[2][2];
 	for (int pass = 0; pass < 2; pass++) {

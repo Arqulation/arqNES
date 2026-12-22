@@ -639,7 +639,12 @@ static inline void stateBools(void* state, const struct StateBool* bools, size_t
 		}
 	}
 }
+// A state starts with these, the size of struct NES and the PRG's CRC, four bytes each
+enum { STATE_MAGIC = 0x53454E41, STATE_VERSION = 2 };
 size_t nesStateSize(const struct NES*);
+// A version 1 state (arqNES 1.0 to 1.8) made into one of today's version, for the caller to check, load and
+// free, with its new size; NULL for any other. A DualSystem's two go in one block, as the core saves them.
+uint8_t* nesStateUpgrade(const struct NES*, const void* data, size_t* size);
 // Whether a state would load, with nothing of it taken
 bool nesStateCheck(struct NES*, const void* data, size_t size);
 bool nesSaveState(struct NES*, void* data, size_t size);
