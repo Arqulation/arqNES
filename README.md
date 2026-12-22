@@ -274,7 +274,14 @@ What games show and play comes first; test ROMs that probe corners no game reach
 ## Testing
 
 - **AccuracyCoin:** 147 of 147 with Exact and Balanced, 132 with Fast.
-- **blargg's tests:** `apu_test` passes, with its DMC tests, and so does `apu_reset`.
+- **blargg's tests:** `apu_test` passes, with its DMC tests, and so do `apu_reset` and his MMC3
+  tests (those for the older chip with a header that names it, NES 2.0 submapper 4). Two of his PPU
+  tests depend on how the console starts, and fail from arqNES's power-on:
+  - `sprite_overflow_tests/5.Emulator`, in Balanced and Exact. It turns rendering off partway through a
+    line, which corrupts a row of OAM that depends on the dot. From about four in five starting dots
+    it passes. Fast doesn't model the corruption.
+  - `ppu_vbl_nmi/10-even_odd_timing`, in Exact. It passes at one of the four CPU/PPU alignments a
+    console can start at; blargg notes that his tests fail at some.
 - **Speed changes:** every change made for speed is run across my games before and after, with a
   fixed button script, and has to leave the picture, the sound and the console's RAM unchanged in
   Fast and Balanced. Fast-forward's skipped frames have to leave the frame shown unchanged too.
