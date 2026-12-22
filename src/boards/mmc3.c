@@ -151,22 +151,28 @@ int mmc3IrqQuietDots(struct NES* nes) {
 	if (nes->cpu.irqLine & IRQ_MAPPER) {
 		return 1 << 20;
 	}
+	const struct Ppu* ppu = &nes->ppu;
+	int safe = (m->reload || m->counter == 0) ? m->latch : m->counter - 1;
+	// A12 risen on the bus but not shown here yet: the next dot shows it, and may be the clock that counts
+	if (!safe && (ppu->addressBus & 0x1000) && !m->a12) {
+		return 0;
+	}
+	// A register access still on its way moves the bus (the exact PPU's $2007 through its latches)
+	bool const landing = ppu->delay2001 | ppu->delay2006 | ppu->vramReadStep | ppu->vramWriteStep |
+		(nes->exactPpu && ppuDataLatched(ppu));
 	// Rendering off, the bus holds v: only the CPU's accesses to the PPU move it, and each of those
 	// asks again (the exact PPU's fetches follow $2001 a dot or two later)
-	const struct Ppu* ppu = &nes->ppu;
 	bool const shown = ppu->showBg | ppu->showSprites | (nes->exactPpu &&
 		(ppu->showBgDelayed | ppu->showSpritesDelayed | ppu->showBgInstant | ppu->showSpritesInstant));
-	if (!shown && !(ppu->delay2001 | ppu->delay2006 | ppu->vramReadStep | ppu->vramWriteStep)) {
+	if (!shown && !landing) {
 		return 1 << 20;
 	}
-	int safe = (m->reload || m->counter == 0) ? m->latch : m->counter - 1;
 	// With 8x8 sprites A12 stays low long enough to count at most once a line; 8x16 sprites can
 	// switch tables from slot to slot
 	int dots = nes->ppu.tall || safe < 2 ? safe * 8 : (safe - 1) * 341;
 	// With the background at $0000 and the sprites at $1000 that's only in the sprite fetches (dots
 	// 257-320 of a line that renders), unless a register access still on its way moves the bus
-	if (!ppu->bgTable && (ppu->tall || ppu->spriteTable) && (ppu->showBg || ppu->showSprites) &&
-		!(ppu->delay2001 | ppu->delay2006 | ppu->vramReadStep | ppu->vramWriteStep)) {
+	if (!ppu->bgTable && (ppu->tall || ppu->spriteTable) && (ppu->showBg || ppu->showSprites) && !landing) {
 		int line = ppu->scanline, dot = ppu->dot, pre = nes->region == REGION_NTSC ? 261 : 311;
 		int ahead;
 		if ((line < 240 || line == pre) && dot <= 320) {
@@ -183,8 +189,7 @@ int mmc3IrqQuietDots(struct NES* nes) {
 	// background fetch at 325 (shown on dot 326) and from 337 into the next line's first (shown on dot
 	// 6); the background tiles between hold it low for 4 dots, too short to count. So it can count
 	// only on dots 6 and 326 of a line that renders: the IRQ waits for the safe + 1'th of those.
-	if (ppu->bgTable && !ppu->spriteTable && !ppu->tall && (ppu->showBg || ppu->showSprites) &&
-		!(ppu->delay2001 | ppu->delay2006 | ppu->vramReadStep | ppu->vramWriteStep)) {
+	if (ppu->bgTable && !ppu->spriteTable && !ppu->tall && (ppu->showBg || ppu->showSprites) && !landing) {
 		int const pre = nes->region == REGION_NTSC ? 261 : 311, lines = pre + 1;
 		int line = ppu->scanline, dot = ppu->dot, passed = 0, points = safe + 1;
 		// Dots from here to each point in turn, line by line

@@ -2144,10 +2144,16 @@ void fastRun(struct NES* nes, int dots) {
 					}
 					int n = dots < left ? dots : left;
 					int lines = (dot + n) / 341;
+					// A board that acts on A12 sees where the CPU's last $2006 or $2007 access left the bus,
+					// which then holds still
+					ppu->dotTick += nes->ppuPeriod;
+					if (nes->watchPpuBus && nes->board->busA12) {
+						showBus(nes);
+					}
 					ppu->scanline += lines;
 					ppu->dot = (dot + n) % 341;
 					ppu->dots += n;
-					ppu->dotTick += (uint64_t) n * nes->ppuPeriod;
+					ppu->dotTick += (uint64_t) (n - 1) * nes->ppuPeriod;
 					dots -= n;
 					continue;
 				}
