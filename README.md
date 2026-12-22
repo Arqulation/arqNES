@@ -274,7 +274,7 @@ What games show and play comes first; test ROMs that probe corners no game reach
 ## Testing
 
 - **AccuracyCoin:** 147 of 147 with Exact and Balanced, 132 with Fast.
-- **blargg's tests:** `apu_test` passes, with its DMC tests.
+- **blargg's tests:** `apu_test` passes, with its DMC tests, and so does `apu_reset`.
 - **Speed changes:** every change made for speed is run across my games before and after, with a
   fixed button script, and has to leave the picture, the sound and the console's RAM unchanged in
   Fast and Balanced. Fast-forward's skipped frames have to leave the frame shown unchanged too.
@@ -357,8 +357,8 @@ the last frame; `coretest <core> <rom>` drives any libretro core and checks its 
 ## Known gaps
 
 - The fast PPU misses 15 of AccuracyCoin's 147 tests, on behavior no game is known to depend on.
-- Three of blargg's APU reset tests fail: what a soft reset leaves in the frame counter and length
-  counters.
+- The frame counter's IRQ stays off from power-on until a game first writes `$4017`, where the console
+  starts with it on: some clones' carts hang with it. `$4015` shows its flag as the console does.
 - Overclock gives games extra CPU time each frame; a few games misbehave with it.
 - The app's netplay connects only to another arq_nes, not to RetroArch.
 

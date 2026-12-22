@@ -322,7 +322,7 @@ void apuDmcDmaGet(struct NES* nes) {
 void apuLatchIrq(struct NES* nes) {
 	struct Apu* apu = &nes->apu;
 	nesSetIrq(nes, IRQ_FRAME, apu->irqDetector);
-	if (apu->frameFlag && !apu->irqInhibit) {
+	if (apu->frameFlag && apuFrameIrqOn(apu)) {
 		apu->irqDetector = true;
 	}
 }
@@ -358,10 +358,10 @@ static void frameCounter(struct NES* nes) {
 		} else if (c == s[4]) {
 			apu->quarterClock = apu->halfClock = true;
 			apu->frameFlag = true;
-			apu->irqDetector |= !apu->irqInhibit;
+			apu->irqDetector |= apuFrameIrqOn(apu);
 		} else if (c == s[5]) {
 			apu->frameFlag = !apu->irqInhibit;
-			apu->irqDetector |= !apu->irqInhibit;
+			apu->irqDetector |= apuFrameIrqOn(apu);
 			apu->frameCounter = 0;
 		}
 	}
@@ -1056,6 +1056,7 @@ void apuWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	if (address == 0x4017) {
 		apu->fiveStep = value & 0x80;
 		apu->irqInhibit = value & 0x40;
+		apu->irqHeld = false;
 		if (apu->fiveStep) {
 			apu->quarterClock = apu->halfClock = true;
 		}
@@ -1196,35 +1197,82 @@ void apuWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	}
 }
 
+// What the reset line clears in the channels (Quietust's trace of it through the 2A03, NESdev Wiki,
+// Talk:CPU power up state): their enables and everything that counts. What the program wrote stays, so
+// the triangle's length counter is still halted if it was (blargg's len_ctrs_enabled). The DMC's level
+// keeps its lowest bit (NESdev Wiki, CPU power up state).
+static void resetChannels(struct Apu* apu) {
+	for (int i = 0; i < 2; i++) {
+		struct Pulse* p = &apu->pulse[i];
+		p->enabled = false;
+		p->lengthCounter = 0;
+		p->timer = 0;
+		p->dutyStep = 0;
+		p->sweepCounter = 0;
+		p->sweepReload = false;
+		p->envelopeStart = false;
+		p->envelopeDivider = p->envelopeDecay = 0;
+	}
+	struct Triangle* t = &apu->triangle;
+	t->enabled = false;
+	t->lengthCounter = 0;
+	t->linearCounter = 0;
+	t->linearReloadFlag = false;
+	t->timer = 0;
+	t->step = 0;
+	struct Noise* n = &apu->noise;
+	n->enabled = false;
+	n->lengthCounter = 0;
+	n->timer = 0;
+	n->envelopeStart = false;
+	n->envelopeDivider = n->envelopeDecay = 0;
+	// Cleared whole, as at power-on, so states keep the same bytes
+	struct Dmc const was = apu->dmc;
+	struct Dmc* d = &apu->dmc;
+	memset(d, 0, sizeof(*d));
+	d->irqEnabled = was.irqEnabled;
+	d->loop = was.loop;
+	d->rateIndex = was.rateIndex;
+	d->output = was.output & 1;
+	d->sampleAddress = was.sampleAddress;
+	d->sampleLength = was.sampleLength;
+}
+
 void apuReset(struct NES* nes, bool hard) {
 	struct Apu* apu = &nes->apu;
 	buildMixer();
-	bool fiveStep = apu->fiveStep, inhibit = apu->irqInhibit;
-	memset(&apu->pulse, 0, sizeof(apu->pulse));
-	memset(&apu->triangle, 0, sizeof(apu->triangle));
-	memset(&apu->noise, 0, sizeof(apu->noise));
-	memset(&apu->dmc, 0, sizeof(apu->dmc));
+	if (hard) {
+		memset(&apu->pulse, 0, sizeof(apu->pulse));
+		memset(&apu->triangle, 0, sizeof(apu->triangle));
+		memset(&apu->noise, 0, sizeof(apu->noise));
+		memset(&apu->dmc, 0, sizeof(apu->dmc));
+		memset(apu->registers, 0, sizeof(apu->registers));
+		apu->pulse[1].second = true;
+		apu->noise.shift = 1;
+		apu->dmc.sampleAddress = 0xC000;
+		apu->dmc.sampleLength = 1;
+	} else {
+		resetChannels(apu);
+	}
 	memset(apu->lengthReload, 0, sizeof(apu->lengthReload));
-	memset(apu->registers, 0, sizeof(apu->registers));
-	apu->pulse[1].second = true;
-	apu->noise.shift = 1;
+	apu->lengthReloadAny = false;
 	apu->noise.timerPeriod = noiseNtsc[0] / 2 - 1;
-	apu->dmc.rateIndex = 0;
-	apu->dmc.lfsr = dmcSeed(nes, 0);
+	apu->dmc.lfsr = dmcSeed(nes, apu->dmc.rateIndex);
 	apu->dmc.bitsRemaining = 8;
 	apu->dmc.silent = true;
-	apu->dmc.sampleAddress = 0xC000;
 	apu->dmc.currentAddress = 0xC000;
-	apu->dmc.sampleLength = 1;
 	apu->dmcFlag = false;
 	apu->frameFlag = false;
 	apu->clearingFrameFlag = false;
 	apu->quarterClock = apu->halfClock = false;
-	// A reset rewrites $4017 with its last value (zero at power-on)
-	apu->fiveStep = hard ? false : fiveStep;
-	// Power-on as FCEUmm does, with the frame IRQ off: hardware has it on, but code that never
-	// meant to use it then hangs on clones' carts, and games that use it turn it on
-	apu->irqInhibit = hard ? true : inhibit;
+	// A reset starts the frame counter as $4017's last value left it (zero at power-on)
+	if (hard) {
+		apu->fiveStep = apu->irqInhibit = false;
+		// The frame flag comes on in $4015 as on hardware, but its IRQ waits for the first $4017 write
+		// (FCEUmm starts with it off too): code that never meant to use it then hangs on clones' carts,
+		// and games that use it turn it on
+		apu->irqHeld = true;
+	}
 	apu->frameCounter = 0;
 	apu->frameReset = 0xFF;
 	apu->strobing = apu->strobed = false;

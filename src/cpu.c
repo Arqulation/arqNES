@@ -316,7 +316,7 @@ static inline void quietAhead(struct NES* nes) {
 	bool nmi = ppuNmiOutput(nes);
 	if (cpu->nmiLine != nmi || cpu->nmiPrevLine != nmi || cpu->needNmi || cpu->prevNeedNmi || cpu->runIrq ||
 		cpu->prevRunIrq || (cpu->irqLine && !(cpu->p & FLAG_I)) || cpu->dmcDma || cpu->oamDma ||
-		(apu->frameFlag && !apu->irqInhibit && !apu->irqDetector) || ((cpu->irqLine & IRQ_FRAME) != 0) != apu->irqDetector) {
+		(apu->frameFlag && apuFrameIrqOn(apu) && !apu->irqDetector) || ((cpu->irqLine & IRQ_FRAME) != 0) != apu->irqDetector) {
 		return;
 	}
 	int period = nes->cpuPeriod;

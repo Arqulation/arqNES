@@ -210,8 +210,15 @@ struct Apu {
 	bool mixDirty;
 	// The frontend's mixer is on (nes.mixer)
 	bool stereo;
+	// Power-on's frame IRQ, off until the program first writes $4017 (states from before it have it clear)
+	bool irqHeld;
 	int32_t lastMix;
 };
+
+// Whether the frame counter's flag raises its IRQ
+static inline bool apuFrameIrqOn(const struct Apu* apu) {
+	return !apu->irqInhibit && !apu->irqHeld;
+}
 
 // The voices of the carts' sound chips, each with its own volume and position in the frontend's mix
 enum Voice {
