@@ -7,9 +7,8 @@
 
 // What's plugged in besides standard controllers: a Four Score or Famicom 4-player adapter, the Zapper,
 // the paddle, the Power Pad, and on the Famicom's expansion port the paddle, the Famicom's Power
-// Pad, the keyboard; and the microphone on the Famicom's second pad. The
-// standard pads' serial reports go through the APU's shift registers (apu.c); this gives their
-// reports and the other bits of $4016 and $4017.
+// Pad, the keyboard; and the microphone on the Famicom's second pad. apu.c shifts out the standard pads'
+// serial reports; this gives those reports and the other bits of $4016 and $4017.
 
 static uint8_t padBits(uint8_t pad) {
 	// Shifted out from bit 7: A first
@@ -24,7 +23,7 @@ static uint8_t padBits(uint8_t pad) {
 
 static bool zapperLight(struct NES* nes);
 
-// A port's serial report as the APU's shift register holds it, first bit at the top: a pad's 8 bits
+// A port's serial report in 32 bits, the first one read at the top: a pad's 8 bits
 // then 1s, or with the Four Score players 1 and 3 (2 and 4), its signature, then 1s. The VS. System's
 // Zapper reports 0, 0, 0, 0, 1, 0, light, trigger, then 0s, its light as it is at the strobe (the
 // NESdev Wiki's Zapper page and MAME's vsnes.cpp; Mesen too).

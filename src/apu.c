@@ -1,16 +1,18 @@
 /* Copyright (c) 2026 Magnominus
- * Timing of the frame counter, DMC, $4015 and the controllers follows TriCNES,
- * Copyright (c) 2025 Chris Siebert, under the MIT license (LICENSES/MIT.txt).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "nes.h"
 
 #include <math.h>
-
 #include <string.h>
 
-// The 2A03's sound and controller ports, ticked once per CPU cycle after the CPU's access. Cycles
-// alternate between "get" and "put"; the pulse, noise and DMC timers run on get cycles.
+// The 2A03's sound: its channels, frame counter and registers, the controller ports it reads, the mix, and
+// the way from its levels to samples.
+//
+// Its cycles alternate between gets and puts. In a get's first half the units look at their state, and in
+// the next put's first half they act on what they saw; the CPU's access comes in a cycle's second half.
+// apuCycle() runs after a cycle's access: it ends that cycle and goes through the first half of the next,
+// so an access finds the APU as the hardware's would be. A get is a cycle where apu.cycles is odd.
 
 static const uint8_t lengthTable[32] = {
 	10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14,
@@ -32,67 +34,10 @@ static const uint8_t triangleTable[32] = {
 static const uint16_t noiseNtsc[16] = { 4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068 };
 static const uint16_t noisePal[16] = { 4, 8, 14, 30, 60, 88, 118, 148, 188, 236, 354, 472, 708, 944, 1890, 3778 };
 
-// The DMC's rate timer is a 9-bit LFSR; these seeds count it down in the table's APU cycles
-static const uint16_t dmcLfsrNtsc[16] = {
-	0x173, 0x08A, 0x143, 0x0DB, 0x1EE, 0x03F, 0x07D, 0x1D1, 0x009, 0x0DC, 0x0F1, 0x0F9, 0x08D, 0x189, 0x18E, 0x156,
-};
-static const uint16_t dmcLfsrPal[16] = {
-	0x1D7, 0x1CC, 0x136, 0x185, 0x10F, 0x1BC, 0x074, 0x099, 0x0A4, 0x18B, 0x1E7, 0x167, 0x0A8, 0x071, 0x1B1, 0x1D5,
-};
-
-static inline uint16_t dmcSeed(const struct NES* nes, int index) {
-	return (nes->region == REGION_NTSC ? dmcLfsrNtsc : dmcLfsrPal)[index];
-}
-
-// Frame counter steps in CPU cycles: 4-step and 5-step, NTSC and PAL
-static const uint16_t stepsNtsc[6] = { 7457, 14913, 22371, 29828, 29829, 29830 };
-static const uint16_t stepsNtsc5[5] = { 7457, 14913, 22371, 37281, 37282 };
-static const uint16_t stepsPal[6] = { 8313, 16627, 24939, 33252, 33253, 33254 };
-static const uint16_t stepsPal5[5] = { 8313, 16627, 24939, 41565, 41566 };
-
-// Shifts of the DMC's LFSR from each state until it reaches 1 (and expires on the next), and the
-// other way round for 1's cycle, which every rate's seed is on (checked)
-static uint16_t lfsrToOne[512];
-static uint16_t lfsrAt[512];
-static bool lfsrOnCycle;
-
-static uint16_t lfsrShift(uint16_t lfsr) {
-	bool b0 = lfsr & 1, b4 = lfsr & 16;
-	bool feedback = !((b0 && b4) || !(b0 || b4 || lfsr == 0));
-	return (lfsr >> 1) | (feedback ? 0x100 : 0);
-}
-
-static void buildLfsr(void) {
-	if (lfsrToOne[0]) {
-		return;
-	}
-	for (int state = 0; state < 512; state++) {
-		uint16_t l = state;
-		int n = 0;
-		while (l != 1 && n < 1000) {
-			l = lfsrShift(l);
-			n++;
-		}
-		lfsrToOne[state] = n;
-	}
-	// Back again, for the states on 1's cycle: the state that many shifts from 1
-	uint16_t l = 1;
-	do {
-		lfsrAt[lfsrToOne[l]] = l;
-		l = lfsrShift(l);
-	} while (l != 1 && lfsrToOne[l] < 512);
-	lfsrOnCycle = true;
-	for (int i = 0; i < 16; i++) {
-		lfsrOnCycle &= lfsrAt[lfsrToOne[dmcLfsrNtsc[i] & 0x1FF]] == dmcLfsrNtsc[i] &&
-			lfsrAt[lfsrToOne[dmcLfsrPal[i] & 0x1FF]] == dmcLfsrPal[i];
-	}
-}
-
 static int32_t pulseMix[31];
 static int32_t tndMix[203];
 
 static void buildMixer(void) {
-	buildLfsr();
 	if (pulseMix[1] != 0) {
 		return;
 	}
@@ -130,19 +75,6 @@ static bool channelEnabled(struct Apu* apu, int channel) {
 	}
 }
 
-static bool lengthHalted(struct Apu* apu, int channel) {
-	switch (channel) {
-	case 0:
-		return apu->pulse[0].lengthHalt;
-	case 1:
-		return apu->pulse[1].lengthHalt;
-	case 2:
-		return apu->triangle.control;
-	default:
-		return apu->noise.lengthHalt;
-	}
-}
-
 static void clockEnvelope(bool* start, uint8_t* divider, uint8_t* decay, uint8_t period, bool loop) {
 	if (*start) {
 		*start = false;
@@ -160,7 +92,7 @@ static void clockEnvelope(bool* start, uint8_t* divider, uint8_t* decay, uint8_t
 	}
 }
 
-static uint16_t sweepTarget(struct Pulse* p) {
+static uint16_t sweepTarget(const struct Pulse* p) {
 	uint16_t change = p->timerPeriod >> p->sweepShift;
 	if (p->sweepNegate) {
 		return p->timerPeriod - change - (p->second ? 0 : 1);
@@ -168,7 +100,7 @@ static uint16_t sweepTarget(struct Pulse* p) {
 	return p->timerPeriod + change;
 }
 
-static bool pulseMuted(struct Pulse* p) {
+static bool pulseMuted(const struct Pulse* p) {
 	return p->timerPeriod < 8 || (!p->sweepNegate && sweepTarget(p) > 0x7FF);
 }
 
@@ -207,179 +139,40 @@ static void sweeps(struct Apu* apu) {
 	}
 }
 
-// Length counters: a reload written this cycle wins over a half-frame clock only from zero
-static void lengthCounters(struct Apu* apu, bool half) {
-	apu->mixDirty = true;
-	for (int i = 0; i < 4; i++) {
-		uint8_t* length = lengthCounter(apu, i);
-		if (half) {
-			if (apu->lengthReload[i] && *length == 0) {
-				*length = apu->lengthReloadValue[i];
-			} else {
-				apu->lengthReload[i] = false;
-			}
-			if (!channelEnabled(apu, i)) {
-				*length = 0;
-			}
-			if (*length && !lengthHalted(apu, i) && !apu->lengthReload[i]) {
-				(*length)--;
-			}
-		} else if (apu->lengthReload[i]) {
-			*length = apu->lengthReloadValue[i];
-		}
-		apu->lengthReload[i] = false;
-	}
-}
-
-// Halt bits written this cycle take effect after its length counter clock
-static void applyHalts(struct Apu* apu) {
-	apu->mixDirty = true;
-	apu->haltPending = false;
-	apu->pulse[0].lengthHalt = apu->registers[0x0] & 0x20;
-	apu->pulse[1].lengthHalt = apu->registers[0x4] & 0x20;
-	apu->triangle.control = apu->registers[0x8] & 0x80;
-	apu->noise.lengthHalt = apu->registers[0xC] & 0x20;
-}
-
-static void startSample(struct Dmc* d) {
-	d->currentAddress = d->sampleAddress;
-	d->bytesRemaining = d->sampleLength;
-}
-
-static void requestDmcDma(struct NES* nes) {
-	nes->cpu.dmcDma = true;
-	nes->cpu.dmcHalt = true;
-}
-
-static void dmcStepSample(struct NES* nes) {
-	struct Dmc* d = &nes->apu.dmc;
-	// With the silence flag set, the level stays where it is, as a $4011 write left it
-	if (d->silent) {
-	} else if (d->shifter & 1) {
-		if (d->output <= 125) {
-			d->output += 2;
-			nes->apu.mixDirty = true;
-		}
-	} else if (d->output >= 2) {
-		d->output -= 2;
-		nes->apu.mixDirty = true;
-	}
-	d->shifter >>= 1;
-	if (--d->bitsRemaining == 0) {
-		d->bitsRemaining = 8;
-		if (d->bytesRemaining || d->setImplicitAbort) {
-			if (!nes->cpu.dmcDma && d->cannotRun != 2) {
-				requestDmcDma(nes);
-			}
-			if (d->setImplicitAbort) {
-				d->implicitAbort = true;
-				d->setImplicitAbort = false;
-			}
-			d->shifter = d->buffer;
-			d->silent = false;
+// The pulses' and the noise's timers, clocked every other APU cycle
+static void clockPulsesAndNoise(struct Apu* apu) {
+	for (int i = 0; i < 2; i++) {
+		struct Pulse* p = &apu->pulse[i];
+		if (p->timer == 0) {
+			p->timer = p->timerPeriod;
+			p->dutyStep = (p->dutyStep - 1) & 7;
+			apu->mixDirty = true;
 		} else {
-			d->silent = true;
+			p->timer--;
 		}
 	}
-}
-
-static void dmcStepLfsr(struct NES* nes) {
-	struct Dmc* d = &nes->apu.dmc;
-	uint16_t lfsr = d->lfsr;
-	if (lfsr == 1) {
-		d->lfsr = dmcSeed(nes, d->rateIndex);
-		dmcStepSample(nes);
-		return;
-	}
-	d->lfsr = lfsrShift(lfsr);
-}
-
-// The DMC DMA's get cycle: the next sample byte into the buffer
-void apuDmcDmaGet(struct NES* nes) {
-	struct Dmc* d = &nes->apu.dmc;
-	d->buffer = busRead(nes, d->currentAddress);
-	d->currentAddress = d->currentAddress == 0xFFFF ? 0x8000 : d->currentAddress + 1;
-	if (d->bytesRemaining) {
-		d->bytesRemaining--;
-	}
-	if (!d->bytesRemaining) {
-		if (!d->loop) {
-			d->enabled = false;
-			if (d->irqEnabled) {
-				nes->apu.dmcFlag = true;
-				nes->apu.irqDetector = true;
-			}
-		} else {
-			startSample(d);
-		}
-	}
-	nes->cpu.dmcDma = false;
-	nes->cpu.oamAligned = false;
-	d->cannotRun = 2;
-}
-
-// M2 going low: the detector reaches the IRQ line, and a frame flag left set keeps the detector set
-void apuLatchIrq(struct NES* nes) {
-	struct Apu* apu = &nes->apu;
-	nesSetIrq(nes, IRQ_FRAME, apu->irqDetector);
-	if (apu->frameFlag && apuFrameIrqOn(apu)) {
-		apu->irqDetector = true;
+	struct Noise* n = &apu->noise;
+	if (n->timer == 0) {
+		n->timer = n->timerPeriod;
+		uint16_t feedback = (n->shift ^ (n->shift >> (n->mode ? 6 : 1))) & 1;
+		n->shift = (n->shift >> 1) | (feedback << 14);
+		apu->mixDirty = true;
+	} else {
+		n->timer--;
 	}
 }
 
-static void frameCounter(struct NES* nes) {
-	struct Apu* apu = &nes->apu;
-	if (!(apu->frameReset & 0x80)) {
-		apu->frameReset--;
-		if (apu->frameReset & 0x80) {
-			apu->frameCounter = 0;
-		}
-	}
-	apu->frameCounter++;
-	bool pal = nes->region != REGION_NTSC;
-	uint16_t c = apu->frameCounter;
-	if (apu->fiveStep) {
-		const uint16_t* s = pal ? stepsPal5 : stepsNtsc5;
-		if (c == s[0] || c == s[2]) {
-			apu->quarterClock = true;
-		} else if (c == s[1] || c == s[3]) {
-			apu->quarterClock = apu->halfClock = true;
-		} else if (c == s[4]) {
-			apu->frameCounter = 0;
+// The triangle's, clocked every APU cycle
+static void clockTriangle(struct Apu* apu) {
+	struct Triangle* t = &apu->triangle;
+	if (t->timer == 0) {
+		t->timer = t->timerPeriod;
+		if (t->lengthCounter && t->linearCounter && t->timerPeriod >= 2) {
+			t->step = (t->step + 1) & 31;
+			apu->mixDirty = true;
 		}
 	} else {
-		const uint16_t* s = pal ? stepsPal : stepsNtsc;
-		if (c == s[0] || c == s[2]) {
-			apu->quarterClock = true;
-		} else if (c == s[1]) {
-			apu->quarterClock = apu->halfClock = true;
-		} else if (c == s[3]) {
-			apu->frameFlag = true;
-		} else if (c == s[4]) {
-			apu->quarterClock = apu->halfClock = true;
-			apu->frameFlag = true;
-			apu->irqDetector |= apuFrameIrqOn(apu);
-		} else if (c == s[5]) {
-			apu->frameFlag = !apu->irqInhibit;
-			apu->irqDetector |= apuFrameIrqOn(apu);
-			apu->frameCounter = 0;
-		}
-	}
-	if (apu->quarterClock) {
-		apu->quarterClock = false;
-		quarterFrame(apu);
-	}
-	bool half = apu->halfClock;
-	if (half) {
-		apu->halfClock = false;
-		sweeps(apu);
-	}
-	if (half || apu->lengthReloadAny) {
-		lengthCounters(apu, half);
-		apu->lengthReloadAny = false;
-	}
-	if (apu->haltPending) {
-		applyHalts(apu);
+		t->timer--;
 	}
 }
 
@@ -732,90 +525,9 @@ static inline void levelChange(struct NES* nes, int32_t level, int32_t right) {
 	nes->audioChangeCount++;
 }
 
-void apuCycle(struct NES* nes) {
+// The end of an APU cycle: the mix's level from this cycle on, if it can have changed
+static inline void takeMix(struct NES* nes) {
 	struct Apu* apu = &nes->apu;
-	struct Dmc* d = &apu->dmc;
-	apu->cycles++;
-
-	if (!apu->strobing) {
-		for (int i = 0; i < 2; i++) {
-			if (apu->padShiftDelay[i] && --apu->padShiftDelay[i] == 0) {
-				apu->padShift[i] = (apu->padShift[i] << 1) | !nes->input.padsEndLow;
-			}
-		}
-	} else {
-		apu->padShiftDelay[0] = apu->padShiftDelay[1] = 0;
-	}
-
-	if (!apu->putCycle) {
-		// Get to put
-		if (apu->strobing) {
-			if (!apu->strobed) {
-				apu->strobed = true;
-				apu->padShift[0] = inputReport(nes, 0);
-				apu->padShift[1] = inputReport(nes, 1);
-				inputLatch(nes);
-			}
-		} else {
-			apu->strobed = false;
-		}
-		for (int i = 0; i < 2; i++) {
-			struct Pulse* p = &apu->pulse[i];
-			if (p->timer == 0) {
-				p->timer = p->timerPeriod;
-				p->dutyStep = (p->dutyStep - 1) & 7;
-				apu->mixDirty = true;
-			} else {
-				p->timer--;
-			}
-		}
-		struct Noise* n = &apu->noise;
-		if (n->timer == 0) {
-			n->timer = n->timerPeriod;
-			uint16_t feedback = (n->shift ^ (n->shift >> (n->mode ? 6 : 1))) & 1;
-			n->shift = (n->shift >> 1) | (feedback << 14);
-			apu->mixDirty = true;
-		} else {
-			n->timer--;
-		}
-		dmcStepLfsr(nes);
-		if (d->cannotRun) {
-			d->cannotRun -= 2;
-		}
-	} else {
-		// Put to get
-		if (apu->clearingFrameFlag) {
-			apu->clearingFrameFlag = false;
-			apu->frameFlag = false;
-			apu->irqDetector = false;
-		}
-		if (d->loadDelay && --d->loadDelay == 0 && !nes->cpu.dmcDma) {
-			requestDmcDma(nes);
-			d->shifter = d->buffer;
-			d->silent = false;
-		}
-	}
-	if (d->enableDelay && --d->enableDelay == 0) {
-		apu->mixDirty = true;
-		d->enabled = d->enabledPending;
-		if (!d->enabled) {
-			d->bytesRemaining = 0;
-		}
-	}
-
-	struct Triangle* t = &apu->triangle;
-	if (t->timer == 0) {
-		t->timer = t->timerPeriod;
-		if (t->lengthCounter && t->linearCounter && t->timerPeriod >= 2) {
-			t->step = (t->step + 1) & 31;
-			apu->mixDirty = true;
-		}
-	} else {
-		t->timer--;
-	}
-
-	frameCounter(nes);
-	apu->putCycle = !apu->putCycle;
 	if (apu->mixDirty || nes->board->audio) {
 		apu->mixDirty = false;
 		if (!apu->stereo) {
@@ -836,14 +548,8 @@ void apuCycle(struct NES* nes) {
 	}
 }
 
-// The most cycles that can pass with nothing to do but count: no delay running, no timer wrapping,
-// no frame counter step, no output sample due. A get-cycle timer at t lasts this many cycles.
-static inline int getCycles(const struct Apu* apu, int t) {
-	return apu->putCycle ? 2 * t + 1 : 2 * t;
-}
-
 // Channels whose timers can wrap without the mix changing
-static inline bool pulseSilent(struct Pulse* p) {
+static inline bool pulseSilent(const struct Pulse* p) {
 	return !p->lengthCounter || pulseMuted(p) || !(p->constant ? p->volume : p->envelopeDecay);
 }
 
@@ -854,68 +560,6 @@ static inline bool noiseSilent(const struct Noise* n) {
 static inline bool triangleFrozen(const struct Apu* apu) {
 	const struct Triangle* t = &apu->triangle;
 	return !t->lengthCounter || !t->linearCounter || t->timerPeriod < 2;
-}
-
-static int frameQuiet(const struct NES* nes) {
-	const struct Apu* apu = &nes->apu;
-	bool pal = nes->region != REGION_NTSC;
-	const uint16_t* steps = apu->fiveStep ? (pal ? stepsPal5 : stepsNtsc5) : (pal ? stepsPal : stepsNtsc);
-	int n = apu->fiveStep ? 5 : 6;
-	for (int i = 0; i < n; i++) {
-		if (steps[i] > apu->frameCounter) {
-			return steps[i] - apu->frameCounter - 1;
-		}
-	}
-	return 0;
-}
-
-// The DMC's output unit with nothing to play: its timer can wrap without anything changing but the
-// shifter and the bit count
-static inline bool dmcIdle(const struct Dmc* d) {
-	return lfsrOnCycle && d->silent && !d->bytesRemaining && !d->setImplicitAbort;
-}
-
-static int bulkCycles(struct NES* nes) {
-	struct Apu* apu = &nes->apu;
-	const struct Dmc* d = &apu->dmc;
-	if (apu->padShiftDelay[0] | apu->padShiftDelay[1] | d->enableDelay | d->loadDelay | d->cannotRun |
-		apu->clearingFrameFlag | apu->quarterClock | apu->halfClock | apu->lengthReloadAny | apu->haltPending |
-		apu->mixDirty | (apu->strobing && !apu->strobed) | d->setImplicitAbort) {
-		return 0;
-	}
-	if (!(apu->frameReset & 0x80) || nes->board->audio) {
-		return 0;
-	}
-	int k = frameQuiet(nes);
-	int t;
-	for (int i = 0; i < 2; i++) {
-		if (!pulseSilent(&apu->pulse[i])) {
-			t = getCycles(apu, apu->pulse[i].timer);
-			k = t < k ? t : k;
-		}
-	}
-	if (!noiseSilent(&apu->noise)) {
-		// The level follows bit 0 alone: only the reload that flips it matters
-		const struct Noise* n = &apu->noise;
-		uint16_t shift = n->shift;
-		int m = 0;
-		do {
-			uint16_t feedback = (shift ^ (shift >> (n->mode ? 6 : 1))) & 1;
-			shift = (shift >> 1) | (feedback << 14);
-			m++;
-		} while (m < 32 && !((shift ^ n->shift) & 1));
-		t = getCycles(apu, n->timer + (m - 1) * (n->timerPeriod + 1));
-		k = t < k ? t : k;
-	}
-	if (!dmcIdle(d)) {
-		t = getCycles(apu, lfsrToOne[d->lfsr & 0x1FF]);
-		k = t < k ? t : k;
-	}
-	if (!triangleFrozen(apu)) {
-		t = apu->triangle.timer;
-		k = t < k ? t : k;
-	}
-	return k;
 }
 
 // A timer counting n clocks: how many times it reloads on the way
@@ -929,151 +573,11 @@ static inline int timerAdvance(uint16_t* timer, uint16_t period, int n) {
 	return 1 + rest / (period + 1);
 }
 
-static void bulkAdvance(struct NES* nes, int k) {
+// What a write to $4000-$400F sets in the pulses, the triangle and the noise at once: all but the length
+// counters' part of it (lengthHalt, the triangle's control, and the loads)
+static void writeChannel(struct NES* nes, uint16_t address, uint8_t value) {
 	struct Apu* apu = &nes->apu;
-	int gets = apu->putCycle ? k / 2 : (k + 1) / 2;
-	for (int i = 0; i < 2; i++) {
-		struct Pulse* p = &apu->pulse[i];
-		int wraps = timerAdvance(&p->timer, p->timerPeriod, gets);
-		p->dutyStep = (p->dutyStep - wraps) & 7;
-	}
-	struct Noise* n = &apu->noise;
-	for (int wraps = timerAdvance(&n->timer, n->timerPeriod, gets); wraps; wraps--) {
-		uint16_t feedback = (n->shift ^ (n->shift >> (n->mode ? 6 : 1))) & 1;
-		n->shift = (n->shift >> 1) | (feedback << 14);
-	}
-	struct Dmc* d = &apu->dmc;
-	uint16_t at = lfsrToOne[d->lfsr & 0x1FF];
-	if (lfsrOnCycle && lfsrAt[at] == d->lfsr) {
-		int wraps = timerAdvance(&at, lfsrToOne[dmcSeed(nes, d->rateIndex) & 0x1FF], gets);
-		d->lfsr = lfsrAt[at];
-		// An idle output unit's steps (bulkCycles lets the timer wrap only then): the empty shifter
-		// shifts and the bit count goes round, the level and the silence flag stay
-		if (wraps) {
-			d->shifter = wraps >= 8 ? 0 : d->shifter >> wraps;
-			d->bitsRemaining = (uint8_t) ((((d->bitsRemaining - 1 - wraps) % 8) + 8) % 8 + 1);
-		}
-	} else {
-		for (int i = 0; i < gets; i++) {
-			d->lfsr = lfsrShift(d->lfsr);
-		}
-	}
-	timerAdvance(&apu->triangle.timer, apu->triangle.timerPeriod, k);
-	apu->frameCounter += k;
-	apu->cycles += k;
-	apu->putCycle ^= k & 1;
-}
-
-void apuRun(struct NES* nes, int cycles) {
-	while (cycles > 0) {
-		int k = bulkCycles(nes);
-		if (k > 0) {
-			k = k < cycles ? k : cycles;
-			bulkAdvance(nes, k);
-			cycles -= k;
-		} else {
-			apuCycle(nes);
-			cycles--;
-		}
-	}
-}
-
-// Cycles that can pass before the APU changes something the CPU sees: a DMC DMA request, an IRQ, a
-// delayed write landing
-int apuQuietCycles(struct NES* nes) {
-	const struct Apu* apu = &nes->apu;
-	// A board's own sound moves on every cycle: the mix has to be taken with it
-	if (nes->board->audio) {
-		return 0;
-	}
-	const struct Dmc* d = &apu->dmc;
-	if (d->enableDelay | d->loadDelay | d->cannotRun | apu->clearingFrameFlag | apu->quarterClock |
-		apu->halfClock | d->setImplicitAbort | !(apu->frameReset & 0x80) | nes->cpu.dmcDma) {
-		return 0;
-	}
-	int k = frameQuiet(nes);
-	// The DMC's timer matters only at the tick that empties the shifter with sample bytes left, which
-	// asks for a DMA; the ticks before it change nothing but the sound
-	if (!d->bytesRemaining) {
-		return k;
-	}
-	int period = 2 * (lfsrToOne[dmcSeed(nes, d->rateIndex) & 0x1FF] + 1);
-	int t = getCycles(apu, lfsrToOne[d->lfsr & 0x1FF]) + (d->bitsRemaining - 1) * period;
-	return t < k ? t : k;
-}
-
-// A read while the CPU's address bus is on $4000-$401F also reaches the APU's registers, by the low
-// bits of the address actually read; DMA reads land here too.
-uint8_t apuConflictRead(struct NES* nes, uint8_t value, uint16_t address, bool driven) {
-	struct Apu* apu = &nes->apu;
-	struct Cpu* cpu = &nes->cpu;
-	switch (address & 0x1F) {
-	case 0x15: {
-		uint8_t status = cpu->internalBus & 0x20;
-		status |= apu->dmcFlag ? 0x80 : 0;
-		status |= apu->frameFlag ? 0x40 : 0;
-		status |= apu->dmc.bytesRemaining && apu->dmc.enabledPending ? 0x10 : 0;
-		status |= apu->noise.lengthCounter ? 0x08 : 0;
-		status |= apu->triangle.lengthCounter ? 0x04 : 0;
-		status |= apu->pulse[1].lengthCounter ? 0x02 : 0;
-		status |= apu->pulse[0].lengthCounter ? 0x01 : 0;
-		apu->clearingFrameFlag = true;
-		cpu->internalBus = status;
-		return status;
-	}
-	case 0x16:
-	case 0x17: {
-		int port = address & 1;
-		uint8_t const device = nes->input.device[port];
-		uint8_t bit = device == DEVICE_PAD || (device == DEVICE_ZAPPER && nes->cart.vs) ? apu->padShift[port] >> 31 : 0;
-		uint8_t devices = inputBits(nes, port);
-		apu->padShiftDelay[port] = 2;
-		apu->strobed = false;
-		if (cpu->oamDma && driven) {
-			break;
-		}
-		value = bit | devices | (nes->cart.vs ? 0 : cpu->openBus & 0xE0);
-		cpu->openBus = value;
-		break;
-	}
-	}
-	cpu->internalBus = value;
-	return value;
-}
-
-void apuWrite(struct NES* nes, uint16_t address, uint8_t value) {
-	struct Apu* apu = &nes->apu;
-	struct Dmc* d = &apu->dmc;
 	apu->mixDirty = true;
-	if (address == 0x4016) {
-		inputWrite(nes, value);
-		apu->strobing = value & 1;
-		if (!apu->strobing) {
-			apu->strobed = false;
-		}
-		return;
-	}
-	if (address == 0x4017) {
-		apu->fiveStep = value & 0x80;
-		apu->irqInhibit = value & 0x40;
-		apu->irqHeld = false;
-		if (apu->fiveStep) {
-			apu->quarterClock = apu->halfClock = true;
-		}
-		if (apu->irqInhibit) {
-			apu->frameFlag = false;
-			apu->irqDetector = false;
-		}
-		apu->frameReset = apu->putCycle ? 3 : 4;
-		return;
-	}
-	if (address > 0x4015) {
-		return;
-	}
-	apu->registers[address & 0xF] = value;
-	if ((address & 3) == 0) {
-		apu->haltPending = true;
-	}
 	switch (address) {
 	case 0x4000:
 	case 0x4004: {
@@ -1101,15 +605,10 @@ void apuWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	}
 	case 0x4003:
 	case 0x4007: {
-		int i = (address >> 2) & 1;
-		struct Pulse* p = &apu->pulse[i];
+		struct Pulse* p = &apu->pulse[(address >> 2) & 1];
 		p->timerPeriod = (p->timerPeriod & 0xFF) | ((value & 7) << 8);
 		p->dutyStep = 0;
 		p->envelopeStart = true;
-		if (p->enabled) {
-			apu->lengthReloadValue[i] = lengthTable[value >> 3];
-			apu->lengthReload[i] = apu->lengthReloadAny = true;
-		}
 		break;
 	}
 	case 0x4008:
@@ -1121,10 +620,6 @@ void apuWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	case 0x400B:
 		apu->triangle.timerPeriod = (apu->triangle.timerPeriod & 0xFF) | ((value & 7) << 8);
 		apu->triangle.linearReloadFlag = true;
-		if (apu->triangle.enabled) {
-			apu->lengthReloadValue[2] = lengthTable[value >> 3];
-			apu->lengthReload[2] = apu->lengthReloadAny = true;
-		}
 		break;
 	case 0x400C:
 		apu->noise.constant = value & 0x10;
@@ -1136,71 +631,629 @@ void apuWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		break;
 	case 0x400F:
 		apu->noise.envelopeStart = true;
-		if (apu->noise.enabled) {
-			apu->lengthReloadValue[3] = lengthTable[value >> 3];
-			apu->lengthReload[3] = apu->lengthReloadAny = true;
+		break;
+	}
+}
+
+// The DMC's periods in CPU cycles
+static const uint16_t dmcNtsc[16] = { 428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54 };
+static const uint16_t dmcPal[16] = { 398, 354, 316, 298, 276, 236, 210, 198, 176, 148, 132, 118, 98, 78, 66, 50 };
+
+// Where the frame counter's sequence has its steps, in pairs of CPU cycles (NESdev Wiki, APU Frame
+// Counter). The fourth is the 4-step sequence's last, the fifth the 5-step one's.
+static const uint16_t frameSteps[2][5] = {
+	{ 3728, 7456, 11185, 14914, 18640 },
+	{ 4156, 8313, 12469, 16626, 20782 },
+};
+
+// An IRQ flag set at a cycle's start: the CPU sees it on its line at that cycle's end
+static void raiseIrq(struct Apu* apu, int source) {
+	if (source == IRQ_DMC || apu->frame.written) {
+		apu->irqDue |= source;
+	}
+}
+
+static void lowerIrq(struct NES* nes, int source) {
+	nes->apu.irqDue &= ~source;
+	nesSetIrq(nes, source, false);
+}
+
+// A half frame for one length counter. A write in the get just before comes after the counter was
+// looked at: the old halt bit counts, and a load is lost unless the counter was at 0 (blargg's
+// len_halt_timing and len_reload_timing).
+static void clockLength(struct Apu* apu, int channel, uint8_t* counter, bool halt) {
+	uint8_t seen = *counter;
+	if (apu->lengthChannel == channel + 1) {
+		seen = apu->lengthBefore;
+		halt = apu->haltBefore;
+	}
+	if (seen) {
+		*counter = halt ? seen : seen - 1;
+	}
+}
+
+static void halfFrame(struct Apu* apu) {
+	sweeps(apu);
+	clockLength(apu, 0, &apu->pulse[0].lengthCounter, apu->pulse[0].lengthHalt);
+	clockLength(apu, 1, &apu->pulse[1].lengthCounter, apu->pulse[1].lengthHalt);
+	clockLength(apu, 2, &apu->triangle.lengthCounter, apu->triangle.control);
+	clockLength(apu, 3, &apu->noise.lengthCounter, apu->noise.lengthHalt);
+}
+
+static void clockFrameCounter(struct NES* nes, bool put) {
+	struct Apu* apu = &nes->apu;
+	struct FrameCounter* f = &apu->frame;
+	const uint16_t* steps = frameSteps[nes->region != REGION_NTSC];
+	int32_t const last = 2 * steps[3];
+	// The flag's set input is on for the last step's two cycles, and still as the sequence starts over
+	bool const setting = f->clock == last - 1 || f->clock == last || f->clock == last + 1;
+	f->clock++;
+	if (!put && f->clock == 2 * (steps[f->fiveStepSeen ? 4 : 3] + 1)) {
+		f->clock = 0;
+	}
+	if (setting && !f->fiveStep && !f->inhibit) {
+		f->flag = true;
+		raiseIrq(apu, IRQ_FRAME);
+	}
+	bool quarter = false, half = false;
+	if (put) {
+		int32_t const step = f->clock >> 1;
+		half = step == steps[1] || step == (f->fiveStepSeen ? steps[4] : steps[3]);
+		quarter = half || step == steps[0] || step == steps[2];
+	} else {
+		f->fiveStepSeen = f->fiveStep;
+		// $4015 is shown the set input itself, which the inhibit bit doesn't hold back
+		f->flagSeen = f->flag || (f->clock == last && !f->fiveStep);
+	}
+	if (f->restart && --f->restart == 0) {
+		quarter |= f->fiveStep;
+		half |= f->fiveStep;
+		f->clock = -1;
+	}
+	if (quarter) {
+		quarterFrame(apu);
+	}
+	if (half) {
+		halfFrame(apu);
+	}
+}
+
+static void loadSample(struct Dmc* d) {
+	d->address = 0xC000 | d->startRegister << 6;
+	d->bytesLeft = d->lengthRegister * 16 + 1;
+}
+
+// The cycle after a sample byte's DMA: the byte is counted, and after the last the sample starts over or ends
+static void countSampleByte(struct Apu* apu) {
+	struct Dmc* d = &apu->dmc;
+	d->fetched = false;
+	if (d->bytesLeft > 1) {
+		d->bytesLeft--;
+		d->address = (d->address + 1) | 0x8000;
+		return;
+	}
+	loadSample(d);
+	if (!d->loop) {
+		d->active = false;
+		if (d->irqEnabled) {
+			d->irqFlag = true;
+			raiseIrq(apu, IRQ_DMC);
 		}
+	}
+}
+
+// One step up or down by the shifter's next bit, if it leaves the level within 0-127
+static void stepLevel(struct Apu* apu) {
+	struct Dmc* d = &apu->dmc;
+	uint8_t const from = d->levelWritten ? d->levelBefore : d->output;
+	uint8_t to = from;
+	if (d->shifter & 1) {
+		to = from <= 125 ? from + 2 : from;
+	} else {
+		to = from >= 2 ? from - 2 : from;
+	}
+	if (to != from) {
+		// The counter is bits 1-6: a $4011 write just before is lost there, but not in bit 0
+		d->output = d->levelWritten ? (to & 0x7E) | (d->output & 1) : to;
+		apu->mixDirty = true;
+	}
+}
+
+static int dmcTimerPeriod(const struct NES* nes) {
+	return (nes->region == REGION_NTSC ? dmcNtsc : dmcPal)[nes->apu.dmc.rate] / 2 - 1;
+}
+
+static void dmcOutputClock(struct Apu* apu) {
+	struct Dmc* d = &apu->dmc;
+	if (!d->silent) {
+		stepLevel(apu);
+	}
+	d->bitCount = (d->bitCount + 1) & 7;
+	if (d->bitCount) {
+		d->shifter >>= 1;
+	} else {
+		// Every 8 clocks, a byte if there's one. One the DMA read in the cycle before is in time (an
+		// RP2A03G of 1990 or later)
+		d->silent = !d->full;
+		if (d->full) {
+			d->shifter = d->buffer;
+			d->full = false;
+		}
+	}
+}
+
+static void clockDmcTimer(struct NES* nes) {
+	struct Dmc* d = &nes->apu.dmc;
+	if (d->timer) {
+		d->timer--;
+	} else {
+		d->timer = dmcTimerPeriod(nes);
+		dmcOutputClock(&nes->apu);
+	}
+}
+
+// The controllers' and other devices' state taken while the strobe is high
+static void loadPorts(struct NES* nes) {
+	for (int i = 0; i < 2; i++) {
+		nes->apu.port[i].report = inputReport(nes, i);
+		nes->apu.port[i].shiftOwed = false;
+	}
+	inputLatch(nes);
+}
+
+void apuCycle(struct NES* nes) {
+	struct Apu* apu = &nes->apu;
+	struct Dmc* d = &apu->dmc;
+	// The cycle the CPU has just made its access in ends
+	if (apu->irqDue) {
+		nesSetIrq(nes, apu->irqDue, true);
+		apu->irqDue = 0;
+	}
+	// The next one's first half
+	apu->cycles++;
+	bool const put = !(apu->cycles & 1);
+	if (d->fetched) {
+		countSampleByte(apu);
+	}
+	if (put) {
+		if (d->startDue) {
+			d->startDue = false;
+			loadSample(d);
+		}
+		clockDmcTimer(nes);
+		clockPulsesAndNoise(apu);
+		if (apu->strobe != apu->strobeWritten) {
+			apu->strobe = apu->strobeWritten;
+			loadPorts(nes);
+		}
+	} else {
+		d->reading = d->activeSeen;
+		d->startDue = d->active && !d->activeSeen;
+		d->activeSeen = d->active;
+		if (apu->enablesWritten) {
+			apu->enablesWritten = false;
+			for (int i = 0; i < 4; i++) {
+				apu->lengthClears |= !channelEnabled(apu, i) << i;
+			}
+		}
+	}
+	clockTriangle(apu);
+	clockFrameCounter(nes, put);
+	if (put && apu->lengthClears) {
+		for (int i = 0; i < 4; i++) {
+			if (apu->lengthClears & (1 << i)) {
+				*lengthCounter(apu, i) = 0;
+			}
+		}
+		apu->lengthClears = 0;
+		apu->mixDirty = true;
+	}
+	apu->lengthChannel = 0;
+	d->levelWritten = false;
+	takeMix(nes);
+}
+
+// Cycles from here in which the frame counter does nothing but count, once no write to it waits
+static int frameCounterFree(const struct NES* nes) {
+	const struct FrameCounter* f = &nes->apu.frame;
+	const uint16_t* steps = frameSteps[nes->region != REGION_NTSC];
+	for (int i = 0; i < 3; i++) {
+		if (f->clock <= 2 * steps[i]) {
+			return 2 * steps[i] - f->clock;
+		}
+	}
+	// The 5-step sequence's last step comes in a put, the 4-step one's flag in the get before
+	int const last = f->fiveStep ? 2 * steps[4] : 2 * steps[3] - 1;
+	return f->clock < last ? last - f->clock : 0;
+}
+
+// Nothing a write, a DMA or a step of the frame counter has left for the coming cycles to do: only the
+// timers and the frame counter's own count go on
+static bool apuSettled(const struct Apu* apu) {
+	const struct Dmc* d = &apu->dmc;
+	const struct FrameCounter* f = &apu->frame;
+	return !(apu->mixDirty | apu->irqDue | apu->lengthChannel | apu->enablesWritten | apu->lengthClears |
+		(apu->strobe ^ apu->strobeWritten) | d->fetched | d->startDue | d->levelWritten | (d->active ^ d->activeSeen) |
+		(d->activeSeen ^ d->reading) | f->restart | (f->fiveStep ^ f->fiveStepSeen) | (f->flag ^ f->flagSeen));
+}
+
+// How many shifts of the noise's register until its bit 0, the output, changes; 8 if none of the next 8
+// does it. Those bits are in the register already.
+static inline int noiseRun(uint16_t shift) {
+	return __builtin_ctz((shift ^ (0 - (shift & 1u))) | 1 << 8);
+}
+
+// Up to 8 shifts at once: each new bit's two sources are in the register from the start
+static inline uint16_t noiseShifted(const struct Noise* n, int count) {
+	unsigned const in = n->shift ^ (n->shift >> (n->mode ? 6 : 1));
+	return n->shift >> count | (in & ((1u << count) - 1)) << (15 - count);
+}
+
+// Steps of a pulse until its duty cycle's level changes
+static inline int dutyRun(const struct Pulse* p) {
+	const uint8_t* duty = dutyTable[p->duty];
+	int m = 1;
+	while (m < 8 && duty[(p->dutyStep - m) & 7] == duty[p->dutyStep]) {
+		m++;
+	}
+	return m;
+}
+
+// The timers through n APU cycles in which nothing else happens (apuSettled(), frameCounterFree()), from one
+// change of a level to the next. Cycles are counted from 1 here, and each timer's value is as of the
+// cycle in its "at"; "next" is where its unit changes the mix next.
+static void runTimers(struct NES* nes, int n) {
+	enum { NEVER = INT32_MAX };
+	struct Apu* apu = &nes->apu;
+	struct Triangle* t = &apu->triangle;
+	struct Noise* noise = &apu->noise;
+	struct Dmc* d = &apu->dmc;
+	uint64_t const start = apu->cycles;
+	// The last put, this cycle or the one before: all timers but the triangle's count in puts
+	int const lastPut = start & 1 ? -1 : 0;
+	int pulseAt[2], pulseNext[2], pulseRun[2] = { 0, 0 }, pulseVolume[2], pulseLevel[2];
+	for (int i = 0; i < 2; i++) {
+		struct Pulse* p = &apu->pulse[i];
+		pulseAt[i] = lastPut;
+		pulseNext[i] = NEVER;
+		pulseVolume[i] = pulseLevel[i] = 0;
+		if (!pulseSilent(p)) {
+			pulseVolume[i] = p->constant ? p->volume : p->envelopeDecay;
+			pulseLevel[i] = dutyTable[p->duty][p->dutyStep] ? pulseVolume[i] : 0;
+			pulseRun[i] = dutyRun(p);
+			pulseNext[i] = lastPut + 2 * (p->timer + 1 + (pulseRun[i] - 1) * (p->timerPeriod + 1));
+		}
+	}
+	bool const noiseOff = noiseSilent(noise);
+	int const noiseVolume = noiseOff ? 0 : noise->constant ? noise->volume : noise->envelopeDecay;
+	int const noisePeriod = noise->timerPeriod + 1;
+	int noiseAt = lastPut, noiseSteps = noiseRun(noise->shift);
+	int noiseNext = noiseOff ? NEVER : lastPut + 2 * (noise->timer + 1 + (noiseSteps - 1) * noisePeriod);
+	int triangleAt = 0;
+	int triangleNext = triangleFrozen(apu) ? NEVER : t->timer + 1;
+	int const dmcPeriod = dmcTimerPeriod(nes);
+	int dmcAt = lastPut;
+	int dmcNext = d->silent && !d->full ? NEVER : lastPut + 2 * (d->timer + 1);
+	for (;;) {
+		int now = pulseNext[0] < pulseNext[1] ? pulseNext[0] : pulseNext[1];
+		now = noiseNext < now ? noiseNext : now;
+		now = triangleNext < now ? triangleNext : now;
+		now = dmcNext < now ? dmcNext : now;
+		if (now > n) {
+			break;
+		}
+		for (int i = 0; i < 2; i++) {
+			if (pulseNext[i] == now) {
+				struct Pulse* p = &apu->pulse[i];
+				p->dutyStep = (p->dutyStep - pulseRun[i]) & 7;
+				p->timer = p->timerPeriod;
+				pulseAt[i] = now;
+				pulseLevel[i] = pulseVolume[i] - pulseLevel[i];
+				pulseRun[i] = dutyRun(p);
+				pulseNext[i] = now + 2 * pulseRun[i] * (p->timerPeriod + 1);
+			}
+		}
+		if (noiseNext == now) {
+			noise->shift = noiseShifted(noise, noiseSteps);
+			noise->timer = noise->timerPeriod;
+			noiseAt = now;
+			noiseSteps = noiseRun(noise->shift);
+			noiseNext = now + 2 * noiseSteps * noisePeriod;
+		}
+		if (triangleNext == now) {
+			t->step = (t->step + 1) & 31;
+			t->timer = t->timerPeriod;
+			triangleAt = now;
+			triangleNext = now + t->timerPeriod + 1;
+		}
+		if (dmcNext == now) {
+			dmcOutputClock(apu);
+			d->timer = dmcPeriod;
+			dmcAt = now;
+			dmcNext = d->silent && !d->full ? NEVER : now + 2 * (dmcPeriod + 1);
+		}
+		// takeMix(), from the levels at hand
+		apu->mixDirty = false;
+		nes->apuPending -= (int) (start + (uint64_t) now - apu->cycles);
+		apu->cycles = start + (uint64_t) now;
+		if (__builtin_expect(apu->stereo, 0)) {
+			apu->mixDirty = true;
+			takeMix(nes);
+			continue;
+		}
+		int const level = pulseMix[pulseLevel[0] + pulseLevel[1]] +
+			tndMix[3 * triangleTable[t->step] + (noise->shift & 1 ? 0 : 2 * noiseVolume) + d->output];
+		if (level != apu->lastMix) {
+			apu->lastMix = level;
+			levelChange(nes, level, level);
+		}
+	}
+	nes->apuPending -= (int) (start + (uint64_t) n - apu->cycles);
+	apu->cycles = start + (uint64_t) n;
+	apu->frame.clock += n;
+	// What's left of each timer's way, with reloads that changed nothing to hear
+	for (int i = 0; i < 2; i++) {
+		struct Pulse* p = &apu->pulse[i];
+		p->dutyStep = (p->dutyStep - timerAdvance(&p->timer, p->timerPeriod, (n - pulseAt[i]) / 2)) & 7;
+	}
+	for (int shifts = timerAdvance(&noise->timer, noise->timerPeriod, (n - noiseAt) / 2); shifts > 0; shifts -= 8) {
+		noise->shift = noiseShifted(noise, shifts < 8 ? shifts : 8);
+	}
+	timerAdvance(&t->timer, t->timerPeriod, n - triangleAt);
+	int const clocks = timerAdvance(&d->timer, dmcPeriod, (n - dmcAt) / 2);
+	if (clocks) {
+		// Nothing to play: the bits go round and the shifter runs empty, but for the clock that would load it
+		int const shifts = clocks - (d->bitCount + clocks) / 8;
+		d->shifter = shifts < 8 ? d->shifter >> shifts : 0;
+		d->bitCount = (d->bitCount + clocks) & 7;
+	}
+}
+
+void apuRun(struct NES* nes, int cycles) {
+	struct Apu* apu = &nes->apu;
+	// A board that sounds by itself is mixed in on every cycle
+	bool const mixAlways = nes->board->audio != NULL;
+	while (cycles > 0) {
+		int free = 0;
+		if (cycles > 3 && !mixAlways && apuSettled(apu)) {
+			free = frameCounterFree(nes);
+			free = free < cycles ? free : cycles;
+		}
+		if (free > 3) {
+			runTimers(nes, free);
+			cycles -= free;
+		} else {
+			nes->apuPending--;
+			apuCycle(nes);
+			cycles--;
+		}
+	}
+}
+
+// What the CPU could tell: its IRQ line, and a DMA that waits for its next read
+int apuQuietCycles(struct NES* nes) {
+	const struct Apu* apu = &nes->apu;
+	const struct Dmc* d = &apu->dmc;
+	const struct FrameCounter* f = &apu->frame;
+	// While the DMC's reader is being switched, a byte is counted or the ports' strobe moves, cycle by cycle
+	if (nes->board->audio || (nes->dma.spriteAsked | apu->irqDue | d->fetched | d->startDue | (d->active ^ d->activeSeen) |
+		(d->activeSeen ^ d->reading) | (apu->strobe ^ apu->strobeWritten))) {
+		return 0;
+	}
+	int quiet = 1 << 16;
+	if (!f->fiveStep && !f->inhibit && f->written && !(nes->cpu.irqLine & IRQ_FRAME)) {
+		// The flag goes up with the last step's get, and is on the line a cycle later
+		int const last = 2 * frameSteps[nes->region != REGION_NTSC][3];
+		quiet = f->clock < last ? last - f->clock : 0;
+	}
+	if (d->reading) {
+		// The buffer is free again, and the reader wants a byte, once the shifter has gone through its eight bits
+		int take = 0;
+		if (d->full) {
+			take = 2 * (d->timer + (7 - d->bitCount) * (dmcTimerPeriod(nes) + 1)) + !(apu->cycles & 1);
+		}
+		quiet = take < quiet ? take : quiet;
+	}
+	return quiet;
+}
+
+// $4015. The status goes to the reader on the chip's internal bus alone; bit 5 is what that bus held.
+static uint8_t readStatus(struct NES* nes) {
+	struct Apu* apu = &nes->apu;
+	uint8_t value = nes->cpu.internalBus & 0x20;
+	for (int i = 0; i < 4; i++) {
+		value |= (*lengthCounter(apu, i) != 0) << i;
+	}
+	value |= apu->dmc.active << 4 | apu->frame.flagSeen << 6 | apu->dmc.irqFlag << 7;
+	apu->frame.flag = false;
+	lowerIrq(nes, IRQ_FRAME);
+	return value;
+}
+
+// $4016 and $4017. The console clocks a controller when the port's select line goes back up, so reads in
+// cycles in a row see one bit and shift once (NESdev Wiki, DMA: the NES-001).
+static uint8_t readPort(struct NES* nes, int index) {
+	struct Apu* apu = &nes->apu;
+	struct Port* port = &apu->port[index];
+	uint64_t const cycle = nes->cpu.cycles;
+	bool const sameRun = port->shiftOwed && cycle - port->readCycle <= 1;
+	port->readCycle = cycle;
+	if (sameRun) {
+		return port->bits;
+	}
+	if (apu->strobe) {
+		loadPorts(nes);
+	} else if (port->shiftOwed) {
+		port->report = port->report << 1 | !nes->input.padsEndLow;
+	}
+	uint8_t const device = nes->input.device[index];
+	bool const serial = device == DEVICE_PAD || (device == DEVICE_ZAPPER && nes->cart.vs);
+	port->bits = (serial ? port->report >> 31 : 0) | inputBits(nes, index);
+	port->shiftOwed = true;
+	return port->bits;
+}
+
+uint8_t apuBusRead(struct NES* nes, uint8_t value, uint16_t address, bool driven) {
+	struct Cpu* cpu = &nes->cpu;
+	// The chip looks for its registers' page in the 6502's own address, and for which register in the
+	// low bits on the bus, so a DMA can read one while the CPU is halted at another (NESdev Wiki, DMA)
+	int const reg = address & 0x1F;
+	if (__builtin_expect((cpu->addressBus & 0xFFE0) != 0x4000 || reg < 0x15 || reg > 0x17, 1)) {
+		cpu->openBus = cpu->internalBus = value;
+		return value;
+	}
+	nesApuSync(nes);
+	if (reg == 0x15) {
+		cpu->openBus = value;
+		cpu->internalBus = value = readStatus(nes);
+	} else {
+		uint8_t const bits = readPort(nes, reg - 0x16);
+		if (nes->cart.vs) {
+			value = bits;
+		} else {
+			// Over what memory puts there too, if a DMA reads both
+			value = (value & 0xE0) | bits;
+		}
+		cpu->openBus = cpu->internalBus = value;
+	}
+	nes->apuQuiet = apuQuietCycles(nes);
+	return value;
+}
+
+// The length counters' part of a write: what they and their halt bits were is kept for a half frame that
+// has looked at them already
+static void writeLength(struct Apu* apu, int channel, bool* halt, bool load, uint8_t value) {
+	uint8_t* counter = lengthCounter(apu, channel);
+	if (apu->cycles & 1) {
+		apu->lengthChannel = channel + 1;
+		apu->lengthBefore = *counter;
+		apu->haltBefore = *halt;
+	}
+	if (!load) {
+		*halt = value & (channel == 2 ? 0x80 : 0x20);
+	} else if (channelEnabled(apu, channel)) {
+		*counter = lengthTable[value >> 3];
+	}
+}
+
+void apuWrite(struct NES* nes, uint16_t address, uint8_t value) {
+	struct Apu* apu = &nes->apu;
+	struct Dmc* d = &apu->dmc;
+	bool const get = apu->cycles & 1;
+	if (address < 0x4010) {
+		writeChannel(nes, address, value);
+	}
+	switch (address) {
+	case 0x4000:
+	case 0x4004:
+	case 0x4003:
+	case 0x4007: {
+		int const i = (address >> 2) & 1;
+		writeLength(apu, i, &apu->pulse[i].lengthHalt, address & 3, value);
+		break;
+	}
+	case 0x4008:
+	case 0x400B:
+		writeLength(apu, 2, &apu->triangle.control, address & 3, value);
+		break;
+	case 0x400C:
+	case 0x400F:
+		writeLength(apu, 3, &apu->noise.lengthHalt, address & 3, value);
 		break;
 	case 0x4010:
 		d->irqEnabled = value & 0x80;
 		d->loop = value & 0x40;
-		d->rateIndex = value & 15;
+		d->rate = value & 15;
 		if (!d->irqEnabled) {
-			apu->dmcFlag = false;
-			apu->irqDetector = false;
+			d->irqFlag = false;
+			lowerIrq(nes, IRQ_DMC);
 		}
 		break;
 	case 0x4011:
+		d->levelBefore = d->output;
+		d->levelWritten = get;
 		d->output = value & 0x7F;
+		apu->mixDirty = true;
 		break;
 	case 0x4012:
-		d->sampleAddress = 0xC000 | (value << 6);
+		d->startRegister = value;
 		break;
 	case 0x4013:
-		d->sampleLength = (value << 4) | 1;
+		d->lengthRegister = value;
 		break;
 	case 0x4014:
-		nes->cpu.oamDma = true;
-		nes->cpu.oamFirst = true;
-		nes->cpu.oamIndex = 0;
-		nes->cpu.oamPage = value;
+		nes->dma.spriteAsked = true;
+		nes->dma.spritePage = value;
 		break;
 	case 0x4015:
-		d->enabledPending = value & 0x10;
-		apu->noise.enabled = value & 8;
-		apu->triangle.enabled = value & 4;
-		apu->pulse[1].enabled = value & 2;
 		apu->pulse[0].enabled = value & 1;
-		d->enableDelay = apu->putCycle ? 3 : 4;
-		if (d->enabledPending && !d->bytesRemaining) {
-			startSample(d);
-			if (d->silent) {
-				d->loadDelay = 2;
+		apu->pulse[1].enabled = value & 2;
+		apu->triangle.enabled = value & 4;
+		apu->noise.enabled = value & 8;
+		apu->enablesWritten = true;
+		d->active = value & 0x10;
+		d->irqFlag = false;
+		lowerIrq(nes, IRQ_DMC);
+		break;
+	case 0x4016:
+		apu->strobeWritten = value & 1;
+		inputWrite(nes, value);
+		break;
+	case 0x4017:
+		apu->frame.fiveStep = value & 0x80;
+		apu->frame.inhibit = value & 0x40;
+		if (!apu->frame.written) {
+			apu->frame.written = true;
+			if (apu->frame.flag && !apu->frame.inhibit) {
+				// The flag has been up without its IRQ, and stays: the line follows it from here on
+				raiseIrq(apu, IRQ_FRAME);
 			}
 		}
-		for (int i = 0; i < 4; i++) {
-			if (!channelEnabled(apu, i)) {
-				*lengthCounter(apu, i) = 0;
-			}
-		}
-		apu->dmcFlag = false;
-		apu->irqDetector = false;
-		// Disabling just as the timer fires a DMA lets that DMA start before the disable lands
-		if (!d->enabledPending &&
-			((d->lfsr == 1 && !apu->putCycle) || (d->lfsr == dmcSeed(nes, d->rateIndex) && apu->putCycle))) {
-			d->enableDelay = apu->putCycle ? 5 : 6;
-		}
-		if (d->enabledPending && ((d->lfsr == 17 && !apu->putCycle) || (d->lfsr == 8 && apu->putCycle))) {
-			d->setImplicitAbort = true;
+		// The sequence restarts at the second put from here
+		apu->frame.restart = get ? 3 : 2;
+		if (apu->frame.inhibit) {
+			apu->frame.flag = false;
+			lowerIrq(nes, IRQ_FRAME);
 		}
 		break;
 	}
 }
 
+// Power-on or a reset: the sample stops and the units restart. What $4010, $4012 and $4013 hold stays over
+// a reset, and so does the level's bit 0.
+static void resetDmc(struct Dmc* d, bool hard) {
+	struct Dmc const old = *d;
+	memset(d, 0, sizeof(*d));
+	if (!hard) {
+		d->irqEnabled = old.irqEnabled;
+		d->loop = old.loop;
+		d->rate = old.rate;
+		d->startRegister = old.startRegister;
+		d->lengthRegister = old.lengthRegister;
+		d->output = old.output & 1;
+	}
+	d->address = 0x8000;
+	d->silent = true;
+	// The timer's shift register starts from 0, which takes it 512 puts to come round
+	d->timer = 511;
+}
+
+// The sequence starts over as if the mode kept from before had been written to $4017 about ten cycles before
+// the program's first instruction (blargg's 4017_timing), so that it begins on the first get
+static void resetFrameCounter(struct Apu* apu, bool hard) {
+	struct FrameCounter* f = &apu->frame;
+	if (hard) {
+		f->fiveStep = f->inhibit = f->written = false;
+	}
+	f->clock = !hard && (apu->cycles & 1) ? 0 : -1;
+	f->restart = 0;
+	f->fiveStepSeen = f->fiveStep;
+	f->flag = f->flagSeen = false;
+}
+
 // What the reset line clears in the channels (Quietust's trace of it through the 2A03, NESdev Wiki,
 // Talk:CPU power up state): their enables and everything that counts. What the program wrote stays, so
-// the triangle's length counter is still halted if it was (blargg's len_ctrs_enabled). The DMC's level
-// keeps its lowest bit (NESdev Wiki, CPU power up state).
+// the triangle's length counter is still halted if it was (blargg's len_ctrs_enabled).
 static void resetChannels(struct Apu* apu) {
 	for (int i = 0; i < 2; i++) {
 		struct Pulse* p = &apu->pulse[i];
@@ -1226,16 +1279,6 @@ static void resetChannels(struct Apu* apu) {
 	n->timer = 0;
 	n->envelopeStart = false;
 	n->envelopeDivider = n->envelopeDecay = 0;
-	// Cleared whole, as at power-on, so states keep the same bytes
-	struct Dmc const was = apu->dmc;
-	struct Dmc* d = &apu->dmc;
-	memset(d, 0, sizeof(*d));
-	d->irqEnabled = was.irqEnabled;
-	d->loop = was.loop;
-	d->rateIndex = was.rateIndex;
-	d->output = was.output & 1;
-	d->sampleAddress = was.sampleAddress;
-	d->sampleLength = was.sampleLength;
 }
 
 void apuReset(struct NES* nes, bool hard) {
@@ -1245,42 +1288,77 @@ void apuReset(struct NES* nes, bool hard) {
 		memset(&apu->pulse, 0, sizeof(apu->pulse));
 		memset(&apu->triangle, 0, sizeof(apu->triangle));
 		memset(&apu->noise, 0, sizeof(apu->noise));
-		memset(&apu->dmc, 0, sizeof(apu->dmc));
-		memset(apu->registers, 0, sizeof(apu->registers));
 		apu->pulse[1].second = true;
 		apu->noise.shift = 1;
-		apu->dmc.sampleAddress = 0xC000;
-		apu->dmc.sampleLength = 1;
 	} else {
 		resetChannels(apu);
 	}
-	memset(apu->lengthReload, 0, sizeof(apu->lengthReload));
-	apu->lengthReloadAny = false;
 	apu->noise.timerPeriod = noiseNtsc[0] / 2 - 1;
-	apu->dmc.lfsr = dmcSeed(nes, apu->dmc.rateIndex);
-	apu->dmc.bitsRemaining = 8;
-	apu->dmc.silent = true;
-	apu->dmc.currentAddress = 0xC000;
-	apu->dmcFlag = false;
-	apu->frameFlag = false;
-	apu->clearingFrameFlag = false;
-	apu->quarterClock = apu->halfClock = false;
-	// A reset starts the frame counter as $4017's last value left it (zero at power-on)
-	if (hard) {
-		apu->fiveStep = apu->irqInhibit = false;
-		// The frame flag comes on in $4015 as on hardware, but its IRQ waits for the first $4017 write
-		// (FCEUmm starts with it off too): code that never meant to use it then hangs on clones' carts,
-		// and games that use it turn it on
-		apu->irqHeld = true;
-	}
-	apu->frameCounter = 0;
-	apu->frameReset = 0xFF;
-	apu->strobing = apu->strobed = false;
-	apu->padShiftDelay[0] = apu->padShiftDelay[1] = 0;
-	apu->irqDetector = false;
 	apu->mixDirty = true;
-	if (hard) {
-		apu->putCycle = true;
-	}
+	resetDmc(&apu->dmc, hard);
+	resetFrameCounter(apu, hard);
+	memset(apu->port, 0, sizeof(apu->port));
+	apu->strobeWritten = apu->strobe = false;
+	apu->irqDue = 0;
+	apu->lengthChannel = apu->lengthBefore = 0;
+	apu->haltBefore = false;
+	apu->enablesWritten = false;
+	apu->lengthClears = 0;
+	nes->apuQuiet = 0;
 	nesSetIrq(nes, IRQ_FRAME | IRQ_DMC, false);
+}
+
+void apuChecked(struct NES* nes) {
+	struct Apu* apu = &nes->apu;
+	for (int i = 0; i < 2; i++) {
+		struct Pulse* p = &apu->pulse[i];
+		p->duty &= 3;
+		p->dutyStep &= 7;
+		p->volume &= 15;
+		p->envelopeDivider &= 15;
+		p->envelopeDecay &= 15;
+		p->sweepPeriod &= 7;
+		p->sweepShift &= 7;
+		p->sweepCounter &= 7;
+		p->timerPeriod &= 0x7FF;
+		p->timer &= 0x7FF;
+	}
+	struct Triangle* t = &apu->triangle;
+	t->linearReload &= 127;
+	t->linearCounter &= 127;
+	t->timerPeriod &= 0x7FF;
+	t->timer &= 0x7FF;
+	t->step &= 31;
+	struct Noise* n = &apu->noise;
+	n->volume &= 15;
+	n->envelopeDivider &= 15;
+	n->envelopeDecay &= 15;
+	n->timerPeriod &= 0x7FF;
+	n->timer &= 0x7FF;
+	n->shift &= 0x7FFF;
+	struct Dmc* d = &apu->dmc;
+	d->output &= 127;
+	d->levelBefore &= 127;
+	d->rate &= 15;
+	d->address |= 0x8000;
+	d->bytesLeft = d->bytesLeft <= 4081 ? d->bytesLeft : 4081;
+	d->bitCount &= 7;
+	d->timer &= 511;
+	apu->irqDue &= IRQ_FRAME | IRQ_DMC;
+	apu->lengthChannel = apu->lengthChannel <= 4 ? apu->lengthChannel : 0;
+	apu->lengthClears &= 15;
+	// The frame counter waits for its sequence's end, which it would never meet from past it or on the
+	// wrong half of the APU's clock. A restart falls in a put, and the clock is odd there.
+	struct FrameCounter* f = &apu->frame;
+	f->restart &= 3;
+	if (f->restart) {
+		f->restart ^= (apu->cycles + f->restart) & 1;
+	}
+	if (!f->restart) {
+		f->fiveStepSeen = f->fiveStep;
+	}
+	int32_t const length = 2 * (frameSteps[nes->region != REGION_NTSC][f->restart || f->fiveStep ? 4 : 3] + 1);
+	if (f->clock < -1 || f->clock >= length || !((f->clock ^ apu->cycles) & 1)) {
+		f->clock = apu->cycles & 1 ? 0 : -1;
+	}
 }

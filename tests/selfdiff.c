@@ -89,6 +89,13 @@ int main(int argc, char** argv) {
 	a.exactTiming = true;
 	// SELFDIFF_FAST_EXACT_TIMING: the fast PPU on every master clock, to tell the two apart
 	b.exactTiming = getenv("SELFDIFF_FAST_EXACT_TIMING") != NULL;
+	// SELFDIFF_PPU=F, B or E: the same PPU on both, Fast, Balanced or Exact, so that only the shortcuts of the
+	// CPU's cycles and the APU can make a difference
+	const char* ppu = getenv("SELFDIFF_PPU");
+	if (ppu) {
+		a.exactPpu = b.exactPpu = ppu[0] == 'E';
+		a.dotPpu = b.dotPpu = ppu[0] == 'B';
+	}
 	if (!nesLoad(&a, data, size) || !nesLoad(&b, data, size)) {
 		printf("UNSUPPORTED\n");
 		return 3;

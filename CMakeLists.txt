@@ -85,6 +85,14 @@ target_link_libraries(nesrun arq_nes m)
 add_executable(selfdiff tests/selfdiff.c)
 target_link_libraries(selfdiff arq_nes)
 
+# Checks the APU's bulk runs and quiet counts against single cycles
+add_executable(lazytest tests/lazytest.c)
+target_link_libraries(lazytest arq_nes)
+
+# Checks DMA lengths, resets and the $4017 rule on small programs, and save states with bad bytes in them
+add_executable(machinetest tests/machinetest.c)
+target_link_libraries(machinetest arq_nes)
+
 # The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
 # games in a .zip or .7z (arqulators-archive)
 

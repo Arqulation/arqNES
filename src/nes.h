@@ -36,19 +36,17 @@ struct Cpu {
 	uint8_t opcodeSwap;
 	uint64_t cycles;
 	uint8_t irqLine;
-	bool nmiLine, nmiPrevLine, opcodeCycle;
-	bool irqSampled;
+	// Interrupts as polled at the end of a CPU cycle, that cycle's and the one before's: an NMI edge not
+	// yet taken, and an IRQ that would be taken
 	bool needNmi, prevNeedNmi;
 	bool runIrq, prevRunIrq;
 	bool jammed;
-	// DMA: the CPU halts on a read cycle while either unit runs; each has a halt cycle first
-	bool dmcDma, dmcHalt;
-	bool oamDma, oamHalt, oamFirst, oamAligned;
-	uint8_t oamPage, oamIndex, oamValue;
-	bool ignoreH;
+	// The 6502's own address bus: a DMA leaves it on the read the CPU halted at
 	uint16_t addressBus;
 	// The external data bus (open bus) and the 2A03's internal one, which $4015 reads drive alone
 	uint8_t openBus, internalBus;
+	// The PPU's NMI output as the last cycle sampled it, on or off: an NMI is its change to on
+	bool nmiSampled;
 };
 
 // The 2C02 as TriCNES models it: a full step every dot and a half step between, the $2007 latch
@@ -167,20 +165,72 @@ struct Noise {
 	bool enabled;
 };
 
+// The delta modulation channel. A get cycle is one DMA can read memory in, a put cycle one it can write
+// in; the two alternate. The channel's timer runs on puts.
 struct Dmc {
-	bool irqEnabled, loop;
-	uint8_t rateIndex;
-	uint16_t lfsr;
+	// The output level, 0-127 ($4011), as the mixer takes it
 	uint8_t output;
-	uint16_t sampleAddress, sampleLength;
-	uint16_t currentAddress, bytesRemaining;
-	uint8_t buffer, shifter, bitsRemaining;
+	// The level before a $4011 write in the cycle now running, if there was one: an output clock at the
+	// cycle's end still starts from it
+	uint8_t levelBefore;
+	bool levelWritten;
+	// $4010: the IRQ enable, the loop bit and the rate's index (0-15)
+	bool irqEnabled, loop;
+	uint8_t rate;
+	// $4012 and $4013 as written
+	uint8_t startRegister, lengthRegister;
+	// $4015 bit 4, written or read: bytes of the sample are left to fetch
+	bool active;
+	// active as the last get cycle's start saw it, and as the get before that saw it. The second is what
+	// lets the reader ask for bytes.
+	bool activeSeen, reading;
+	// The sample starts: address and bytesLeft are loaded at the next put
+	bool startDue;
+	// The buffer holds a byte the shifter hasn't taken
+	bool full;
+	uint8_t buffer;
+	// A DMA put a byte in the buffer in the cycle now running; it's counted at the cycle's end
+	bool fetched;
+	// The next byte's address ($8000-$FFFF), and how many are left to fetch, that one too (up to 4081; 0
+	// before the first start)
+	uint16_t address, bytesLeft;
+	// The output unit: the byte it plays, its next bit in bit 0; the output clocks since the last chance to
+	// take one from the buffer (0-7); and whether that found the buffer empty, so it plays nothing
+	uint8_t shifter, bitCount;
 	bool silent;
-	bool enabled, enabledPending;
-	uint8_t enableDelay;
-	uint8_t loadDelay;
-	uint8_t cannotRun;
-	bool implicitAbort, setImplicitAbort;
+	// The channel's IRQ flag ($4015 bit 7)
+	bool irqFlag;
+	// Put cycles to pass before the one with the next output clock (0-511)
+	uint16_t timer;
+};
+
+// The frame counter ($4017)
+struct FrameCounter {
+	// APU cycles since the sequence began: even in gets, odd in puts; -1 in the put just before it begins
+	int32_t clock;
+	// APU cycles until a $4017 write restarts the sequence (1-3), 0 for no write waiting
+	uint8_t restart;
+	// $4017 bits 7 and 6
+	bool fiveStep, inhibit;
+	// fiveStep as the last get cycle's start saw it: which sequence the clock is in
+	bool fiveStepSeen;
+	// The IRQ flag, and $4015 bit 6, which the last get cycle's start took from it
+	bool flag, flagSeen;
+	// The program has written $4017 since power-on: until then the flag raises no IRQ
+	bool written;
+};
+
+// A controller port's serial report on its way in
+struct Port {
+	// The CPU cycle (cpu.cycles) of the port's last read: reads in cycles in a row clock the controller once,
+	// when they end
+	uint64_t readCycle;
+	// The controller's bits from the one it shows now, that one in bit 31
+	uint32_t report;
+	// What the port gave the last read, bits 0-4 (all eight on a VS. System)
+	uint8_t bits;
+	// The last read's clock hasn't shifted the report yet
+	bool shiftOwed;
 };
 
 struct Apu {
@@ -188,37 +238,42 @@ struct Apu {
 	struct Triangle triangle;
 	struct Noise noise;
 	struct Dmc dmc;
-	bool putCycle;
-	bool fiveStep, irqInhibit;
-	uint16_t frameCounter;
-	uint8_t frameReset;
-	bool quarterClock, halfClock;
-	bool frameFlag, clearingFrameFlag;
-	bool dmcFlag;
-	// The IRQ level detector the frame counter and DMC drive, latched onto the IRQ line once a cycle
-	bool irqDetector;
-	bool lengthReload[4], lengthReloadAny, haltPending;
-	uint8_t lengthReloadValue[4];
-	uint8_t registers[0x10];
-	// Controllers: the strobe latches on the APU's get-to-put edge; reads shift two cycles later
-	bool strobing, strobed;
-	uint32_t padShift[2];
-	uint8_t padShiftDelay[2];
+	struct FrameCounter frame;
+	struct Port port[2];
+	// $4016 bit 0 as written, and the strobe pin, which follows it at the next put
+	bool strobeWritten, strobe;
+	// IRQ_FRAME and IRQ_DMC, for flags set at the start of the cycle now running: they reach the CPU's line
+	// (cpu.irqLine) at its end
+	uint8_t irqDue;
+	// A channel (1 and 2 the pulses, 3 the triangle, 4 the noise, 0 for none) whose length counter or halt
+	// was written in the get cycle now running, and both as they were before: a half frame at the cycle's
+	// end still goes by those
+	uint8_t lengthChannel, lengthBefore;
+	bool haltBefore;
+	// $4015 was written and no get cycle has started since, and the channels (bits 0-3) whose length
+	// counters its zeros clear at the next put
+	bool enablesWritten;
+	uint8_t lengthClears;
+	// APU cycles since the last power-on: the sound's time base, the cart's too
 	uint64_t cycles;
-	int32_t expansion;
 	// The mix only changes when a channel's output can
 	bool mixDirty;
 	// The frontend's mixer is on (nes.mixer)
 	bool stereo;
-	// Power-on's frame IRQ, off until the program first writes $4017 (states from before it have it clear)
-	bool irqHeld;
+	// The mix's level as last noted for the sound, the left side's with the frontend's mixer
 	int32_t lastMix;
 };
 
-// Whether the frame counter's flag raises its IRQ
-static inline bool apuFrameIrqOn(const struct Apu* apu) {
-	return !apu->irqInhibit && !apu->irqHeld;
-}
+// The DMA units. A whole DMA runs before the read it halted the CPU at, so between instructions there's
+// only what was asked for.
+struct Dma {
+	// The CPU cycle (cpu.cycles) in which the last read a DMA had halted got through, 0 for none
+	uint64_t heldCycle;
+	// $4014 was written: a sprite DMA waits for the CPU's next read. And the page it copies, which stays
+	// after it.
+	bool spriteAsked;
+	uint8_t spritePage;
+};
 
 // The voices of the carts' sound chips, each with its own volume and position in the frontend's mix
 enum Voice {
@@ -420,6 +475,7 @@ struct NES {
 	struct Cpu cpu;
 	struct Ppu ppu;
 	struct Apu apu;
+	struct Dma dma;
 	struct Cart cart;
 	RUN_POINTER(const struct Board* board, boardSlot);
 	uint8_t boardState[1024];
@@ -600,10 +656,12 @@ void nesMapChr(struct NES*, uint16_t address, uint32_t size, int bank);
 void nesMapVram(struct NES*, uint16_t address, uint32_t size, int bank);
 void nesSetIrq(struct NES*, int source, bool on);
 
-// Where an overclocked frame's extra lines start
+// Where an overclocked frame's extra lines start. Their time is rounded to a whole number of the APU's
+// clocks, two CPU cycles each, so that the CPU comes out of it on the half it went in on.
 static inline void nesOverclockPoint(struct NES* nes, bool postRender) {
 	if (nes->overclockLines && nes->overclockPostRender == postRender && !nes->overclockHolding) {
-		nes->overclockTicks = nes->overclockLines * 341 * nes->ppuPeriod;
+		int const clock = 2 * nes->cpuPeriod * (nes->cpuFast ? 3 : 1);
+		nes->overclockTicks = (nes->overclockLines * 341 * nes->ppuPeriod + clock / 2) / clock * clock;
 		nes->overclockRepeat = nes->overclockLines;
 	}
 }
@@ -713,16 +771,15 @@ uint8_t ppuBusRead(struct NES*, uint16_t address);
 
 // apu.c
 void apuReset(struct NES*, bool hard);
+// A loaded state's APU, its bools and region already checked, brought into the range the APU keeps it in
+void apuChecked(struct NES*);
 void apuCycle(struct NES*);
 void apuRun(struct NES*, int cycles);
 int apuQuietCycles(struct NES*);
 void apuFlushAudio(struct NES*);
 void apuSettleAudio(struct NES*);
-uint8_t apuReadStatus(struct NES*);
 void apuWrite(struct NES*, uint16_t address, uint8_t value);
-void apuDmcDmaGet(struct NES*);
-uint8_t apuConflictRead(struct NES*, uint8_t value, uint16_t address, bool driven);
-void apuLatchIrq(struct NES*);
+uint8_t apuBusRead(struct NES*, uint8_t value, uint16_t address, bool driven);
 
 // boards.c
 const struct Board* boardFind(const struct Cart*);

@@ -5,11 +5,49 @@
 #include "boards/board.h"
 #include "par.h"
 
-// The 2A03's 6502: every access is a CPU cycle, split around the moment the bus is sampled so the PPU
-// is caught up to it. Interrupts are polled at the end of each cycle and taken after an instruction
-// whose second-to-last cycle saw them.
+// The 2A03's 6502: every access is a CPU cycle. An interrupt is taken after an instruction whose
+// second-to-last cycle saw it.
 
 enum { FLAG_C = 1, FLAG_Z = 2, FLAG_I = 4, FLAG_D = 8, FLAG_B = 16, FLAG_U = 32, FLAG_V = 64, FLAG_N = 128 };
+
+// The half-dot PPU through lag master clocks: a dot's full step on its first clock, the half step on its third
+static void exactCatchUp(struct NES* nes, int lag) {
+	uint64_t clock = nes->ppuTick;
+	int phase = nes->ppuClock, cpuPhase = nes->ppuCpuClock;
+	int const period = nes->ppuPeriod, cpuPeriod = nes->cpuPeriod;
+	nes->ppuTick += lag;
+	while (lag > 0) {
+		// On to the next step, or as far as the lag goes
+		bool const half = phase <= 2;
+		int ahead = (half ? 2 : period) - phase;
+		bool const step = ahead < lag;
+		ahead = step ? ahead : lag;
+		lag -= ahead;
+		clock += ahead;
+		phase += ahead;
+		cpuPhase += ahead;
+		while (cpuPhase >= cpuPeriod) {
+			cpuPhase -= cpuPeriod;
+		}
+		if (step) {
+			nes->ppuCpuClock = cpuPhase;
+			if (half) {
+				nes->ppuClock = 2;
+				ppuHalfStep(nes);
+			} else {
+				nes->ppuClock = phase = 0;
+				nes->ppu.dotTick = clock;
+				ppuStep(nes);
+			}
+			lag--;
+			clock++;
+			phase++;
+			cpuPhase = cpuPhase + 1 == cpuPeriod ? 0 : cpuPhase + 1;
+		}
+	}
+	nes->ppuClock = phase;
+	nes->ppuCpuClock = cpuPhase;
+}
 
 // Runs the PPU through the master clocks the CPU has passed.
 static void ppuCatchUp(struct NES* nes) {
@@ -31,39 +69,7 @@ static void ppuCatchUp(struct NES* nes) {
 		nes->mapperQuietTicks = nes->board->irqQuietDots ? nes->board->irqQuietDots(nes) * period : 1 << 30;
 		return;
 	}
-	uint64_t tickNow = nes->ppuTick;
-	nes->ppuTick += lag;
-	int clock = nes->ppuClock, cpuClock = nes->ppuCpuClock, period = nes->ppuPeriod, cpuPeriod = nes->cpuPeriod;
-	while (lag) {
-		// The clocks before the next dot or half dot do nothing
-		int idle = clock < 2 ? 2 - clock : clock < period && clock != 2 ? period - clock : 0;
-		if (idle) {
-			idle = idle < lag ? idle : lag;
-			clock += idle;
-			tickNow += idle;
-			cpuClock = (cpuClock + idle) % cpuPeriod;
-			lag -= idle;
-			continue;
-		}
-		lag--;
-		nes->ppuCpuClock = cpuClock;
-		if (clock == nes->ppuPeriod) {
-			clock = nes->ppuClock = 0;
-			nes->ppu.dotTick = tickNow;
-			ppuStep(nes);
-		}
-		if (clock == 2) {
-			nes->ppuClock = 2;
-			ppuHalfStep(nes);
-		}
-		clock++;
-		tickNow++;
-		if (++cpuClock == nes->cpuPeriod) {
-			cpuClock = 0;
-		}
-	}
-	nes->ppuClock = clock;
-	nes->ppuCpuClock = cpuClock;
+	exactCatchUp(nes, lag);
 	nes->ppuQuietTicks = ppuQuietDots(nes) * nes->ppuPeriod;
 	nes->mapperQuietTicks = nes->board->irqQuietDots ? nes->board->irqQuietDots(nes) * nes->ppuPeriod : 1 << 30;
 }
@@ -122,167 +128,94 @@ void nesPpuSyncAhead(struct NES* nes, int clocks) {
 	nes->ppuLag = -clocks;
 }
 
-static inline void nmiSample(struct NES* nes) {
+// Master clocks from a cycle's access to where the CPU's NMI input counts, and its IRQ input. The chip takes
+// both at phi2's end, about 2.5 clocks on. The PPU's address lines, which the MMC3 counts, come later here
+// than its NMI output, so the IRQ has a later clock of its own (mmc3_test_2's 4-scanline_timing).
+enum { NMI_CLOCK = 3, IRQ_CLOCK = 8 };
+// And to M2's rise
+enum { M2_CLOCK = 7 };
+
+// The board's and the APU's cycle, for a CPU cycle that has one
+static inline void chipCycle(struct NES* nes) {
+	if (__builtin_expect(nes->overclockTicks > 0, 0)) {
+		// Extra time: both stand still
+		nes->overclockTicks = nes->overclockTicks > nes->cpuPeriod ? nes->overclockTicks - nes->cpuPeriod : 0;
+		return;
+	}
+	if (__builtin_expect(nes->slowCycles, 0)) {
+		if (nes->cpuFast && !fastSlot(nes)) {
+			return;
+		}
+		if (nes->board->cpuCycle) {
+			nes->board->cpuCycle(nes);
+		}
+	}
+	if (++nes->apuPending > nes->apuQuiet || nes->exactTiming) {
+		apuCatchUp(nes);
+	}
+	if (nes->board->cpuCycles && (++nes->boardPending > nes->boardQuiet || nes->exactTiming)) {
+		boardCatchUp(nes);
+	}
+}
+
+// The CPU's interrupt inputs sampled, each with the PPU at the same clock
+static inline void sampleNmi(struct NES* nes) {
 	struct Cpu* cpu = &nes->cpu;
 	if (nes->ppuLag >= nes->ppuQuietTicks || nes->ppuEveryCycle) {
 		ppuCatchUp(nes);
 	}
-	bool out = ppuNmiOutput(nes);
-	cpu->nmiLine |= out;
-	if (cpu->opcodeCycle && !out) {
-		cpu->nmiLine = false;
-	}
+	bool const nmi = ppuNmiOutput(nes);
+	cpu->prevNeedNmi = cpu->needNmi;
+	cpu->needNmi |= nmi && !cpu->nmiSampled;
+	cpu->nmiSampled = nmi;
 }
 
-static inline void irqSample(struct NES* nes) {
+static inline void sampleIrq(struct NES* nes) {
 	struct Cpu* cpu = &nes->cpu;
-	if (nes->ppuEveryCycle || nes->ppuLag >= nes->mapperQuietTicks) {
+	if (nes->ppuLag >= nes->mapperQuietTicks || nes->ppuEveryCycle) {
 		ppuCatchUp(nes);
 	}
-	apuLatchIrq(nes);
-	cpu->irqSampled = cpu->irqLine != 0;
-	if (nes->board->m2Rise) {
+	cpu->prevRunIrq = cpu->runIrq;
+	cpu->runIrq = cpu->irqLine && !(cpu->p & FLAG_I);
+}
+
+// A fast-mode cycle has only 4 clocks
+static inline int irqClock(const struct NES* nes) {
+	return nes->cpuPeriod < IRQ_CLOCK ? nes->cpuPeriod : IRQ_CLOCK;
+}
+
+// What falls on the clock the cycle has just come to
+static void clockEvents(struct NES* nes) {
+	if (nes->cpuClock == NMI_CLOCK) {
+		sampleNmi(nes);
+	}
+	if (nes->cpuClock == irqClock(nes)) {
+		chipCycle(nes);
+		sampleIrq(nes);
+	}
+	if (nes->board->m2Rise && nes->cpuClock == (nes->cpuPeriod < M2_CLOCK ? nes->cpuPeriod : M2_CLOCK)) {
 		nes->board->m2Rise(nes);
 	}
 }
 
-static void fastTick(struct NES* nes);
-
-// One master clock, in TriCNES's order: the NMI line at clock 4, the IRQ line at 7 (M2 going low),
-// the PPU's dot and half dot, then the APU in the CPU's slot. The PPU's part is left for
-// ppuCatchUp() unless something here needs it now.
-static inline __attribute__((always_inline)) void tick(struct NES* nes) {
-	if (__builtin_expect(nes->cpuFast, 0)) {
-		fastTick(nes);
+void nesTick(struct NES* nes) {
+	if (nes->cpuClock == nes->cpuPeriod) {
+		// A fast-mode cycle is over sooner than a register access: the PPU alone goes on to where it lands
+		nesPpuSyncAhead(nes, 1 - nes->ppuLag);
 		return;
 	}
-	if (nes->cpuClock == 4) {
-		nmiSample(nes);
-	} else if (nes->cpuClock == 7) {
-		irqSample(nes);
-	}
-	nes->ppuLag++;
-	if (nes->exactTiming) {
-		ppuCatchUp(nes);
-	}
-	if (nes->cpuClock == 0 && !nes->overclockTicks) {
-		if (nes->board->cpuCycle) {
-			nes->board->cpuCycle(nes);
-		}
-		apuCatchUp(nes);
-		apuCycle(nes);
-		nes->apuQuiet = apuQuietCycles(nes);
-		if (nes->board->cpuCycles) {
-			nes->boardPending++;
-			boardCatchUp(nes);
-		}
-	}
-	nes->cpuClock++;
 	nes->masterClock++;
-}
-
-// A clock inside a register access: the PPU keeps up
-void nesTick(struct NES* nes) {
-	tick(nes);
+	nes->cpuClock++;
+	nes->ppuLag++;
 	ppuCatchUp(nes);
+	clockEvents(nes);
 }
 
-// A master clock in the fast mode: the NMI line at clock 1, the IRQ line at 2
-static void fastTick(struct NES* nes) {
-	int c = nes->cpuClock;
-	if (c == 1) {
-		nmiSample(nes);
-	} else if (c == 2) {
-		irqSample(nes);
-	}
-	nes->ppuLag++;
-	if (nes->exactTiming) {
-		ppuCatchUp(nes);
-	}
-	if (c == 0 && !nes->overclockTicks && fastSlot(nes)) {
-		if (nes->board->cpuCycle) {
-			nes->board->cpuCycle(nes);
-		}
-		apuCatchUp(nes);
-		apuCycle(nes);
-		nes->apuQuiet = apuQuietCycles(nes);
-		if (nes->board->cpuCycles) {
-			nes->boardPending++;
-			boardCatchUp(nes);
-		}
-	}
-	nes->cpuClock++;
-	nes->masterClock++;
-}
-
-static inline void startCycle(struct NES* nes) {
-	while (nes->cpuClock != nes->cpuPeriod) {
-		tick(nes);
-	}
-	nes->cpuClock = 0;
-	nes->slotTick = nes->masterClock;
-	nes->cpu.cycles++;
-}
-
-// The rest of the CPU cycle: the APU at clock 0, the NMI line at 4, the IRQ line at 7, with the
-// PPU's clocks left for ppuCatchUp()
-static inline void finishCycle(struct NES* nes) {
-	int c = nes->cpuClock, period = nes->cpuPeriod;
-	nes->masterClock += period - c;
-	if (c == 0) {
-		// The board's clock, then the APU's; only APU cycles the CPU can see the result of run now
-		if (nes->board->cpuCycle) {
-			nes->board->cpuCycle(nes);
-		}
-		if (++nes->apuPending > nes->apuQuiet) {
-			apuCatchUp(nes);
-		}
-		// After the APU's count, so the board's cycles line up with the APU's
-		if (nes->board->cpuCycles && ++nes->boardPending > nes->boardQuiet) {
-			boardCatchUp(nes);
-		}
-	}
-	if (c <= 4) {
-		nes->ppuLag += 4 - c;
-		c = 4;
-		nmiSample(nes);
-	}
-	if (c <= 7) {
-		nes->ppuLag += 7 - c;
-		c = 7;
-		irqSample(nes);
-	}
-	nes->ppuLag += period - c;
-	nes->cpuClock = period;
-}
-
-// The rest of a fast-mode cycle, as finishCycle() runs a normal one
-static void fastFinishCycle(struct NES* nes) {
-	int c = nes->cpuClock, period = nes->cpuPeriod;
-	nes->masterClock += period - c;
-	if (c == 0 && fastSlot(nes)) {
-		if (nes->board->cpuCycle) {
-			nes->board->cpuCycle(nes);
-		}
-		if (++nes->apuPending > nes->apuQuiet) {
-			apuCatchUp(nes);
-		}
-		if (nes->board->cpuCycles && ++nes->boardPending > nes->boardQuiet) {
-			boardCatchUp(nes);
-		}
-	}
-	if (c <= 1) {
-		nes->ppuLag += 1 - c;
-		c = 1;
-		nmiSample(nes);
-	}
-	if (c <= 2) {
-		nes->ppuLag += 2 - c;
-		c = 2;
-		irqSample(nes);
-	}
-	nes->ppuLag += period - c;
-	nes->cpuClock = period;
+// Passes clocks of the cycle on which nothing falls
+static inline void passClocks(struct NES* nes, int clocks) {
+	nes->masterClock += clocks;
+	nes->cpuClock += clocks;
+	nes->ppuLag += clocks;
 }
 
 // A VT369's fast mode, switched at the start of a cycle, which runs at the new speed. NTSC only: the
@@ -299,39 +232,36 @@ void nesSetCpuFast(struct NES* nes, bool fast) {
 	nes->slowCycles = nes->ppuEveryCycle || nes->board->cpuCycle || nes->exactTiming || fast;
 }
 
-// A whole CPU cycle when nothing the CPU can see changes in it: the PPU and the board's IRQ stay
-// quiet past clock 7, so the NMI and IRQ lines are what they were
-static inline bool quietCycle(const struct NES* nes) {
-	int lag = nes->ppuLag + 8;
-	return nes->cpuClock == 0 && lag < nes->ppuQuietTicks && lag < nes->mapperQuietTicks &&
-		nes->apuPending < nes->apuQuiet && nes->boardPending < nes->boardQuiet;
+// The master clocks the PPU can be behind at the end of a cycle before the next cycle's samples could find its
+// NMI output or the board's IRQ changed
+static inline int ppuMargin(const struct NES* nes) {
+	int const nmi = nes->ppuQuietTicks - NMI_CLOCK, irq = nes->mapperQuietTicks - IRQ_CLOCK;
+	return nmi < irq ? nmi : irq;
 }
 
-// After a quiet cycle with the interrupt lines settled (an IRQ may be held while I is set, NMI held
-// after it was taken): how many more cycles stay that way, by the same tests quietCycle() makes, so
-// those cycles can skip them. Clearing I ends the run (CLI, PLP, RTI).
+// How many cycles from here on can go uncounted: the quiet budget, granted. An NMI or IRQ under way, a line
+// that has moved since it was sampled or a clock to be stepped leaves none; otherwise the next thing the
+// PPU, the APU or the board could do sets it. The APU grants no cycle with a DMA waiting.
 static inline void quietAhead(struct NES* nes) {
 	struct Cpu* cpu = &nes->cpu;
-	const struct Apu* apu = &nes->apu;
-	bool nmi = ppuNmiOutput(nes);
-	if (cpu->nmiLine != nmi || cpu->nmiPrevLine != nmi || cpu->needNmi || cpu->prevNeedNmi || cpu->runIrq ||
-		cpu->prevRunIrq || (cpu->irqLine && !(cpu->p & FLAG_I)) || cpu->dmcDma || cpu->oamDma ||
-		(apu->frameFlag && apuFrameIrqOn(apu) && !apu->irqDetector) || ((cpu->irqLine & IRQ_FRAME) != 0) != apu->irqDetector) {
+	nes->quietBudget = nes->quietGranted = 0;
+	if ((cpu->needNmi | cpu->prevNeedNmi | cpu->runIrq | cpu->prevRunIrq) || (cpu->irqLine && !(cpu->p & FLAG_I)) ||
+		nes->overclockTicks > 0 ||
+		__builtin_expect(nes->slowCycles && (nes->ppuEveryCycle || nes->exactTiming || nes->board->cpuCycle), 0) ||
+		ppuNmiOutput(nes) != cpu->nmiSampled) {
 		return;
 	}
-	int period = nes->cpuPeriod;
-	int ppuRoom = nes->ppuQuietTicks - nes->ppuLag - 9, boardRoom = nes->mapperQuietTicks - nes->ppuLag - 9;
-	if (ppuRoom < 0 || boardRoom < 0) {
+	int n = nes->apuQuiet - nes->apuPending;
+	int const board = nes->boardQuiet - nes->boardPending;
+	n = board < n ? board : n;
+	int const clocks = ppuMargin(nes) - nes->ppuLag;
+	if (n <= 0 || clocks <= 0) {
 		return;
 	}
-	int byPpu = ppuRoom / period + 1;
-	int byBoard = boardRoom / period + 1;
-	int byApu = nes->apuQuiet - nes->apuPending;
-	int byBoardClock = nes->boardQuiet - nes->boardPending;
-	int n = byPpu < byBoard ? byPpu : byBoard;
-	n = n < byApu ? n : byApu;
-	n = n < byBoardClock ? n : byBoardClock;
-	nes->quietBudget = nes->quietGranted = n > 0 ? n : 0;
+	// The last cycle's samples still come before the margin's end
+	int const ppu = nes->cpuPeriod == 12 ? (clocks - 1) / 12 + 1 : (clocks - 1) / nes->cpuPeriod + 1;
+	n = ppu < n ? ppu : n;
+	nes->quietBudget = nes->quietGranted = n < 0xFFFF ? n : 0xFFFF;
 }
 
 // Brings the clocks up to the quiet cycles run so far
@@ -375,186 +305,159 @@ static inline void quietEnd(struct NES* nes) {
 	nes->quietBudget = nes->quietGranted = 0;
 }
 
-// A fast-mode cycle: a quiet one as endCycle() runs it, with the APU and board clocks on every third
-static void fastCycle(struct NES* nes) {
-	struct Cpu* cpu = &nes->cpu;
-	if (nes->ppuEveryCycle || nes->board->cpuCycle || !quietCycle(nes)) {
-		fastFinishCycle(nes);
+// The rest of a CPU cycle, clock by clock where something may fall
+static __attribute__((noinline)) void endCycleStepped(struct NES* nes) {
+	if (__builtin_expect(nes->exactTiming || nes->board->m2Rise, 0)) {
+		while (nes->cpuClock < nes->cpuPeriod) {
+			nesTick(nes);
+		}
 		return;
 	}
-	int period = nes->cpuPeriod;
-	nes->masterClock += period;
-	nes->ppuLag += period;
-	if (fastSlot(nes)) {
-		nes->apuPending++;
-		if (nes->board->cpuCycles) {
-			nes->boardPending++;
-		}
+	int const from = nes->cpuClock;
+	if (from < NMI_CLOCK) {
+		passClocks(nes, NMI_CLOCK - nes->cpuClock);
+		sampleNmi(nes);
 	}
-	bool out = ppuNmiOutput(nes);
-	cpu->nmiLine |= out;
-	if (cpu->opcodeCycle && !out) {
-		cpu->nmiLine = false;
+	int const irqAt = irqClock(nes);
+	if (from < irqAt) {
+		passClocks(nes, irqAt - nes->cpuClock);
+		chipCycle(nes);
+		sampleIrq(nes);
 	}
-	apuLatchIrq(nes);
-	cpu->irqSampled = cpu->irqLine != 0;
-	nes->cpuClock = period;
-	quietAhead(nes);
+	passClocks(nes, nes->cpuPeriod - nes->cpuClock);
 }
 
+// The rest of a CPU cycle, after its access. Nearly always the PPU, the APU and the board are quiet to its end,
+// and the NMI input is as it was: then the cycle is only counted.
 static inline void endCycle(struct NES* nes) {
 	struct Cpu* cpu = &nes->cpu;
-	// A 1-cycle DMA that this cycle didn't run never runs
-	if (__builtin_expect(cpu->dmcDma, 0) && nes->apu.dmc.implicitAbort) {
-		nes->apu.dmc.implicitAbort = false;
-	}
-	if (__builtin_expect(nes->overclockTicks > 0, 0)) {
-		// Overclocked time: the PPU runs its repeated line, the APU and the board's clock wait
-		int period = nes->cpuPeriod, c = nes->cpuClock;
-		nes->overclockTicks -= period - c;
-		if (nes->overclockTicks < 0) {
-			nes->overclockTicks = 0;
-		}
-		nes->masterClock += period - c;
-		nes->ppuLag += period - c;
-		if (nes->ppuLag >= nes->ppuQuietTicks || nes->ppuEveryCycle) {
-			ppuCatchUp(nes);
-		}
-		bool out = ppuNmiOutput(nes);
-		cpu->nmiLine |= out;
-		if (cpu->opcodeCycle && !out) {
-			cpu->nmiLine = false;
-		}
-		apuLatchIrq(nes);
-		cpu->irqSampled = cpu->irqLine != 0;
-		nes->cpuClock = period;
-	} else if (__builtin_expect(nes->slowCycles, 0)) {
-		if (nes->exactTiming) {
-			do {
-				tick(nes);
-			} while (nes->cpuClock != nes->cpuPeriod);
-		} else if (nes->cpuFast) {
-			fastCycle(nes);
-		} else {
-			finishCycle(nes);
-		}
-	} else if (quietCycle(nes)) {
-		int period = nes->cpuPeriod;
-		nes->masterClock += period;
-		nes->ppuLag += period;
-		nes->apuPending++;
-		if (nes->board->cpuCycles) {
-			nes->boardPending++;
-		}
-		bool out = ppuNmiOutput(nes);
-		cpu->nmiLine |= out;
-		if (cpu->opcodeCycle && !out) {
-			cpu->nmiLine = false;
-		}
-		apuLatchIrq(nes);
-		cpu->irqSampled = cpu->irqLine != 0;
-		nes->cpuClock = period;
-		quietAhead(nes);
-	} else {
-		finishCycle(nes);
-	}
-	cpu->prevNeedNmi = cpu->needNmi;
-	if (!cpu->nmiPrevLine && cpu->nmiLine) {
-		cpu->needNmi = true;
-	}
-	cpu->nmiPrevLine = cpu->nmiLine;
-	cpu->prevRunIrq = cpu->runIrq;
-	cpu->runIrq = cpu->irqSampled && !(cpu->p & FLAG_I);
-}
-
-// The DMA unit (after TriCNES): while a sprite or sample transfer is pending the CPU halts on its
-// next read. Get cycles read, put cycles write; each transfer starts with a halt cycle, and halted
-// or alignment cycles repeat the CPU's read.
-static inline bool dmaPending(struct NES* nes) {
-	struct Cpu* cpu = &nes->cpu;
-	return (cpu->dmcDma && (nes->apu.dmc.enabled || nes->apu.dmc.implicitAbort)) || cpu->oamDma;
-}
-
-static void oamGet(struct NES* nes) {
-	struct Cpu* cpu = &nes->cpu;
-	cpu->oamAligned = true;
-	cpu->oamValue = busRead(nes, (cpu->oamPage << 8) | cpu->oamIndex);
-}
-
-static void oamPut(struct NES* nes) {
-	struct Cpu* cpu = &nes->cpu;
-	if (!cpu->oamAligned) {
-		busRead(nes, cpu->addressBus);
+	if (__builtin_expect((nes->cpuClock | nes->slowCycles | nes->overclockTicks) != 0 || nes->ppuLag >= ppuMargin(nes) ||
+		nes->apuPending >= nes->apuQuiet || nes->boardPending >= nes->boardQuiet || ppuNmiOutput(nes) != cpu->nmiSampled, 0)) {
+		endCycleStepped(nes);
 		return;
 	}
-	busWrite(nes, 0x2004, cpu->oamValue);
-	if (++cpu->oamIndex == 0) {
-		cpu->oamDma = false;
-		cpu->oamAligned = false;
+	nes->apuPending++;
+	nes->boardPending += nes->board->cpuCycles != NULL;
+	cpu->prevNeedNmi = cpu->needNmi;
+	cpu->prevRunIrq = cpu->runIrq;
+	cpu->runIrq = cpu->irqLine && !(cpu->p & FLAG_I);
+	nes->cpuClock = nes->cpuPeriod;
+	nes->masterClock += nes->cpuPeriod;
+	nes->ppuLag += nes->cpuPeriod;
+}
+
+// The start of a CPU cycle, up to its access. After power-on a cycle without one comes first, and a
+// loaded state may be partway through one.
+static inline void startCycle(struct NES* nes) {
+	if (__builtin_expect(nes->cpuClock < nes->cpuPeriod, 0)) {
+		endCycleStepped(nes);
+	}
+	nes->cpuClock = 0;
+	nes->slotTick = nes->masterClock;
+	nes->cpu.cycles++;
+}
+
+// The DMC's reader wants a byte as long as it's on and its buffer is empty
+static inline bool sampleWanted(const struct NES* nes) {
+	return nes->apu.dmc.reading && !nes->apu.dmc.full;
+}
+
+// Whether the cycle that has just started is a get, one a DMA can read in; the next is a put. The halves are
+// the APU's. In extra time, where that stands still, they go on alternating as many as are left before it
+// moves again: the extra time is an even number of cycles (nesOverclockPoint()), so they meet at both its
+// ends. In fast mode they go by the CPU's own cycles, three to one of the APU's.
+static inline bool getCycle(const struct NES* nes) {
+	if (__builtin_expect(nes->cpuFast, 0)) {
+		return nes->cpu.cycles & 1;
+	}
+	int const extra = __builtin_expect(nes->overclockTicks > 0, 0) ? (nes->overclockTicks - 1) / nes->cpuPeriod + 1 : 0;
+	return ((unsigned) nes->apu.cycles + (unsigned) nes->apuPending + (unsigned) extra) & 1;
+}
+
+// The DMA units from the read that halts the CPU until neither holds it (NESdev Wiki, DMA). Each is
+// halted for a cycle first. Then the sprite unit reads in gets and writes in puts; the sample unit lets
+// a cycle pass and reads in the first get after it, which the sprite unit then goes without.
+static __attribute__((noinline)) void dmaTransfer(struct NES* nes) {
+	struct Dma* dma = &nes->dma;
+	struct Dmc* dmc = &nes->apu.dmc;
+	uint16_t const held = nes->cpu.addressBus;
+	enum { UNIT_OFF, UNIT_HALTING, UNIT_READY } sprite = UNIT_OFF, sample = UNIT_OFF;
+	bool sampleCommitted = false;
+	int spriteCount = 0;
+	bool spriteHolds = false;
+	uint8_t spriteByte = 0;
+	for (;;) {
+		// What each unit does with the coming cycle
+		if (sample == UNIT_OFF) {
+			sample = sampleWanted(nes) ? UNIT_HALTING : UNIT_OFF;
+			sampleCommitted = false;
+		} else if (!sampleCommitted) {
+			// Switched off just after it halted the CPU, the reader gives up
+			sampleCommitted = dmc->reading;
+			sample = sampleCommitted ? UNIT_HALTING : UNIT_OFF;
+		} else {
+			sample = UNIT_READY;
+		}
+		if (dma->spriteAsked) {
+			dma->spriteAsked = false;
+			sprite = UNIT_HALTING;
+		} else if (sprite == UNIT_HALTING) {
+			sprite = UNIT_READY;
+		}
+		if (sample == UNIT_OFF && sprite == UNIT_OFF) {
+			break;
+		}
+		startCycle(nes);
+		bool const get = getCycle(nes);
+		if (get && sample == UNIT_READY) {
+			dmc->buffer = busRead(nes, dmc->address);
+			dmc->full = dmc->fetched = true;
+			nes->apuQuiet = 0;
+			sample = UNIT_OFF;
+		} else if (get && sprite == UNIT_READY && !spriteHolds) {
+			spriteByte = busRead(nes, dma->spritePage << 8 | spriteCount);
+			spriteHolds = true;
+		} else if (!get && spriteHolds) {
+			busWrite(nes, 0x2004, spriteByte);
+			spriteHolds = false;
+			if (++spriteCount == 256) {
+				sprite = UNIT_OFF;
+			}
+		} else {
+			// The CPU goes on with its read, over and over
+			busRead(nes, held);
+		}
+		endCycle(nes);
+	}
+	// The read itself comes in the next cycle
+	dma->heldCycle = nes->cpu.cycles + 1;
+}
+
+// The DMA due before the CPU's read of addressBus gets its cycle
+static inline void dmaRun(struct NES* nes) {
+	if (__builtin_expect(nes->dma.spriteAsked || sampleWanted(nes), 0)) {
+		dmaTransfer(nes);
 	}
 }
 
-static void dmaCycle(struct NES* nes) {
-	struct Cpu* cpu = &nes->cpu;
-	apuCatchUp(nes);
-	// The fast mode's DMA gets and puts on the CPU's own cycles
-	bool put = nes->cpuFast ? (nes->cpu.cycles & 1) != 0 : nes->apu.putCycle;
-	startCycle(nes);
-	if (cpu->oamDma && cpu->oamFirst) {
-		cpu->oamFirst = false;
-		if (!put) {
-			cpu->oamHalt = true;
-		}
-	}
-	bool both = cpu->dmcDma && cpu->oamDma;
-	if (put) {
-		if (both) {
-			if (cpu->dmcHalt && cpu->oamHalt) {
-				busRead(nes, cpu->addressBus);
-			} else if (cpu->oamHalt) {
-				busRead(nes, cpu->addressBus);
-			} else {
-				oamPut(nes);
-			}
-		} else if (cpu->dmcDma || cpu->oamHalt) {
-			busRead(nes, cpu->addressBus);
-		} else {
-			oamPut(nes);
-		}
-	} else {
-		if (both) {
-			if (cpu->dmcHalt && cpu->oamHalt) {
-				busRead(nes, cpu->addressBus);
-			} else if (cpu->dmcHalt) {
-				oamGet(nes);
-			} else {
-				apuDmcDmaGet(nes);
-			}
-		} else if (cpu->dmcDma) {
-			if (cpu->dmcHalt) {
-				busRead(nes, cpu->addressBus);
-			} else {
-				apuDmcDmaGet(nes);
-			}
-		} else if (cpu->oamHalt) {
-			busRead(nes, cpu->addressBus);
-		} else {
-			oamGet(nes);
-		}
-		cpu->dmcHalt = false;
-		cpu->oamHalt = false;
-	}
-	nes->apuQuiet = 0;
-	endCycle(nes);
+// Whether a DMA halted the CPU at the last read it made
+static inline bool dmaHeldRead(struct NES* nes) {
+	return nes->dma.heldCycle == nes->cpu.cycles && nes->quietBudget == nes->quietGranted;
+}
+
+// The DMA units at a reset, with no DMA left, and the NMI input as if it had been off
+static void dmaReset(struct NES* nes) {
+	nes->dma.heldCycle = 0;
+	nes->dma.spriteAsked = false;
+	nes->dma.spritePage = 0;
+	nes->cpu.nmiSampled = false;
 }
 
 static __attribute__((noinline)) uint8_t readFull(struct NES* nes, uint16_t address) {
 	struct Cpu* cpu = &nes->cpu;
 	quietEnd(nes);
 	cpu->addressBus = address;
-	while (__builtin_expect(dmaPending(nes), 0)) {
-		dmaCycle(nes);
-	}
+	dmaRun(nes);
 	startCycle(nes);
 	uint8_t value;
 	uint8_t* page = nes->prgPages[address >> 12];
@@ -569,6 +472,7 @@ static __attribute__((noinline)) uint8_t readFull(struct NES* nes, uint16_t addr
 		value = busRead(nes, address);
 	}
 	endCycle(nes);
+	quietAhead(nes);
 	return value;
 }
 
@@ -599,6 +503,7 @@ static __attribute__((noinline)) void writeFull(struct NES* nes, uint16_t addres
 	startCycle(nes);
 	busWrite(nes, address, value);
 	endCycle(nes);
+	quietAhead(nes);
 }
 
 static inline __attribute__((always_inline)) void writeCycle(struct NES* nes, uint16_t address, uint8_t value) {
@@ -912,37 +817,40 @@ static inline __attribute__((always_inline)) void doStore(struct NES* nes, enum 
 	writeCycle(nes, address, storeValue(&nes->cpu, op));
 }
 
-// SHA, SHX, SHY, TAS: the value stored is ANDed with the base's high byte plus one (unless a DMA
-// takes the cycle before the write), and a page cross ANDs the register into the address's high byte.
+// SHA, SHX, SHY and TAS from the indexing on. The value goes over the bus lines the address' high byte plus one
+// is on at the same time, so it's ANDed with that, and after a page crossing it's the address' high byte too.
+// A DMA that halts the CPU at the read before gives that high byte time to leave (AccuracyCoin shows it of
+// the value; that the address follows is inferred).
 static void storeHigh(struct NES* nes, uint16_t base, uint8_t index, uint8_t value) {
 	uint16_t address = base + index;
-	bool ignoreH = dmaPending(nes);
 	readCycle(nes, (base & 0xFF00) | (address & 0xFF));
-	if (!ignoreH) {
+	if (!dmaHeldRead(nes)) {
 		value &= (base >> 8) + 1;
 	}
-	if ((address & 0xFF00) != (base & 0xFF00)) {
-		address = (address & 0xFF) | ((address >> 8) & value) << 8;
+	if ((address ^ base) & 0xFF00) {
+		address = value << 8 | (address & 0xFF);
 	}
 	writeCycle(nes, address, value);
 }
 
-// Branches poll interrupts before cycle 2 and, when they cross a page, again before cycle 4; a
-// successful first poll can't be undone by the second.
+// A branch from its operand on. It looks for interrupts before its second cycle, and before its fourth if
+// it has one, but not before its third (NESdev Wiki, CPU interrupts).
 static inline __attribute__((always_inline)) void branch(struct NES* nes, bool taken) {
 	struct Cpu* cpu = &nes->cpu;
-	bool firstPoll = cpu->runIrq;
-	int8_t offset = fetch(nes);
+	int8_t const offset = (int8_t) fetch(nes);
 	if (!taken) {
 		return;
 	}
+	bool const nmi = cpu->prevNeedNmi, irq = cpu->prevRunIrq;
+	uint16_t const target = cpu->pc + offset;
 	dummyFetch(nes);
-	uint16_t target = cpu->pc + offset;
-	if ((target & 0xFF00) != (cpu->pc & 0xFF00)) {
+	if ((target ^ cpu->pc) & 0xFF00) {
 		readCycle(nes, (cpu->pc & 0xFF00) | (target & 0xFF));
-		cpu->prevRunIrq |= firstPoll;
+		cpu->prevNeedNmi |= nmi;
+		cpu->prevRunIrq |= irq;
 	} else {
-		cpu->prevRunIrq = firstPoll;
+		cpu->prevNeedNmi = nmi;
+		cpu->prevRunIrq = irq;
 	}
 	cpu->pc = target;
 }
@@ -980,12 +888,11 @@ void cpuReset(struct NES* nes, bool hard) {
 	} else {
 		cpu->p |= FLAG_I;
 	}
-	cpu->nmiLine = cpu->nmiPrevLine = false;
 	cpu->needNmi = cpu->prevNeedNmi = false;
 	cpu->runIrq = cpu->prevRunIrq = false;
 	cpu->irqLine = 0;
 	cpu->jammed = false;
-	cpu->dmcDma = cpu->dmcHalt = cpu->oamDma = cpu->oamHalt = cpu->oamFirst = cpu->oamAligned = false;
+	dmaReset(nes);
 	// The reset sequence: three reads that would be pushes, then the vector
 	for (int i = 0; i < 5; i++) {
 		readCycle(nes, i < 2 ? cpu->pc : 0x100 | cpu->s);
@@ -1151,9 +1058,7 @@ void cpuStep(struct NES* nes) {
 	// Quiet cycles go uncounted until the budget runs out (cpuSettle())
 	uint64_t const startClock = nes->masterClock;
 	int const startBudget = nes->quietBudget;
-	cpu->opcodeCycle = true;
 	uint8_t opcode = fetch(nes);
-	cpu->opcodeCycle = false;
 	if (__builtin_expect(cpu->opcodeSwap, 0)) {
 		if (cpu->opcodeSwap == OPCODE_SWAP_XOR) {
 			opcode ^= nes->opcodeKey;
@@ -1466,9 +1371,7 @@ void cpuStep(struct NES* nes) {
 	}
 
 	if (cpu->prevNeedNmi || cpu->prevRunIrq) {
-		cpu->opcodeCycle = true;
 		uint8_t const next = readCycle(nes, cpu->pc);
-		cpu->opcodeCycle = false;
 		if (__builtin_expect(cpu->opcodeSwap == OPCODE_SWAP_XOR, 0)) {
 			takeKey(nes, next ^ nes->opcodeKey);
 		}

@@ -11,7 +11,7 @@
 // Save states: the machine as it is in memory, with the bank pointers written as which buffer and
 // where in it, then the cartridge's work RAM and CHR RAM.
 
-enum { STATE_MAGIC = 0x53454E41, STATE_VERSION = 1 };
+enum { STATE_MAGIC = 0x53454E41, STATE_VERSION = 2 };
 
 struct StateHeader {
 	uint32_t magic, version, size, prgCrc;
@@ -279,11 +279,9 @@ static bool within(int64_t value, int64_t low, int64_t high) {
 
 // Every bool a state sets (the run's own are put back from the run)
 static const struct StateBool machineBools[] = {
-	MACHINE_BOOL(cpu.nmiLine), MACHINE_BOOL(cpu.nmiPrevLine), MACHINE_BOOL(cpu.opcodeCycle),
-	MACHINE_BOOL(cpu.irqSampled), MACHINE_BOOL(cpu.needNmi), MACHINE_BOOL(cpu.prevNeedNmi), MACHINE_BOOL(cpu.runIrq),
-	MACHINE_BOOL(cpu.prevRunIrq), MACHINE_BOOL(cpu.jammed), MACHINE_BOOL(cpu.dmcDma), MACHINE_BOOL(cpu.dmcHalt),
-	MACHINE_BOOL(cpu.oamDma), MACHINE_BOOL(cpu.oamHalt), MACHINE_BOOL(cpu.oamFirst), MACHINE_BOOL(cpu.oamAligned),
-	MACHINE_BOOL(cpu.ignoreH), MACHINE_BOOL(ppu.oddFrame), MACHINE_BOOL(ppu.skippedDot), MACHINE_BOOL(ppu.resetting),
+	MACHINE_BOOL(cpu.needNmi), MACHINE_BOOL(cpu.prevNeedNmi), MACHINE_BOOL(cpu.runIrq),
+	MACHINE_BOOL(cpu.prevRunIrq), MACHINE_BOOL(cpu.jammed), MACHINE_BOOL(cpu.nmiSampled),
+	MACHINE_BOOL(ppu.oddFrame), MACHINE_BOOL(ppu.skippedDot), MACHINE_BOOL(ppu.resetting),
 	MACHINE_BOOL(ppu.nmiEnabled), MACHINE_BOOL(ppu.increment32), MACHINE_BOOL(ppu.tall), MACHINE_BOOL(ppu.spriteTable),
 	MACHINE_BOOL(ppu.bgTable), MACHINE_BOOL(ppu.showBg), MACHINE_BOOL(ppu.showSprites), MACHINE_BOOL(ppu.showBgLeft),
 	MACHINE_BOOL(ppu.showSpritesLeft), MACHINE_BOOL(ppu.gray), MACHINE_BOOL(ppu.emphRed), MACHINE_BOOL(ppu.emphGreen),
@@ -306,14 +304,15 @@ static const struct StateBool machineBools[] = {
 	PULSE_BOOLS(1), MACHINE_BOOL(apu.triangle.control), MACHINE_BOOL(apu.triangle.linearReloadFlag),
 	MACHINE_BOOL(apu.triangle.enabled), MACHINE_BOOL(apu.noise.lengthHalt), MACHINE_BOOL(apu.noise.constant),
 	MACHINE_BOOL(apu.noise.mode), MACHINE_BOOL(apu.noise.envelopeStart), MACHINE_BOOL(apu.noise.enabled),
-	MACHINE_BOOL(apu.dmc.irqEnabled), MACHINE_BOOL(apu.dmc.loop), MACHINE_BOOL(apu.dmc.silent),
-	MACHINE_BOOL(apu.dmc.enabled), MACHINE_BOOL(apu.dmc.enabledPending), MACHINE_BOOL(apu.dmc.implicitAbort),
-	MACHINE_BOOL(apu.dmc.setImplicitAbort), MACHINE_BOOL(apu.putCycle), MACHINE_BOOL(apu.fiveStep),
-	MACHINE_BOOL(apu.irqInhibit), MACHINE_BOOL(apu.irqHeld), MACHINE_BOOL(apu.quarterClock),
-	MACHINE_BOOL(apu.halfClock),
-	MACHINE_BOOL(apu.frameFlag), MACHINE_BOOL(apu.clearingFrameFlag), MACHINE_BOOL(apu.dmcFlag),
-	MACHINE_BOOL(apu.irqDetector), MACHINE_BOOL(apu.lengthReload), MACHINE_BOOL(apu.lengthReloadAny),
-	MACHINE_BOOL(apu.haltPending), MACHINE_BOOL(apu.strobing), MACHINE_BOOL(apu.strobed), MACHINE_BOOL(apu.mixDirty),
+	MACHINE_BOOL(apu.dmc.levelWritten), MACHINE_BOOL(apu.dmc.irqEnabled), MACHINE_BOOL(apu.dmc.loop),
+	MACHINE_BOOL(apu.dmc.active), MACHINE_BOOL(apu.dmc.activeSeen), MACHINE_BOOL(apu.dmc.reading),
+	MACHINE_BOOL(apu.dmc.startDue), MACHINE_BOOL(apu.dmc.full), MACHINE_BOOL(apu.dmc.fetched),
+	MACHINE_BOOL(apu.dmc.silent), MACHINE_BOOL(apu.dmc.irqFlag),
+	MACHINE_BOOL(apu.frame.fiveStep), MACHINE_BOOL(apu.frame.inhibit), MACHINE_BOOL(apu.frame.fiveStepSeen),
+	MACHINE_BOOL(apu.frame.flag), MACHINE_BOOL(apu.frame.flagSeen), MACHINE_BOOL(apu.frame.written),
+	MACHINE_BOOL(apu.port[0].shiftOwed), MACHINE_BOOL(apu.port[1].shiftOwed), MACHINE_BOOL(apu.strobeWritten),
+	MACHINE_BOOL(apu.strobe), MACHINE_BOOL(apu.haltBefore), MACHINE_BOOL(apu.enablesWritten),
+	MACHINE_BOOL(apu.mixDirty), MACHINE_BOOL(dma.spriteAsked),
 	MACHINE_BOOL(inputState.keyboardColumn), MACHINE_BOOL(inputState.keyboardEnable), MACHINE_BOOL(ppuEveryCycle),
 	MACHINE_BOOL(skipPixels), MACHINE_BOOL(busA12Shown), MACHINE_BOOL(prgWritable), MACHINE_BOOL(chrWritable),
 	MACHINE_BOOL(watchPpuBus), MACHINE_BOOL(ppuReadHook), MACHINE_BOOL(hasJumper), MACHINE_BOOL(overclockHolding),
@@ -372,20 +371,7 @@ static bool machineChecked(struct NES* s) {
 	s->ppu.parNt &= 0x3FFF;
 	s->ppu.parAt &= 0x3FFF;
 	s->ppu.parChr &= 0x3FFF;
-	for (int i = 0; i < 2; i++) {
-		struct Pulse* p = &s->apu.pulse[i];
-		p->duty &= 3;
-		p->dutyStep &= 7;
-		p->volume &= 15;
-		p->envelopeDecay &= 15;
-		p->sweepShift &= 7;
-	}
-	s->apu.triangle.step &= 31;
-	s->apu.noise.volume &= 15;
-	s->apu.noise.envelopeDecay &= 15;
-	s->apu.dmc.output &= 127;
-	s->apu.dmc.rateIndex &= 15;
-	s->apu.dmc.cannotRun &= 2;
+	apuChecked(s);
 	// Hooks only for a board that has them; a DualSystem's shared RAM is read through its own
 	if (!s->board->read) {
 		s->readHooks &= s->vsShared ? 0xC0 : 0;

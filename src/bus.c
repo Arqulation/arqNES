@@ -57,17 +57,8 @@ uint8_t busRead(struct NES* nes, uint16_t address) {
 		// A Game Genie's codes, on the pages it has watched
 		value = genieRead(nes, address, value);
 	}
-	cpu->openBus = value;
-	// The APU's registers answer by the CPU's address bus, which a DMA leaves where the CPU halted
-	if ((cpu->addressBus & 0xFFE0) == 0x4000) {
-		nesApuSync(nes);
-		value = apuConflictRead(nes, value, address, driven);
-		// A $4015 read clears the frame IRQ a cycle or two later
-		nes->apuQuiet = 0;
-		return value;
-	}
-	cpu->internalBus = value;
-	return value;
+	// The 2A03's own registers, and the data buses
+	return apuBusRead(nes, value, address, driven);
 }
 
 void busWrite(struct NES* nes, uint16_t address, uint8_t value) {
