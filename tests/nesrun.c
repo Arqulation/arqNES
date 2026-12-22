@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	int resetAt = -1;
-	bool seenRunning = false;
+	bool seenRunning = false, resetPressed = false;
 	// NESRUN_PRESS="frame:mask[:frames],...": hold pad 1 buttons (bit 0 A ... bit 7 Right)
 	const char* press = getenv("NESRUN_PRESS");
 	// NESRUN_KEYS="frame:key[:frames],...": hold keyboard keys, by libretro key code
@@ -200,13 +200,17 @@ int main(int argc, char** argv) {
 		uint8_t status = w[0];
 		if (status == 0x80) {
 			seenRunning = true;
+			resetPressed = false;
 		} else if (status == 0x81) {
-			// The test asks for a reset after a short wait
-			if (resetAt < 0) {
+			// The test asks for a reset after a short wait. Pressed once: the status stays until the test
+			// has measured what the reset left, which can take longer than that wait
+			if (resetPressed) {
+			} else if (resetAt < 0) {
 				resetAt = frame + 6;
 			} else if (frame >= resetAt) {
 				nesReset(&nes, false);
 				resetAt = -1;
+				resetPressed = true;
 			}
 		} else if (seenRunning || status < 0x80) {
 			printf("%s %d: %s\n", status ? "FAIL" : "PASS", status, (char*) w + 4);
