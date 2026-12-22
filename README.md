@@ -371,7 +371,8 @@ Code taken from other projects, each under its own license (see License):
 - **FCEUmm** (Xodnizel, CaH4e3, NewRisingSun, the libretro team and others, GPL-2.0-or-later): the
   cartridge boards in `src/fceu/boards/` and the mapping functions they use, and the palettes in
   `libretro/palettes.inc`.
-- **emu2413** (Mitsutaka Okazaki, MIT): VRC7 sound, in `src/sound/`.
+- **emu2413** (Mitsutaka Okazaki, MIT) and **ares** (ares team, ISC): what the VRC7's and the karaoke
+  board's FM synthesizer is made from, in Arqulators' `snd/opll`.
 - **MAME** (BSD-3-Clause): the VS. System and PlayChoice-10 sets' chip layouts, boards, PPUs and
   controllers, read from its drivers by `tools/arcadesets.py` into `src/arcade-sets.inc`, and the
   VT02, VT03, VT09 and VT369 sets and their controls, by `tools/vtsets.py` into `src/vt-sets.inc`.
@@ -406,5 +407,4 @@ Distributed under the GNU General Public License, version 2 or (at your option) 
 | --- | --- |
 | `src/`, `libretro/`, `tests/`, `tools/`, `app/`, `app.cmake` | GPL-2.0-or-later; `src/ppu.c` and `src/apu.c` follow TriCNES (MIT, `LICENSES/MIT.txt`) |
 | `src/fceu/` | GPL-2.0-or-later, from FCEUmm |
-| `src/sound/emu2413.*` | MIT (`LICENSES/MIT-emu2413.txt`) |
-| `arqulators/` | its own notices: GPL-2.0-or-later, `libretro/libretro.h` MIT, with the fonts under the SIL Open Font License 1.1 and its `deps/` MIT and public domain |
+| `arqulators/` | its own notices: GPL-2.0-or-later, `snd/opll` with emu2413's MIT (`LICENSES/MIT-emu2413.txt`) and ares's ISC notices, `libretro/libretro.h` MIT, with the fonts under the SIL Open Font License 1.1 and its `deps/` MIT and public domain |

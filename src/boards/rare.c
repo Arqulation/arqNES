@@ -7,7 +7,11 @@
 #include "mmc3.h"
 
 #include "libretro.h"
-#include "sound/emu2413.h"
+
+// 515's YM2413: Arqulators' OPLL (snd/opll)
+#define OPLL_NAME(x) karaokeOpll##x
+#include "opll.h"
+#include "opll.inc"
 
 // Boards with a game or two each.
 
@@ -147,7 +151,8 @@ struct Karaoke {
 	int16_t sample;
 };
 
-static OPLL* ym2413;
+static struct Opll ym2413;
+static bool ym2413Made;
 
 static void karaokeBanks(struct NES* nes) {
 	struct Karaoke* n = STATE(Karaoke);
@@ -158,11 +163,12 @@ static void karaokeBanks(struct NES* nes) {
 }
 
 static size_t karaokeSaveExtra(struct NES* nes, uint8_t* out) {
-	return opllState(ym2413, out, false);
+	return opllState(&ym2413, out, false);
 }
 
 static void karaokeLoadExtra(struct NES* nes, const uint8_t* in) {
-	opllState(ym2413, (uint8_t*) in, true);
+	opllState(&ym2413, (uint8_t*) in, true);
+	karaokeOpllLoaded(&ym2413);
 }
 
 static void karaokeWrite(struct NES* nes, uint16_t address, uint8_t value) {
@@ -172,7 +178,8 @@ static void karaokeWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	if ((address & 0xE003) == 0x6000) {
 		n->audioAddress = value;
 	} else if ((address & 0xE003) == 0x6001) {
-		OPLL_writeReg(ym2413, n->audioAddress, value);
+		karaokeOpllAddress(&ym2413, n->audioAddress);
+		karaokeOpllWrite(&ym2413, value);
 	} else if ((address & 0xE00F) == 0x8000) {
 		n->bank = value;
 		karaokeBanks(nes);
@@ -195,7 +202,7 @@ static void karaokeCycles(struct NES* nes, int cycles) {
 		cycles -= hold;
 		if (cycles) {
 			n->audioClock = 0;
-			n->sample = OPLL_calc(ym2413);
+			n->sample = (int16_t) -karaokeOpllClock(&ym2413);
 			cartLevelsPut(nes, n->sample * 2, 1);
 			cycles--;
 		}
@@ -213,13 +220,12 @@ static int32_t karaokeAudioSum(struct NES* nes, uint64_t first, uint64_t last, f
 }
 
 static void karaokeReset(struct NES* nes, bool hard) {
-	if (!ym2413) {
-		ym2413 = OPLL_new(3579545, 49716);
-		OPLL_setChipType(ym2413, 0);
-	}
 	if (hard) {
 		memset(nes->boardState, 0, sizeof(struct Karaoke));
-		OPLL_reset(ym2413);
+	}
+	if (hard || !ym2413Made) {
+		karaokeOpllPower(&ym2413);
+		ym2413Made = true;
 	}
 	nesUnmapPrg(nes, 0x6000, 0x2000);
 	nes->readHooks |= 1 << 6;
@@ -227,15 +233,9 @@ static void karaokeReset(struct NES* nes, bool hard) {
 	karaokeBanks(nes);
 }
 
-// A state's synthesizer one it can be in
-static bool karaokeLoaded(struct NES* nes, const uint8_t* extra) {
-	(void) nes;
-	return !extra || opllStateValid(extra);
-}
-
 const struct Board boardKaraoke = {
 	.name = "Karaoke (515)", .reset = karaokeReset, .write = karaokeWrite, .read = karaokeRead,
-	.cpuCycles = karaokeCycles, .cpuQuiet = karaokeQuiet, .audioSum = karaokeAudioSum, .sync = karaokeBanks, .loaded = karaokeLoaded,
+	.cpuCycles = karaokeCycles, .cpuQuiet = karaokeQuiet, .audioSum = karaokeAudioSum, .sync = karaokeBanks,
 	.stateSize = sizeof(struct Karaoke), .saveExtra = karaokeSaveExtra, .loadExtra = karaokeLoadExtra,
 };
 

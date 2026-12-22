@@ -1362,10 +1362,14 @@ const struct Board boardVrc6 = {
 	.sync = vrc6Sync, .loaded = vrc6Loaded, .stateSize = sizeof(struct Vrc6),
 };
 
-// VRC7 (85): VRC6's banking layout with an FM synthesizer, emu2413 in its VRC7 mode at the OPLL's
-// own rate (3.58 MHz / 72, once every 36 CPU cycles), with the VRC7's own 15 instruments (Nuke.YKT's
-// dump of the chip) in place of the YM2413's. States keep the synthesizer's own state too.
-#include "sound/emu2413.h"
+// VRC7 (85): VRC6's banking layout with an FM synthesizer, Arqulators' OPLL (snd/opll) as the VRC7 has
+// it, with six voices and its own 15 instruments, at its own rate (3.58 MHz / 72, once every 36 CPU
+// cycles). States keep the synthesizer's own state too.
+#define OPLL_NAME(x) vrc7Opll##x
+#define OPLL_ROM opllRomVrc7
+#define OPLL_VOICES 6
+#include "opll.h"
+#include "opll.inc"
 
 struct Vrc7 {
 	uint8_t prg[3], chr[8], control;
@@ -1373,121 +1377,93 @@ struct Vrc7 {
 	struct Vrc7Sound sound;
 };
 
-static OPLL* opll;
+static struct Opll opll;
+static bool opllMade;
 
 void vrc7SoundReset(struct Vrc7Sound* v, bool hard) {
-	if (!opll) {
-		opll = OPLL_new(3579545, 49716);
-		// VRC7 mode only leaves out the rhythm section: the instruments are a set of their own
-		OPLL_setChipType(opll, 1);
-		OPLL_resetPatch(opll, OPLL_VRC7_TONE);
-	}
 	if (hard) {
 		memset(v, 0, sizeof(*v));
-		OPLL_reset(opll);
+	}
+	if (hard || !opllMade) {
+		vrc7OpllPower(&opll);
+		opllMade = true;
 	}
 }
 
-// Field by field, so a state reads the same on every host. The rest (patch and wave table pointers,
-// levels and rates worked out from these) emu2413 works out again on its refresh.
-static size_t opllFields(OPLL* opll, uint8_t* data, bool load) {
-	size_t size = 0;
-#define FIELD(x) \
-	do { \
-		if (data && load) { \
-			memcpy(&(x), data + size, sizeof(x)); \
-		} else if (data) { \
-			memcpy(data + size, &(x), sizeof(x)); \
-		} \
-		size += sizeof(x); \
-	} while (0)
-	FIELD(opll->adr);
-	FIELD(opll->out_time);
-	FIELD(opll->reg);
-	FIELD(opll->test_flag);
-	FIELD(opll->slot_key_status);
-	FIELD(opll->rhythm_mode);
-	FIELD(opll->eg_counter);
-	FIELD(opll->pm_phase);
-	FIELD(opll->am_phase);
-	FIELD(opll->lfo_am);
-	FIELD(opll->noise);
-	FIELD(opll->short_noise);
-	FIELD(opll->patch_number);
-	FIELD(opll->patch[0]);
-	FIELD(opll->patch[1]);
-	FIELD(opll->ch_out);
-	FIELD(opll->mix_out);
-	for (int i = 0; i < 18; i++) {
-		OPLL_SLOT* s = &opll->slot[i];
-		FIELD(s->type);
-		FIELD(s->output);
-		FIELD(s->pg_phase);
-		FIELD(s->pg_out);
-		FIELD(s->pg_keep);
-		FIELD(s->blk_fnum);
-		FIELD(s->fnum);
-		FIELD(s->blk);
-		FIELD(s->eg_state);
-		FIELD(s->volume);
-		FIELD(s->key_flag);
-		FIELD(s->sus_flag);
-		FIELD(s->eg_out);
+// An OPLL in a state: OPLL_MARK, struct Opll, then 0xFF to OPLL_STATE bytes. That many is what arqNES 1.8
+// and before took, whose chip was emu2413, so that states keep their size; theirs begin with the register
+// last addressed, never the mark. (1.8 refuses these: the 0xFFs are slot types there are none of.)
+enum { OPLL_STATE = 880 };
+static const uint8_t opllMark[4] = { 'O', 'P', 'L', 'L' };
+
+// The next field of an emu2413 state
+static uint32_t opllField(const uint8_t** data, unsigned size) {
+	uint32_t value = 0;
+	for (unsigned i = 0; i < size; i++) {
+		value |= (uint32_t) *(*data)++ << i * 8;
 	}
-#undef FIELD
-	return size;
+	return value;
 }
 
-size_t opllState(OPLL* opll, uint8_t* data, bool load) {
-	size_t const size = opllFields(opll, data, load);
-	if (data && load) {
-		OPLL_forceRefresh(opll);
-	}
-	return size;
-}
-
-// Read into a copy: the rhythm mode as its register has it; each channel's patch one of the 16, or
-// in rhythm mode channels 6-8 their drums' (16-18); each slot's type its own (modulator or carrier),
-// or a drum's on slots 14-17 in rhythm mode, as it picks the slot beside; the block and F-number
-// within emu2413's tables; the custom instrument's fields within their bits; the outputs 16-bit, as
-// the chip makes them
-bool opllStateValid(const uint8_t* data) {
-	OPLL s;
-	memset(&s, 0, sizeof(s));
-	opllFields(&s, (uint8_t*) data, true);
-	if (s.rhythm_mode > 1 || ((s.reg[0x0E] >> 5) & 1) != s.rhythm_mode) {
-		return false;
-	}
+// The chip as emu2413 1.6.4's fields leave it: its registers, its counters and where its voices were
+static void opllFromEmu2413(struct Opll* y, const uint8_t* data) {
+	memset(y, 0, sizeof(*y));
+	memset(y->gain, 100, sizeof(y->gain));
+	y->address = (uint8_t) opllField(&data, 4);
+	opllField(&data, 4);  // out_time
+	memcpy(y->regs, data, sizeof(y->regs));
+	data += sizeof(y->regs);
+	y->regs[0x0F] = (uint8_t) opllField(&data, 1);
+	opllField(&data, 4);  // slot_key_status
+	opllField(&data, 1);  // rhythm_mode
+	y->clock = (uint16_t) opllField(&data, 4);
+	y->vibratoClock = opllField(&data, 4) & 0x1FFF;
+	y->tremoloClock = (uint16_t) (opllField(&data, 4) % (210 * 64));
+	opllField(&data, 1);  // lfo_am
+	y->noise = opllField(&data, 4);
+	data += 1 + 9 * 4 + 2 * 13 * 4;  // short_noise, the voices' instruments, the custom one's fields
 	for (int i = 0; i < 9; i++) {
-		int32_t const n = s.patch_number[i];
-		if ((s.rhythm_mode && i >= 6) ? n != i + 10 : (n < 0 || n > 15)) {
-			return false;
-		}
+		y->levels[i] = (int16_t) -(int16_t) opllField(&data, 2);
 	}
-	for (int i = 0; i < 2; i++) {
-		const OPLL_PATCH* p = &s.patch[i];
-		if (p->TL > 63 || p->FB > 7 || p->EG > 1 || p->ML > 15 || p->AR > 15 || p->DR > 15 || p->SL > 15 ||
-			p->RR > 15 || p->KR > 1 || p->KL > 3 || p->AM > 1 || p->PM > 1 || p->WS > 1) {
-			return false;
-		}
-	}
+	data += (14 - 9) * 2 + 2 * 2;  // the drums' levels, the mix
 	for (int i = 0; i < 18; i++) {
-		const OPLL_SLOT* slot = &s.slot[i];
-		int const type = (s.rhythm_mode && i >= 14) ? 3 : (i & 1);
-		if (slot->type != type || slot->blk > 7 || slot->blk_fnum > 0xFFF) {
-			return false;
-		}
-		for (int k = 0; k < 2; k++) {
-			if (slot->output[k] < INT16_MIN || slot->output[k] > INT16_MAX) {
-				return false;
-			}
-		}
+		struct OpllSlot* s = &y->slots[i];
+		static const uint8_t states[5] = { OPLL_ATTACK, OPLL_DECAY, OPLL_SUSTAIN, OPLL_RELEASE, OPLL_DAMP };
+		opllField(&data, 1);  // type
+		s->output = (int16_t) ((int32_t) opllField(&data, 4) >> 1);
+		s->prior = (int16_t) ((int32_t) opllField(&data, 4) >> 1);
+		s->phase = opllField(&data, 4);
+		data += 4 + 1 + 2 + 2 + 1;  // pg_out, pg_keep, blk_fnum, fnum, blk
+		uint32_t const state = opllField(&data, 1);
+		s->state = state < 5 ? states[state] : OPLL_RELEASE;
+		opllField(&data, 4);  // volume
+		s->key = opllField(&data, 1) & 1;
+		opllField(&data, 1);  // sus_flag
+		uint32_t const envelope = opllField(&data, 4);
+		s->envelope = (uint8_t) (envelope < 127 ? envelope : 127);
 	}
-	return true;
+}
+
+size_t opllState(struct Opll* y, uint8_t* data, bool load) {
+	_Static_assert(sizeof(opllMark) + sizeof(struct Opll) < OPLL_STATE - 5 * 34, "An OPLL's state has outgrown its place");
+	if (data && !load) {
+		memset(data, 0xFF, OPLL_STATE);
+		memcpy(data, opllMark, sizeof(opllMark));
+		memcpy(data + sizeof(opllMark), y, sizeof(*y));
+	} else if (data && !memcmp(data, opllMark, sizeof(opllMark))) {
+		memcpy(y, data + sizeof(opllMark), sizeof(*y));
+	} else if (data) {
+		opllFromEmu2413(y, data);
+	}
+	return OPLL_STATE;
 }
 
 size_t vrc7SoundState(uint8_t* data, bool load) {
-	return opllState(opll, data, load);
+	size_t const size = opllState(&opll, data, load);
+	if (data && load) {
+		vrc7OpllLoaded(&opll);
+	}
+	return size;
 }
 
 // The VRC7 takes the custom instrument ($00-$07), the test register ($0F) and six channels' registers
@@ -1495,33 +1471,33 @@ size_t vrc7SoundState(uint8_t* data, bool load) {
 void vrc7SoundWrite(struct Vrc7Sound* v, uint8_t value) {
 	uint8_t const a = v->address;
 	bool const taken = a < 0x08 || a == 0x0F || ((a >= 0x10 && a < 0x40) && (a & 0x0F) < 6);
-	if (opll && taken) {
-		OPLL_writeReg(opll, a, value);
+	if (taken) {
+		vrc7OpllAddress(&opll, a);
+		vrc7OpllWrite(&opll, value);
 	}
 }
 
 // $E000 bit 6 set: the synthesizer silenced and its registers cleared, the tremolo LFO with them but
 // not the vibrato LFO
 void vrc7SoundSilence(void) {
-	if (opll) {
-		uint32_t const vibrato = opll->pm_phase;
-		OPLL_reset(opll);
-		opll->pm_phase = vibrato;
-	}
+	uint16_t const vibrato = opll.vibratoClock;
+	vrc7OpllPower(&opll);
+	opll.vibratoClock = vibrato;
 }
 
-// Each of the six channels' level, as the last sample had them; the chip's output is their sum
+// Each of the six channels' level, as the last sample had them; the chip's output is their sum, and its
+// pin gives it upside down
 void vrc7SoundLevels(const struct Vrc7Sound* v, bool silenced, int out[6]) {
 	(void) v;
 	for (int i = 0; i < 6; i++) {
-		out[i] = silenced || !opll ? 0 : opll->ch_out[i] * 6;
+		out[i] = silenced ? 0 : opll.levels[i] * -6;
 	}
 }
 
 void vrc7SoundCycle(struct Vrc7Sound* v, bool silenced) {
 	if (++v->clock == 36) {
 		v->clock = 0;
-		v->sample = silenced || !opll ? 0 : OPLL_calc(opll);
+		v->sample = silenced ? 0 : (int16_t) -vrc7OpllClock(&opll);
 	}
 }
 
@@ -1633,7 +1609,7 @@ static void vrc7Cycles(struct NES* nes, int cycles) {
 		cycles -= hold;
 		if (cycles) {
 			s->clock = 0;
-			s->sample = silenced || !opll ? 0 : OPLL_calc(opll);
+			s->sample = silenced ? 0 : (int16_t) -vrc7OpllClock(&opll);
 			cartLevelsPut(nes, vrc7SoundOutput(s), 1);
 			cycles--;
 		}
@@ -1660,10 +1636,11 @@ static void vrc7Reset(struct NES* nes, bool hard) {
 	vrc7Banks(nes);
 }
 
-// A state's sound clock within its 36, and the synthesizer's own state one it can be in
+// A state's sound clock within its 36 (the synthesizer's own state is put in range as it's loaded)
 static bool vrc7Loaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
 	vrc7SoundLoaded(&STATE(Vrc7)->sound);
-	return !extra || opllStateValid(extra);
+	return true;
 }
 
 const struct Board boardVrc7 = {

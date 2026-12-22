@@ -383,9 +383,10 @@ static void nsfLoadExtra(struct NES* nes, const uint8_t* in) {
 }
 
 // A state's chips the file's, as nsfReset() sets them (they say which run, and whether the
-// synthesizer's state follows); its bools made 0 or 1, each chip's fields in range, and the
-// synthesizer's state one it can be in
+// synthesizer's state follows); its bools made 0 or 1, and each chip's fields in range (the
+// synthesizer's as it's loaded)
 static bool nsfLoaded(struct NES* nes, const uint8_t* extra) {
+	(void) extra;
 	struct Nsf* n = NS;
 	if (n->chips != (HEADER[0x7B] & 0x3F)) {
 		return false;
@@ -398,7 +399,7 @@ static bool nsfLoaded(struct NES* nes, const uint8_t* extra) {
 	mmc5SoundLoaded(&n->mmc5);
 	namco163SoundLoaded(&n->n163);
 	sunsoft5bLoaded(&n->s5b);
-	return !(n->chips & CHIP_VRC7) || !extra || opllStateValid(extra);
+	return true;
 }
 
 const struct Board boardNsf = {

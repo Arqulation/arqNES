@@ -220,7 +220,7 @@ void vrc6SoundLevels(const struct Vrc6Sound*, int out[3]);
 // A state's chip before it's taken: its bools made 0 or 1
 void vrc6SoundLoaded(struct Vrc6Sound*);
 
-// asic.c: VRC7's FM synthesizer, through emu2413; one at a time
+// asic.c: VRC7's FM synthesizer, Arqulators' OPLL; one at a time
 struct Vrc7Sound {
 	uint8_t address;
 	uint8_t clock;
@@ -229,12 +229,10 @@ struct Vrc7Sound {
 void vrc7SoundReset(struct Vrc7Sound*, bool hard);
 // The synthesizer's own state, saved to data or loaded from it; with data NULL, only measured
 size_t vrc7SoundState(uint8_t* data, bool load);
-// The same for any emu2413 chip
-struct __OPLL;
-size_t opllState(struct __OPLL*, uint8_t* data, bool load);
-// A state's emu2413 chip in data, as opllState saved it, checked before it's taken: false for a patch,
-// slot type, block or instrument field the chip can't have, as they pick from its tables and slots
-bool opllStateValid(const uint8_t* data);
+// The same for any OPLL, from states with emu2413's too. Whoever loads one calls its chip's Loaded after,
+// which puts whatever the state held in range.
+struct Opll;
+size_t opllState(struct Opll*, uint8_t* data, bool load);
 void vrc7SoundWrite(struct Vrc7Sound*, uint8_t value);
 void vrc7SoundCycle(struct Vrc7Sound*, bool silenced);
 int vrc7SoundOutput(const struct Vrc7Sound*);
