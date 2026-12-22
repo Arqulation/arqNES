@@ -3,8 +3,8 @@
 An NES and Famicom libretro core, with its own standalone app, for ARM and x86 handhelds.
 
 arqNES aims to be accurate in everything a game shows and plays, and fast enough for low-power
-chips. Its PPU and APU timing follows TriCNES, and most of its cartridge boards beyond the common
-ones come from FCEUmm. See Credits for the full list.
+chips. Its PPU follows TriCNES, its APU and DMA were written from hardware notes (`docs/notes/`), and
+most of its cartridge boards beyond the common ones come from FCEUmm. See Credits for the full list.
 
 It has three PPU models. Fast, the default, leaves the most headroom. Balanced and Exact pass every
 one of AccuracyCoin's 147 tests: Balanced at under twice Fast's cost, Exact cycle for cycle, for
@@ -176,7 +176,8 @@ and `arq_nes_arcade_libretro_android.so`:
         -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
     cmake --build build-android --target arq_nes_libretro
 
-The test tools are the `nesrun`, `coretest` and `selfdiff` targets (see Diagnostics).
+The test tools are the `nesrun`, `coretest`, `selfdiff`, `lazytest`, `machinetest` and `oldstates`
+targets (see Diagnostics).
 
 ## Standalone app
 
@@ -252,9 +253,9 @@ What games show and play comes first; test ROMs that probe corners no game reach
 
 - The PPU draws each pixel at the cycle it would on the console, so mid-frame effects, split screens
   and sprite 0 hits land where they should.
-  - **Exact** models the PPU half a dot at a time and the CPU every master clock, after TriCNES.
-    It passes all 147 of AccuracyCoin's tests, and it's the reference the other two are checked
-    against. It is many times slower: for desktops.
+  - **Exact** models the PPU half a dot at a time, after TriCNES. It passes all 147 of
+    AccuracyCoin's tests, and it's the reference the other two are checked against. It is many times
+    slower: for desktops.
   - **Balanced** finds and fetches sprites dot by dot as the hardware does, with the console's
     address latch, read buffer and OAM corruption quirks. It passes all 147 too, at under twice
     Fast's cost.
@@ -269,7 +270,9 @@ What games show and play comes first; test ROMs that probe corners no game reach
   sound mixer's settings and output, so players can set volumes, positions and channels as they
   like and still match, and a state saved on x86-64 loads on ARM and the other way round. A state
   is checked whole before any of it is taken: one for another cartridge, or one the console can't
-  be in, is refused and the game goes on as it was. RetroAchievements, cheats (Game Genie and raw codes) and memory maps are supported.
+  be in, is refused and the game goes on as it was. States from arqNES 1.0 to 1.8 load too, except in a
+  32-bit x86 build; netplay needs the same version on both sides. RetroAchievements, cheats (Game
+  Genie and raw codes) and memory maps are supported.
 
 ## Testing
 
@@ -291,7 +294,9 @@ What games show and play comes first; test ROMs that probe corners no game reach
 - **Save states:** `coretest` checks that a state taken and loaded again replays the same picture
   and sound. Every game is also run with run-ahead (each frame run unseen, the state loaded back, the
   frame run again) and has to match a run without it; one game per mapper has to play the same on
-  x86-64, 64-bit ARM and 32-bit ARM, from boot and from a state another of them saved.
+  x86-64, 64-bit ARM and 32-bit ARM, from boot and from a state another of them saved. States of 1.0 to
+  1.8 are saved at many points of the test ROMs (a sample playing, a DMA waiting, a pad half read), and
+  the game has to go on from them as it did there, but for what the APU and DMA time otherwise now.
 
 ## Performance
 
@@ -342,7 +347,11 @@ pixels unless a Zapper or a sprite 0 hit needs them.
 
 The test tools run a game headless. `nesrun <rom> [frames]` prints a test ROM's result, or a hash of
 the last frame; `coretest <core> <rom>` drives any libretro core and checks its save states;
-`selfdiff <rom> [frames]` runs Exact and Fast side by side and reports the first frame they differ.
+`selfdiff <rom> [frames]` runs Exact and Fast side by side and reports the first frame they differ
+(`SELFDIFF_PPU=F`, `B` or `E` puts that PPU on both, to test the CPU's and APU's shortcuts alone);
+`lazytest [rounds] [seed]` checks the APU's shortcuts against single cycles on random writes;
+`machinetest [rom] [rounds] [seed]` checks DMA lengths, resets and states with bad bytes in them;
+`oldstates <rom> <state> [rounds] [seed]` loads a state of 1.0 to 1.8, whole and damaged.
 `nesrun` takes these environment variables:
 
 | Variable | Effect |
@@ -373,8 +382,10 @@ the last frame; `coretest <core> <rom>` drives any libretro core and checks its 
 
 Code taken from other projects, each under its own license (see License):
 
-- **TriCNES** (Chris Siebert, MIT): the PPU model and the timing of the frame counter, DMC, `$4015`
-  and the controllers, in `src/ppu.c` and `src/apu.c`.
+- **TriCNES** (Chris Siebert, MIT): the PPU model, in `src/ppu.c` and `struct Ppu` in `src/nes.h`;
+  Balanced's sprites in `src/ppu-fast.c`, adapted from it; and how the MMC3's counter sees A12, in
+  `src/boards/mmc3.c`. Up to 1.8 the timing of the frame counter, DMC, `$4015`, DMA and controllers
+  followed it too.
 - **FCEUmm** (Xodnizel, CaH4e3, NewRisingSun, the libretro team and others, GPL-2.0-or-later): the
   cartridge boards in `src/fceu/boards/` and the mapping functions they use, and the palettes in
   `libretro/palettes.inc`.
@@ -395,6 +406,13 @@ Where arqNES's code had followed Mesen's too closely (mappers 108 submapper 4, 3
 DualSystem's frame), it was written again from behaviour notes, kept in `docs/notes/`, without the
 old code at hand.
 
+The APU's frame counter, DMC, registers and controller ports, both DMAs and the CPU's cycle were
+written again after 1.8, to no longer follow TriCNES. One AI session took notes from hardware
+sources (`docs/notes/`), another read the old code and described only what the rest of arqNES expects,
+and those that wrote the new code had these two and not the old code. One more compared new and old
+and found nothing carried over but what the hardware or arqNES itself dictates. The new code hasn't
+been compared with TriCNES's own.
+
 Test ROMs: AccuracyCoin, blargg's NES tests and the nes-test-roms collection.
 
 ## AI assistance
@@ -412,6 +430,6 @@ Distributed under the GNU General Public License, version 2 or (at your option) 
 
 | Part | License |
 | --- | --- |
-| `src/`, `libretro/`, `tests/`, `tools/`, `app/`, `app.cmake` | GPL-2.0-or-later; `src/ppu.c` and `src/apu.c` follow TriCNES (MIT, `LICENSES/MIT.txt`) |
+| `src/`, `libretro/`, `tests/`, `tools/`, `app/`, `app.cmake` | GPL-2.0-or-later; `src/ppu.c`, `struct Ppu` in `src/nes.h`, Balanced's sprites in `src/ppu-fast.c` and the A12 filter in `src/boards/mmc3.c` follow TriCNES (MIT, `LICENSES/MIT.txt`) |
 | `src/fceu/` | GPL-2.0-or-later, from FCEUmm |
 | `arqulators/` | its own notices: GPL-2.0-or-later, `snd/opll` with emu2413's MIT (`LICENSES/MIT-emu2413.txt`) and ares's ISC notices, `libretro/libretro.h` MIT, with the fonts under the SIL Open Font License 1.1 and its `deps/` MIT and public domain |
