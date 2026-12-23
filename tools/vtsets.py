@@ -97,7 +97,9 @@ classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzp
     'nes_vt_waixing_alt_lg600fr_state': 'ARCADE_KEYPAD',
     'nes_vt_ablpinb_state': 'ARCADE_PINBALL', 'nes_vt_tvmjfc_state': 'ARCADE_MAHJONG' }
 # Input layouts with buttons or switches on the extra inputs, or the pad's bits in another order
-layouts = { 'majgnc': 'ARCADE_BUTTONS', 'timetp36': 'ARCADE_SWITCHES', 'lxnoddy': 'ARCADE_UP_DOWN_FIRST' }
+# (vt369_rot: the d-pad a quarter turn round)
+layouts = { 'majgnc': 'ARCADE_BUTTONS', 'timetp36': 'ARCADE_SWITCHES', 'lxnoddy': 'ARCADE_UP_DOWN_FIRST',
+    'vt369_rot': 'ARCADE_TURNED' }
 # Boards with a drawing pad, by MAME's machine
 machines = { 'nes_vt_senwld_512kb': 'ARCADE_DRAWING' }
 controls = []

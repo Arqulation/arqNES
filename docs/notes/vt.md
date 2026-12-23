@@ -111,7 +111,11 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   picture to the panel's size, dropping rows and columns evenly (an option shows it whole).
 - A 128x160 window holds a menu drawn a quarter turn round (the text runs up the screen) in every
   set that sets one up; on those handhelds the games use the same panel as 160x128, so the panel is
-  landscape and arqNES turns the window back to 160x128.
+  landscape and arqNES turns the window back to 160x128. The window doesn't say how the d-pad
+  is wired: the sets with MAME's rotated controls have it a quarter turn round too (Right is the
+  game's Down, Down its Left), the others' menus take it as it is. Two of the rotated sets draw the
+  whole picture that way with no window; MAME notes their screen stretches it to landscape, so
+  arqNES turns it back and shows it at 4:3.
 - $4130-$4137 (again at $4138): writing $4135 multiplies $4130-1 by $4134-5 into $4130-3; writing
   $4137 divides $4130-3 by $4136-7, quotient to $4130-3, remainder to $4134-5.
 - $411C bit 6: program bank $4112 at $6000 instead of RAM. Bit 7: the CPU at 3x and the new DMA

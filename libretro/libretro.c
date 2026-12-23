@@ -632,6 +632,8 @@ static int aspect, cropVertical, cropHorizontal, filter, scanlines = 256;
 // A handheld's LCD window, from the top left, in place of the crop (width 0 for none)
 static int lcdWidth, lcdHeight;
 static bool lcdShrink;
+// What a MAME set needs beyond its image
+static struct ArcadeSetup arcadeSetup;
 
 enum { SCREENS_BOTH, SCREENS_MAIN, SCREENS_SECOND };
 static int screens;
@@ -710,16 +712,19 @@ static void readVideoOptions(void) {
 }
 
 // The part of the picture shown: the crop's, or the LCD window. A window taller than wide is a
-// landscape panel the handheld fills a quarter turn round, so it's shown turned back.
+// landscape panel the handheld fills a quarter turn round, so it's shown turned back, as is the whole
+// picture of a handheld that draws all of it that way.
 static bool lcdTurned(void) {
-	return lcdHeight > lcdWidth && !filter;
+	return !filter && (lcdWidth ? lcdHeight > lcdWidth : arcadeSetup.controls == ARCADE_TURNED);
 }
 
 static void shownArea(int* left, int* top, int* width, int* height) {
 	*left = lcdWidth ? 0 : cropHorizontal;
 	*top = lcdWidth ? 0 : cropVertical;
-	*width = lcdWidth ? (lcdTurned() ? lcdHeight : lcdWidth) : NES_WIDTH - 2 * cropHorizontal;
-	*height = lcdWidth ? (lcdTurned() ? lcdWidth : lcdHeight) : NES_HEIGHT - 2 * cropVertical;
+	int const w = lcdWidth ? lcdWidth : NES_WIDTH - 2 * cropHorizontal;
+	int const h = lcdWidth ? lcdHeight : NES_HEIGHT - 2 * cropVertical;
+	*width = lcdTurned() ? h : w;
+	*height = lcdTurned() ? w : h;
 }
 
 static void geometry(struct retro_game_geometry* g) {
@@ -734,7 +739,8 @@ static void geometry(struct retro_game_geometry* g) {
 	g->base_height = filter ? 2 * height : height;
 	g->max_width = 2 * COMPOSITE_WIDTH;
 	g->max_height = 2 * NES_HEIGHT;
-	switch (lcdWidth ? ASPECT_SQUARE : aspect) {
+	// A whole picture turned back is stretched over the handheld's 4:3 screen
+	switch (lcdWidth ? ASPECT_SQUARE : lcdTurned() ? ASPECT_TV : aspect) {
 	case ASPECT_PAR:
 		g->aspect_ratio = width * pixel / height;
 		break;
@@ -1224,8 +1230,6 @@ static bool allowOpposing;
 static bool leftStickDpad;
 static unsigned turboFrame;
 static int fourPlayers, expansion, zapperAim, zapperSpeed = 100;
-// What a MAME set needs beyond its image
-static struct ArcadeSetup arcadeSetup;
 static int motionSensor, motionSpeed = 100, motionRotation, stickInvert, motionInvert;
 static bool motionWhole;
 static int vsSwap;
@@ -1556,7 +1560,7 @@ static void readDevices(void) {
 	if (arcadeSetup.controls > ARCADE_BUILT_IN_PADS) {
 		static const uint8_t controls[] = { EXPANSION_NONE, EXPANSION_NONE, EXPANSION_VT_SENSOR, EXPANSION_VT_PINBALL,
 			EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES, EXPANSION_NONE,
-			EXPANSION_VT_KEYPAD, EXPANSION_VT_DRAWING };
+			EXPANSION_VT_KEYPAD, EXPANSION_VT_DRAWING, EXPANSION_NONE };
 		in->expansion = controls[arcadeSetup.controls];
 	}
 	extraButtons = arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_BUTTONS
@@ -1568,9 +1572,15 @@ static void readDevices(void) {
 			nes.extraButtons |= (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, ids[i]) != 0) << i;
 		}
 	}
+	// A d-pad wired a quarter turn round, set right for a picture shown turned back
+	bool const turned = arcadeSetup.controls == ARCADE_TURNED && !filter;
 	for (unsigned port = 0; port < 2; port++) {
 		nes.pads[port] = in->device[port] == DEVICE_PAD ? readPad(port) : 0;
 		in->pads[port] = fourPlayers ? readPad(port + 2) : 0;
+		if (turned) {
+			uint8_t const pad = nes.pads[port];
+			nes.pads[port] = (pad & 0x0F) | (pad & 0x80 ? 0x20 : 0) | (pad & 0x40 ? 0x10 : 0) | (pad & 0x20 ? 0x40 : 0) | (pad & 0x10 ? 0x80 : 0);
+		}
 	}
 	if (arcadeSetup.controls == ARCADE_UP_DOWN_FIRST) {
 		uint8_t pad = nes.pads[0];
@@ -1988,12 +1998,12 @@ void retro_run(void) {
 			}
 		}
 		video_cb(shrunk, (unsigned) width, (unsigned) height, (size_t) width * sizeof(uint16_t));
-	} else if (lcdWidth && lcdTurned()) {
-		// A quarter turn anticlockwise: the window's right column is the top row
+	} else if (lcdTurned()) {
+		// A quarter turn anticlockwise: the right column is the top row
 		static uint16_t turned[NES_WIDTH * NES_HEIGHT];
 		for (int y = 0; y < height; y++) {
 			for (int x = 0; x < width; x++) {
-				turned[y * width + x] = video[x * NES_WIDTH + lcdWidth - 1 - y];
+				turned[y * width + x] = video[(top + x) * NES_WIDTH + left + height - 1 - y];
 			}
 		}
 		video_cb(turned, (unsigned) width, (unsigned) height, (size_t) width * sizeof(uint16_t));
