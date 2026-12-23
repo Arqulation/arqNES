@@ -6,7 +6,10 @@
 #include "board.h"
 
 // Bandai FCG and LZ93D50 (16, 153, 157, 159): eight 1 KB CHR banks, a 16 KB PRG bank, a 16-bit
-// down-counting IRQ, and a serial EEPROM (24C02, or 24C01 on 159) whose contents are the save.
+// down-counting IRQ, and a serial EEPROM (24C02, or 24C01 on 159) whose contents are the save. A
+// Datach game cartridge can carry a 24C01 of its own beside the base unit's 24C02: its clock is
+// bit 3 of the CHR bank registers, which bank nothing with the Datach's CHR RAM, its data line the
+// 24C02's, and either chip pulls the line read back low.
 
 // The EEPROM, on SCL and SDA from register $D; it answers on bit 4 of reads from $6000-$7FFF
 enum { EE_IDLE, EE_CHIP, EE_ADDRESS, EE_WRITE, EE_READ, EE_SEND_ACK, EE_WAIT_ACK };
@@ -30,6 +33,8 @@ struct Bandai {
 	bool irqEnabled;
 	struct Eeprom eeprom;
 	struct Barcode barcode;
+	// The Datach game cartridge's 24C01, after the rest so older states still load
+	struct Eeprom cartEeprom;
 };
 
 #define BD STATE(Bandai)
@@ -41,13 +46,18 @@ static bool is24c01(const struct NES* nes) {
 	return nes->cart.mapper == 159;
 }
 
-static uint8_t* eepromData(struct NES* nes) {
-	return nes->cart.wram;
+// A Datach game whose header gives it 128 bytes of battery memory has the 24C01 in its cartridge
+static bool hasCartEeprom(const struct NES* nes) {
+	return nes->cart.mapper == 157 && nes->cart.nes2 && nes->cart.header[10] >> 4 == 1;
 }
 
-static void eepromWrite(struct NES* nes, bool scl, bool sda) {
-	struct Eeprom* e = &BD->eeprom;
-	bool c01 = is24c01(nes);
+// The 24C01 in a Datach game cartridge keeps its 128 bytes after the base unit's 256
+static uint8_t* eepromData(struct NES* nes, const struct Eeprom* e) {
+	return e == &BD->cartEeprom ? nes->cart.wram + 256 : nes->cart.wram;
+}
+
+static void eepromWrite(struct NES* nes, struct Eeprom* e, bool scl, bool sda) {
+	bool c01 = is24c01(nes) || e == &BD->cartEeprom;
 	uint8_t mask = c01 ? 0x7F : 0xFF;
 	if (e->scl && scl && e->sda && !sda) {
 		// Start
@@ -93,7 +103,7 @@ static void eepromWrite(struct NES* nes, bool scl, bool sda) {
 				}
 				e->mode = EE_SEND_ACK;
 			} else {
-				eepromData(nes)[e->address & mask] = e->data;
+				eepromData(nes, e)[e->address & mask] = e->data;
 				e->address = (e->address + 1) & mask;
 				e->next = EE_WRITE;
 				e->mode = EE_SEND_ACK;
@@ -122,7 +132,7 @@ static void eepromWrite(struct NES* nes, bool scl, bool sda) {
 		if (e->mode == EE_SEND_ACK) {
 			e->out = false;
 		} else if (e->mode == EE_READ) {
-			uint8_t value = eepromData(nes)[e->address & mask];
+			uint8_t value = eepromData(nes, e)[e->address & mask];
 			e->out = c01 ? (value >> e->count) & 1 : (value >> (7 - e->count)) & 1;
 		} else {
 			e->out = true;
@@ -160,6 +170,9 @@ static void bandaiWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	// worked out again after it
 	nesBoardWriteSync(nes);
 	int reg = address & 0x0F;
+	if (reg < 8 && hasCartEeprom(nes)) {
+		eepromWrite(nes, &b->cartEeprom, (value >> 3) & 1, b->cartEeprom.sda);
+	}
 	if (reg < 0x0A) {
 		b->regs[reg] = value;
 		bandaiSync(nes);
@@ -185,7 +198,10 @@ static void bandaiWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		break;
 	case 0x0D:
 		if (nes->cart.mapper != 153) {
-			eepromWrite(nes, (value >> 5) & 1, (value >> 6) & 1);
+			eepromWrite(nes, &b->eeprom, (value >> 5) & 1, (value >> 6) & 1);
+			if (hasCartEeprom(nes)) {
+				eepromWrite(nes, &b->cartEeprom, b->cartEeprom.scl, (value >> 6) & 1);
+			}
 		}
 		break;
 	}
@@ -194,7 +210,8 @@ static void bandaiWrite(struct NES* nes, uint16_t address, uint8_t value) {
 static uint8_t bandaiRead(struct NES* nes, uint16_t address) {
 	// The barcode reader's bit as it is at this read
 	nesBoardSync(nes);
-	return (nes->cpu.openBus & 0xE7) | (BD->eeprom.out << 4) | BD->barcode.out;
+	bool const out = BD->eeprom.out && (!hasCartEeprom(nes) || BD->cartEeprom.out);
+	return (nes->cpu.openBus & 0xE7) | (out << 4) | BD->barcode.out;
 }
 
 // The barcode reader and the counter through cycles CPU cycles: a bar every 1000 cycles while a code
@@ -243,10 +260,11 @@ static void bandaiReset(struct NES* nes, bool hard) {
 	if (hard) {
 		memset(b, 0, sizeof(*b));
 		b->eeprom.out = true;
+		b->cartEeprom.out = true;
 		if (nes->cart.mapper != 153) {
-			// The EEPROM is the save
+			// The EEPROMs are the save
 			nes->cart.battery = true;
-			nes->cart.batterySize = is24c01(nes) ? 128 : 256;
+			nes->cart.batterySize = is24c01(nes) ? 128 : hasCartEeprom(nes) ? 384 : 256;
 		}
 	}
 	if (nes->cart.mapper == 153) {
@@ -322,7 +340,13 @@ static bool bandaiLoaded(struct NES* nes, const uint8_t* extra) {
 	};
 	stateBools(b, bools, sizeof(bools) / sizeof(bools[0]));
 	stateBools(&b->eeprom, eeprom, sizeof(eeprom) / sizeof(eeprom[0]));
+	stateBools(&b->cartEeprom, eeprom, sizeof(eeprom) / sizeof(eeprom[0]));
 	b->eeprom.count &= 7;
+	b->cartEeprom.count &= 7;
+	// A state from before the cartridge's 24C01 was kept has it all 0s: idle, not pulling the line low
+	if (b->cartEeprom.mode == EE_IDLE && !b->cartEeprom.scl && !b->cartEeprom.sda) {
+		b->cartEeprom.out = true;
+	}
 	if (b->barcode.count > BARCODE_MOST) {
 		b->barcode.count = BARCODE_MOST;
 	}
