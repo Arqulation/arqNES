@@ -107,6 +107,7 @@ only with Layer Selection or Channel Selection on.
 | System | Region | Auto (from the header), NTSC, PAL, Dendy |
 | | PPU Accuracy (applies when a game is loaded) | Fast, Balanced, Exact |
 | | Overclock | Off, 2x, 3x or 4x between frames, 2x or 3x after the picture |
+| | Power-On RAM (applies when a game is loaded) | All $FF, Runs of $00 and $FF, All $00 (real consoles differ; a few games only start with one) |
 | | Disk System Fast Loading | Off, On (up to 16 times as fast while the drive reads or writes) |
 | | Game Genie (restarts the console) | Off, On (the Game Genie from the system folder, between the console and the game) |
 | | Game on Top (restarts the console) | With a Pro Action Replay or Game Genie loaded as the game: None, or a game from the same folder (most recently played first, up to 126) |
@@ -363,6 +364,7 @@ the last frame; `coretest <core> <rom>` drives any libretro core and checks its 
 | `NESRUN_DISK="frame:side,..."` | Put a disk side in the drive from then, -1 for none |
 | `NESRUN_BIOS=<file>` | The Disk System BIOS |
 | `NESRUN_CHEAT=<codes>`, `NESRUN_JUMPER=n` | Cheats, and the cart's jumper setting |
+| `NESRUN_RAM=n` | Console RAM at power-on: 0 all $FF, 1 runs of $00 and $FF, 2 all $00 |
 | `NESRUN_OVERCLOCK=lines`, `NESRUN_POSTRENDER=1`, `NESRUN_SPRITES=1` | Overclock, after the picture; no sprite limit |
 | `NESRUN_SKIP=1` | Every frame but the last runs as one nobody sees |
 | `NESRUN_WAV=<file>`, `NESRUN_PPM=<file>`, `NESRUN_RAM=<file>` | Write the sound, the last frame, or the console's RAM |

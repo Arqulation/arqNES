@@ -188,6 +188,7 @@ bool nesSaveState(struct NES* nes, void* data, size_t size) {
 	LEAVE_OUT(exactPpu);
 	LEAVE_OUT(dotPpu);
 	LEAVE_OUT(jumper);
+	LEAVE_OUT(powerRam);
 	LEAVE_OUT(cheatPages);
 	LEAVE_OUT(overclockLines);
 	LEAVE_OUT(overclockPostRender);
@@ -422,6 +423,7 @@ static bool stateChecked(struct NES* nes, const uint8_t* in, size_t size, const 
 	s->pads[1] = nes->pads[1];
 	s->fdsBios = nes->fdsBios;
 	s->jumper = nes->jumper;
+	s->powerRam = nes->powerRam;
 	memcpy(s->cheats, nes->cheats, sizeof(s->cheats));
 	s->cheatCount = nes->cheatCount;
 	s->input = nes->input;

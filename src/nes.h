@@ -552,6 +552,8 @@ struct NES {
 	bool hasJumper;
 	// Buttons beyond a pad's eight, for the plug-and-play sets that have them: bit 0 X, 1 Y, 2 L
 	uint8_t extraButtons;
+	// What console RAM holds at power-on (enum PowerRam), the frontend's setting: real RAM starts unknown
+	uint8_t powerRam;
 
 	// Options that leave the hardware behind. Overclocking adds overclockLines lines each frame, in
 	// vblank or after the picture (overclockPostRender): the PPU repeats an idle line that many times
@@ -612,6 +614,9 @@ bool cartLoad(struct NES*, const uint8_t* data, size_t size);
 void cartFree(struct NES*);
 
 // nes.c
+// Console RAM at power-on: all $FF; runs of two $00 bytes and two $FF; all $00
+enum PowerRam { POWER_RAM_FF, POWER_RAM_RUNS, POWER_RAM_00 };
+
 void nesInit(struct NES*);
 bool nesLoad(struct NES*, const uint8_t* data, size_t size);
 void nesReset(struct NES*, bool hard);

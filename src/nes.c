@@ -200,9 +200,11 @@ static void resetMachine(struct NES* nes, bool hard, bool keepBoardSave) {
 		memcpy(battery, batteryRam, batterySize);
 	}
 	if (hard) {
-		// Power-on RAM: $FF, as FCEUmm has it; real RAM starts unknown, and some games only work when
-		// it isn't zero
-		memset(nes->ram, 0xFF, sizeof(nes->ram));
+		// Power-on RAM, as the frontend picks it. Real RAM starts unknown, often in runs of $00 and $FF.
+		// The few games that read a byte before writing it differ in which they need
+		for (size_t i = 0; i < sizeof(nes->ram); i++) {
+			nes->ram[i] = nes->powerRam == POWER_RAM_00 ? 0x00 : nes->powerRam == POWER_RAM_RUNS && !(i & 2) ? 0x00 : 0xFF;
+		}
 		memset(nes->boardState, 0, sizeof(nes->boardState));
 		memset(nes->prgPages, 0, sizeof(nes->prgPages));
 		memset(nes->prgWritable, 0, sizeof(nes->prgWritable));
