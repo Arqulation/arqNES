@@ -732,8 +732,8 @@ static void geometry(struct retro_game_geometry* g) {
 		g->aspect_ratio = (float) width / height;
 		break;
 	default:
-		// The TV's 4:3 for the whole picture, cropped in proportion
-		g->aspect_ratio = (4.0f / 3.0f) * (width / (float) NES_WIDTH) / (height / (float) NES_HEIGHT);
+		// The TV's 4:3: what its overscan leaves, which the crop stands for, fills the screen
+		g->aspect_ratio = 4.0f / 3.0f;
 		break;
 	}
 	g->aspect_ratio *= count;
