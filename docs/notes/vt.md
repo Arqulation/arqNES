@@ -68,7 +68,8 @@ taken from either.
   $4106 bit 0 or $2018 bit 3) for the background, OAM attribute bits 2-4 for sprites.
 - OAM keeps attribute bits 2-4, which a 2C02 doesn't store, through $2004 and the OAM DMA.
 - arqNES draws a line again once the PPU has finished it, from the scroll and registers at its start;
-  the PPU's own pass still makes the fetches and sprite 0 hits.
+  the PPU's own pass still makes the fetches and sprite 0 hits. On sprite 0's lines its fetches read
+  the 16-colour and extended-bank tiles (through the read hook), or a title waiting on the hit hangs.
 - 12-bit colours to RGB from NewRisingSun's measurements of the chip (as in MAME's VT03 palette).
 
 ## DMA

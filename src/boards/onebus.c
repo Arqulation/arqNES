@@ -540,6 +540,16 @@ static void buildSpread(void) {
 
 typedef uint8_t Bytes16 __attribute__((vector_size(16)));
 
+// The attribute of the tile at v, and with it the low bits of its bank in extended mode
+static inline int tileAttribute(const struct NES* nes, uint16_t v) {
+	uint16_t ad = 0x23C0 | (v & 0x0C00) | (v >> 4 & 0x38) | (v >> 2 & 7);
+	return nes->chrPages[ad >> 10][ad & 0x3FF] >> ((v >> 4 & 4) | (v & 2)) & 3;
+}
+
+static inline int tileEva(const struct OneBus* s, int attribute) {
+	return attribute | ((s->r20[1] & 2) ? (s->r41[6] & 1) << 2 : (s->r20[8] & 8) >> 1);
+}
+
 // A whole line again, from where it started: 16-colour tiles and sprites, 16-pixel-wide sprites, the
 // extended modes' banks and the 12-bit colours
 static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
@@ -560,9 +570,7 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 		for (int t = 0; t < 33; t++) {
 			uint16_t nt = 0x2000 | (v & 0xFFF);
 			uint8_t tile = nes->chrPages[nt >> 10][nt & 0x3FF];
-			uint16_t ad = 0x23C0 | (v & 0x0C00) | (v >> 4 & 0x38) | (v >> 2 & 7);
-			int attr = nes->chrPages[ad >> 10][ad & 0x3FF] >> ((v >> 4 & 4) | (v & 2)) & 3;
-			int eva = attr | ((s->r20[1] & 2) ? (s->r41[6] & 1) << 2 : (s->r20[8] & 8) >> 1);
+			int attr = tileAttribute(nes, v), eva = tileEva(s, attr);
 			uint16_t a = (ppu->bgTable ? 0x1000 : 0) | tile << 4 | fineY;
 			uint8_t p0 = vtFetch(nes, s, a, false, bgFour, bgExt, eva), p1 = vtFetch(nes, s, a + 8, false, bgFour, bgExt, eva);
 			uint8_t p2 = bgFour ? vtFetch(nes, s, a, true, true, bgExt, eva) : 0;
@@ -1632,9 +1640,18 @@ static int onebusIrqQuietDots(struct NES* nes) {
 	return quiet > 0 ? quiet : 0;
 }
 
+// Whether the PPU's sprite 0 test may need the tiles of vtLine() on a line: 16-colour or in extended
+// banks, and sprite 0 on it (its patterns fetched the line before) with no hit yet
+static bool zeroLine(const struct NES* nes, const struct OneBus* s, int line) {
+	const struct Ppu* ppu = &nes->ppu;
+	return (s->r20[0] & 0x1E) && !extended(nes, s) && line < 240 && !ppu->hit && line >= ppu->oam[0] &&
+		line <= ppu->oam[0] + (ppu->tall ? 16 : 8);
+}
+
 static void onebusScanline(struct NES* nes, int line) {
 	struct OneBus* s = OB;
 	bool shown = nes->ppu.showBg || nes->ppu.showSprites;
+	nes->ppuReadHook = s->chrSwap || zeroLine(nes, s, line);
 	// The LCD's frame signal, at the end of each whole frame it has sent
 	if (line == 0) {
 		nes->frameNmi = vt369Lcd(nes) && (s->r2050 & 1);
@@ -1757,7 +1774,20 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 }
 
 // The pattern data with $411E's bits swapped, from a VT32's flash
+// The pattern data as a VT32 swaps it, or on sprite 0's lines the tiles vtLine() draws, for the PPU's hit:
+// a 16-colour background pixel counts by any of its planes, a sprite's by its first two (as in MAME)
 static uint8_t onebusPpuRead(struct NES* nes, uint16_t address) {
+	const struct OneBus* s = OB;
+	const struct Ppu* ppu = &nes->ppu;
+	if (address < 0x2000 && (ppu->showBg || ppu->showSprites) && zeroLine(nes, s, ppu->scanline)) {
+		uint8_t const mode = s->r20[0];
+		if (ppu->spriteFetch) {
+			return vtFetch(nes, s, address, false, mode & 4, mode & 8, ppu->oam[2] >> 2 & 7);
+		}
+		int const eva = tileEva(s, tileAttribute(nes, ppu->v));
+		uint8_t const low = vtFetch(nes, s, address, false, mode & 2, mode & 0x10, eva);
+		return mode & 2 ? low | vtFetch(nes, s, address, true, true, mode & 0x10, eva) : low;
+	}
 	uint8_t value = nes->chrPages[address >> 10 & 15][address & 0x3FF];
 	return address < 0x2000 && !chrRam(nes, OB) ? swapped(value) : value;
 }
@@ -1806,7 +1836,7 @@ static int32_t vt369AudioSum(struct NES* nes, uint64_t first, uint64_t last, flo
 // A VT369, with its sound CPU
 const struct Board boardVt369 = {
 	.name = "OneBus", .oamAttributeBits = true, .reset = onebusReset, .write = onebusWrite, .read = onebusRead, .sync = onebusSync, .loaded = onebusLoaded,
-	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister,
+	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister, .ppuRead = onebusPpuRead,
 	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
 	.cpuCycles = vt369Cycles, .cpuQuiet = vt369Quiet, .audioSum = vt369AudioSum, .screen = vt369Screen,
 	.batteryRam = vt369BatteryRam, .stateSize = sizeof(struct OneBus),
