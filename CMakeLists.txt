@@ -16,6 +16,7 @@ set(CORE_SOURCES
 	src/boards/basic.c
 	src/boards/discrete.c
 	src/boards/fds.c
+	src/boards/homebrew.c
 	src/boards/jy.c
 	src/boards/onebus.c
 	src/boards/vtsound.c

@@ -484,3 +484,134 @@ const struct Board board8237 = {
 	.name = "UNL-8237", .reset = m215Reset, .write = m215Write, .writesFollowPpu = fkWritesFollowPpu, .read = m215Read, .ppuBus = mmc3PpuBus, .busA12 = true,
 	.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3), .data = &m215,
 };
+
+// HP10xx/HP20xx (260, BMC-HPxx): FK23C's predecessor, from its NESdev Wiki page. $5000 picks the mode
+// (MMC3 with 128 or 256 KB of PRG and of CHR, NROM-128, NROM-256 or CNROM) and locks the $5xxx
+// registers, $5001 and $5002 the 16 KB PRG and 8 KB CHR bases, and $5000 reads the DIP switches; in
+// the NROM and CNROM modes a latch at $8000-$FFFF picks the inner CHR bank and the mirroring
+#define HP STATE(Mmc3)->extra
+
+static void m260Prg(struct NES* nes, uint16_t address, int bank) {
+	int const mode = HP[0] & 7, base = HP[1] & 0x3F;
+	if (mode < 4) {
+		int const mask = (mode & 2) ? 0x0F : 0x1F;
+		prg8(nes, address, (bank & mask) | ((base << 1) & ~mask));
+	} else if (mode == 4) {
+		prg16(nes, address & 0xC000, base);
+	} else {
+		prg32(nes, base >> 1);
+	}
+}
+
+static void m260Chr(struct NES* nes, uint16_t address, int bank) {
+	int const mode = HP[0] & 7, base = HP[2] & 0x7F;
+	if (mode < 4) {
+		int const mask = (mode & 1) ? 0x7F : 0xFF;
+		chr1(nes, address, (bank & mask) | ((base << 3) & ~mask));
+	} else {
+		int const mask = mode == 7 ? 3 : mode == 6 ? 1 : 0;
+		nesMapChr(nes, address, 0x400, (((HP[3] & mask) | (base & ~mask)) << 3) | (address >> 10));
+	}
+}
+
+static void m260Mirror(struct NES* nes) {
+	bool const horizontal = (HP[0] & 7) < 4 ? STATE(Mmc3)->mirroring & 1 : HP[3] >> 2 & 1;
+	nesSetMirroring(nes, horizontal ? MIRROR_HORIZONTAL : MIRROR_VERTICAL);
+}
+
+static uint8_t m260Read(struct NES* nes, uint16_t address) {
+	(void) address;
+	nes->hasJumper = true;
+	return (uint8_t) ((nes->cpu.openBus & 0xFC) | (jumperSetting(nes) & 3));
+}
+
+static void m260Write(struct NES* nes, uint16_t address, uint8_t value) {
+	if ((address & 0xF000) == 0x5000) {
+		if (!(HP[0] & 0x80) && (address & 3) < 3) {
+			HP[address & 3] = value;
+			mmc3Sync(nes);
+		}
+		return;
+	}
+	if (address >= 0x8000) {
+		HP[3] = value;
+		mmc3Write(nes, address, value);
+		mmc3Sync(nes);
+	}
+}
+
+static void m260Reset(struct NES* nes, bool hard) {
+	memset(HP, 0, 4);
+	nes->readHooks |= 1 << 5;
+	mmc3Reset(nes, hard);
+}
+
+static const struct Mmc3Variant m260 = { m260Prg, m260Chr, m260Mirror, NULL };
+
+const struct Board board260 = {
+	.name = "BMC-HPxx", .reset = m260Reset, .write = m260Write, .read = m260Read, .ppuBus = mmc3PpuBus, .busA12 = true,
+	.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3), .data = &m260,
+};
+
+// Mapper 412 (Henggedianzi MMC3 + NROM multicarts), from its NESdev Wiki page: an MMC3 clone with
+// three registers at $6000-$7FFF, reached while MMC3's work RAM is enabled. $6002 bit 1 switches to
+// NROM banking (bits 4-7 a 32 KB bank, bit 3 the 16 KB half in NROM-128, bit 2 NROM-256) with $6000
+// bits 2-7 the 8 KB CHR bank; in MMC3 banking $6001 can replace PRG A17/A18 and CHR A17 with its own
+// bits, adds CHR A18, and bit 0 locks it
+#define HG STATE(Mmc3)->extra
+
+static void m412Prg(struct NES* nes, uint16_t address, int bank) {
+	uint8_t const mode = HG[1], nrom = HG[2];
+	if (nrom & 2) {
+		if (nrom & 4) {
+			prg32(nes, nrom >> 4);
+		} else {
+			prg16(nes, address & 0xC000, (nrom >> 4) << 1 | (nrom >> 3 & 1));
+		}
+		return;
+	}
+	if (mode & 0x10) {
+		bank = (bank & ~0x10) | (mode >> 2 & 0x10);
+	}
+	if (mode & 0x02) {
+		bank = (bank & ~0x20) | (mode << 3 & 0x20);
+	}
+	prg8(nes, address, bank & 0x3F);
+}
+
+static void m412Chr(struct NES* nes, uint16_t address, int bank) {
+	uint8_t const mode = HG[1];
+	if (HG[2] & 2) {
+		nesMapChr(nes, address, 0x400, (HG[0] >> 2) << 3 | (address >> 10));
+		return;
+	}
+	if (mode & 0x20) {
+		bank = (bank & 0x7F) | (mode & 0x80);
+	}
+	chr1(nes, address, (bank & 0xFF) | (mode & 8) << 5);
+}
+
+static void m412Write(struct NES* nes, uint16_t address, uint8_t value) {
+	if (address >= 0x6000 && address < 0x8000) {
+		uint8_t const ram = STATE(Mmc3)->wramControl;
+		int const reg = address & 3;
+		if ((ram & 0x80) && !(ram & 0x40) && reg < 3 && !(reg == 1 && (HG[1] & 1))) {
+			HG[reg] = value;
+			mmc3Sync(nes);
+		}
+		return;
+	}
+	mmc3Write(nes, address, value);
+}
+
+static void m412Reset(struct NES* nes, bool hard) {
+	memset(HG, 0, 3);
+	mmc3Reset(nes, hard);
+}
+
+static const struct Mmc3Variant m412 = { m412Prg, m412Chr, NULL, NULL };
+
+const struct Board board412 = {
+	.name = "Mapper 412", .reset = m412Reset, .write = m412Write, .ppuBus = mmc3PpuBus, .busA12 = true,
+	.irqQuietDots = mmc3IrqQuietDots, .sync = mmc3Sync, .loaded = mmc3Loaded, .stateSize = sizeof(struct Mmc3), .data = &m412,
+};

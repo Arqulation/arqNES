@@ -122,6 +122,20 @@ const struct Board* boardFind(const struct Cart* cart) {
 		return &boardNamco108;
 	case 210:
 		return &boardNamco175;
+	case 31:
+		return &board31;
+	case 218:
+		return &board218;
+	case 260:
+		return &board260;
+	case 314:
+		return &board314;
+	case 399:
+		return &board399;
+	case 284:
+		return &boardDrip;
+	case 412:
+		return &board412;
 	default: {
 		const struct Board* board = discreteFind(mapper, submapper);
 		return board ? board : fceuFind(mapper);
