@@ -407,10 +407,10 @@ DualSystem's frame), it was written again from behaviour notes, kept in `docs/no
 old code at hand.
 
 The APU's frame counter, DMC, registers and controller ports, both DMAs and the CPU's cycle were
-written again after 1.8, to no longer follow TriCNES. One AI session took notes from hardware
-sources (`docs/notes/`), another read the old code and described only what the rest of arqNES expects,
-and those that wrote the new code had these two and not the old code. One more compared new and old
-and found nothing carried over but what the hardware or arqNES itself dictates. The new code hasn't
+written again after 1.8, to no longer follow TriCNES. Notes were first taken from hardware sources
+(`docs/notes/`); separately, the old code was read and only what the rest of arqNES expects of it was
+described; the new code was written from these two, without the old code at hand. A last pass compared
+new and old and found nothing carried over but what the hardware or arqNES itself dictates. The new code hasn't
 been compared with TriCNES's own.
 
 Test ROMs: AccuracyCoin, blargg's NES tests and the nes-test-roms collection.
