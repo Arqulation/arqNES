@@ -19,6 +19,7 @@ set(CORE_SOURCES
 	src/boards/homebrew.c
 	src/boards/jy.c
 	src/boards/onebus.c
+	src/boards/rainbow.c
 	src/boards/vtsound.c
 	src/boards/list.c
 	src/boards/mmc3.c

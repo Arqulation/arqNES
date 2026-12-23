@@ -115,6 +115,9 @@ BOARD(board314);
 BOARD(board399);
 BOARD(boardDrip);
 
+// rainbow.c
+BOARD(boardRainbow);
+
 // sachen.c
 BOARD(boardS8259);
 BOARD(boardSachenLatch);

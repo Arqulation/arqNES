@@ -443,6 +443,10 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		uint32_t need = (h[13] & 0x0F) != 10 ? 0x3000 : h[13] >> 4 == 10 ? 0x8000 : 0x7000;
 		cart->wramSize = cart->wramSize < need ? need : cart->wramSize;
 	}
+	// Rainbow (682) keeps its 8 KB of FPGA RAM, which both the CPU and the PPU reach, after the work RAM
+	if (cart->mapper == 682) {
+		cart->wramSize += 0x2000;
+	}
 	// Kaiser's KS-7030 reads its 128 KB of PRG ROM by address, not through pages
 	if (cart->mapper == 347 && cart->prgSize < 0x20000) {
 		cart->prgSize = 0x20000;

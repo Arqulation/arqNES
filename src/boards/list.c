@@ -134,6 +134,8 @@ const struct Board* boardFind(const struct Cart* cart) {
 		return &board399;
 	case 284:
 		return &boardDrip;
+	case 682:
+		return &boardRainbow;
 	case 412:
 		return &board412;
 	default: {
