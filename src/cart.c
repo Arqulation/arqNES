@@ -519,9 +519,15 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		cartFree(nes);
 		return false;
 	}
-	// Battery RAM no game has written yet isn't cleared: games check it and start a fresh save
+	// Battery RAM no game has written yet holds what static RAM powers up with: neither all 0s nor all
+	// 1s, but runs of each. Games check it and start a fresh save, and some of those checks pass by
+	// accident on a uniform fill: a blank-or-not test reads all 1s as a save, a plain sum reads all 0s
+	// as one. Alternating 128-byte blocks of $00 and $FF fail both kinds, as a real cold chip does.
 	if (cart->battery) {
-		memset(cart->wram, 0xFF, cart->batterySize < cart->wramSize ? cart->batterySize : cart->wramSize);
+		uint32_t const n = cart->batterySize < cart->wramSize ? cart->batterySize : cart->wramSize;
+		for (uint32_t i = 0; i < n; i++) {
+			cart->wram[i] = i & 0x80 ? 0xFF : 0x00;
+		}
 	}
 
 	cart->prgCrc = crc32(0, cart->prg, cart->prgSize);
