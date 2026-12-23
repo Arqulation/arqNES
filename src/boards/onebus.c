@@ -1466,12 +1466,13 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 		from = (uint16_t) (page << 8 | s->dmaLow);
 	}
 	bool vram = s->dma & 1;
+	// The $2006 writes before it may still be on their way to v
+	nesPpuSync(nes);
 	if (vram && nes->region == REGION_NTSC && !vt09(nes) && (ppu->v & 0x3F00) == 0x3F00 && !(s->r20[1] & 0x80)) {
 		length--;
 		from++;
 	}
 	bool ext = extended(nes, s);
-	nesPpuSync(nes);
 	for (int i = 0; i < length; i++) {
 		nes->cpu.addressBus = (uint16_t) (from + i);
 		uint8_t value = busRead(nes, nes->cpu.addressBus);
