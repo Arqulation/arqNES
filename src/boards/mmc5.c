@@ -361,7 +361,13 @@ static void mmc5Scanline(struct NES* nes, int line) {
 	m->fetchCount = 2;
 	m->fetchLine = line < 240 ? line : -1;
 	if (line >= 240) {
-		m->inFrame = false;
+		// Leaving the frame acknowledges the scanline IRQ too (NESdev's MMC5 page): a compare that
+		// matched while IRQs were off doesn't fire when a game enables them in vertical blank
+		if (m->inFrame) {
+			m->inFrame = false;
+			m->irqPending = false;
+			mmc5Irq(nes);
+		}
 		return;
 	}
 	if (!m->inFrame) {
