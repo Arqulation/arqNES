@@ -73,6 +73,8 @@ taken from either.
 - arqNES draws a line again once the PPU has finished it, from the scroll and registers at its start;
   the PPU's own pass still makes the fetches and sprite 0 hits. On sprite 0's lines its fetches read
   the 16-colour and extended-bank tiles (through the read hook), or a title waiting on the hit hangs.
+  A 16-colour pixel of either counts by any of its four planes: a game waits for a hit from a sprite
+  drawn in the last two alone. MAME counts a sprite's first two.
 - 12-bit colours to RGB from NewRisingSun's measurements of the chip (as in MAME's VT03 palette).
 
 ## DMA
@@ -290,6 +292,8 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 
 - $4106 bit 1 maps all four name tables to the page in bit 0 for reads only; writes still go to
   vertical (bit 0 clear) or horizontal mirroring.
+  In the MMC1 mode they go to the page: a game that uses the MMC1's one-page mirroring fills its
+  screen through it.
 
 ## RAM on the bus
 

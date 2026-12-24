@@ -996,10 +996,14 @@ static void onebusSync(struct NES* nes) {
 	}
 }
 
-// One-page mode is for reads: name table writes still follow $4106 bit 0's mirroring
+// One-page mode is for reads: name table writes still follow $4106 bit 0's mirroring, except in the
+// MMC1 mode, whose one-page mirroring is the MMC1's
 static void nametableWrite(struct NES* nes, uint16_t v, uint8_t value) {
 	struct OneBus* s = OB;
 	int page = s->r41[6] & 1 ? v >> 11 & 1 : v >> 10 & 1;
+	if ((s->r41[6] & 2) && mapperMode(nes) == 1) {
+		page = s->r41[6] & 1;
+	}
 	nes->ppu.ntRam[page << 10 | (v & 0x3FF)] = value;
 }
 
@@ -1908,14 +1912,16 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 
 // The pattern data with $411E's bits swapped, from a VT32's flash
 // The pattern data as a VT32 swaps it, or on sprite 0's lines the tiles vtLine() draws, for the PPU's hit:
-// a 16-colour background pixel counts by any of its planes, a sprite's by its first two (as in MAME)
+// a 16-colour pixel counts by any of its planes
 static uint8_t onebusPpuRead(struct NES* nes, uint16_t address) {
 	const struct OneBus* s = OB;
 	const struct Ppu* ppu = &nes->ppu;
 	if (address < 0x2000 && (ppu->showBg || ppu->showSprites) && zeroLine(nes, s, ppu->scanline)) {
 		uint8_t const mode = s->r20[0];
 		if (ppu->spriteFetch) {
-			return vtFetch(nes, s, address, false, mode & 4, mode & 8, ppu->oam[2] >> 2 & 7);
+			int const eva = ppu->oam[2] >> 2 & 7;
+			uint8_t const low = vtFetch(nes, s, address, false, mode & 4, mode & 8, eva);
+			return mode & 4 ? low | vtFetch(nes, s, address, true, true, mode & 8, eva) : low;
 		}
 		int const eva = tileEva(s, tileAttribute(nes, ppu->v));
 		uint8_t const low = vtFetch(nes, s, address, false, mode & 2, mode & 0x10, eva);
