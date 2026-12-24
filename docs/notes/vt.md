@@ -48,10 +48,13 @@ taken from either.
 ## Timer IRQ
 
 - $4101 latch, $4102 reload and start, $4103 disable (and acknowledge), $4104 enable.
-- $410B bit 7 clocks it from PPU A12 (0) or horizontal sync (1). MAME counts it once a line, as each
-  of lines 0-223 ends, with rendering off too: it decrements and, once below zero with the IRQ enabled
-  and the picture shown, holds the CPU's IRQ until $4103. arqNES counts at dot 0 of lines 1-224 and
-  tells the CPU how long the IRQ stays quiet, so a game waiting mid-frame takes it on its line.
+- It works as the MMC3's does: a write to the latch doesn't stop it, and a line after it runs out it
+  starts over from the latch as it is then. Unmodified MMC3 games on these consoles need that, and
+  lines 224-239 counted, for a second split. MAME stops it at a latch write and at line 224.
+- $410B bit 7 clocks it from PPU A12 (0) or horizontal sync (1). arqNES counts either at dot 0 of lines
+  1-240, with rendering off too (the IRQ then stays off), and tells the CPU how long the IRQ stays
+  quiet, so a game waiting mid-frame takes it on its line. An MMC3 would also count the line before the
+  picture; V.R. Technology's own demo splits cleanly without it, and some VT09 menus with it.
 
 ## VT03 graphics
 

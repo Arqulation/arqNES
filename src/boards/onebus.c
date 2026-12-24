@@ -1000,9 +1000,6 @@ static void timerWrite(struct NES* nes, int reg, uint8_t value) {
 	struct OneBus* s = OB;
 	s->r41[reg] = value;
 	switch (reg) {
-	case 1:
-		s->running = false;
-		break;
 	case 2:
 		s->timer = s->r41[1];
 		s->running = true;
@@ -1737,7 +1734,7 @@ static uint8_t onebusRegisterRead(struct NES* nes, uint16_t address) {
 	return s->r20[register20(nes, address)];
 }
 
-// The timer counts at dot 0 of lines 1-224, as each of lines 0-223 ends
+// The timer counts at dot 0 of lines 1-240, as each of lines 0-239 ends; past 0 it starts over from $4101
 static int onebusIrqQuietDots(struct NES* nes) {
 	struct OneBus* s = OB;
 	if (!s->running || !s->irqOn || (nes->cpu.irqLine & IRQ_MAPPER)) {
@@ -1746,12 +1743,12 @@ static int onebusIrqQuietDots(struct NES* nes) {
 	int const line = nes->ppu.scanline, dot = nes->ppu.dot;
 	int const pre = nes->region == REGION_NTSC ? 261 : 311;
 	int first = line + 1, toFirst = 341 - dot;
-	if (line >= 0xE0) {
+	if (line >= 0xF0) {
 		first = 1;
 		toFirst += (pre - line + 1) * 341;
 	}
-	int target = first + (s->timer >= 0 ? s->timer : 0);
-	target = target <= 0xE0 ? target : 0xE1;
+	int target = first + (s->timer >= 0 ? s->timer : s->r41[1]);
+	target = target <= 0xF0 ? target : 0xF1;
 	int const quiet = toFirst + (target - first) * 341 - 2;
 	return quiet > 0 ? quiet : 0;
 }
@@ -1772,8 +1769,11 @@ static void onebusScanline(struct NES* nes, int line) {
 	if (line == 0) {
 		nes->frameNmi = vt369Lcd(nes) && (s->r2050 & 1);
 	}
-	if (s->running && line >= 1 && line <= 0xE0 && --s->timer < 0 && s->irqOn && shown) {
-		nesSetIrq(nes, IRQ_MAPPER, true);
+	if (s->running && line >= 1 && line <= 0xF0) {
+		s->timer = (int16_t) ((s->timer < 0 ? s->r41[1] : s->timer) - 1);
+		if (s->timer < 0 && s->irqOn && shown) {
+			nesSetIrq(nes, IRQ_MAPPER, true);
+		}
 	}
 	if (line > 0 && s->lineAt == line - 1) {
 		if (extended(nes, s)) {
