@@ -363,12 +363,31 @@ static struct {
 	int32_t levels[SETTLE_MAX][2];
 } settle;
 
+// The console's output filters (NESdev wiki, APU Mixer): a first-order high-pass at 90 Hz and a
+// first-order low-pass at 14 kHz, as one-pole filters at the output rate. They run in 1/256ths of a
+// level, so a decay rounds down to nothing: no leftover offset where the sound sits still.
+enum { FILTER_FRAC = 8, COEF_ONE = 1 << 16 };
+static struct {
+	int rate;
+	int32_t hp, lp;
+} coef;
+
+static inline void filterCoefs(int rate) {
+	if (coef.rate != rate) {
+		double const pi = 3.14159265358979323846;
+		coef.hp = (int32_t) lrint(exp(-2.0 * pi * 90.0 / rate) * COEF_ONE);
+		coef.lp = (int32_t) lrint((1.0 - exp(-2.0 * pi * 14000.0 / rate)) * COEF_ONE);
+		coef.rate = rate;
+	}
+}
+
+// hpPrev is the last input level; hpOut and lpOut are in 1/256ths
 static inline int16_t filter(int32_t* hpPrev, int32_t* hpOut, int32_t* lpOut, int32_t in) {
-	// The console's filters: high-pass at about 37 Hz, low-pass at about 14 kHz
-	*hpOut = *hpOut + in - *hpPrev - (*hpOut >> 8);
+	int32_t const step = (in - *hpPrev) * (1 << FILTER_FRAC);
+	*hpOut = (int32_t) (((int64_t) (*hpOut + step) * coef.hp) >> 16);
 	*hpPrev = in;
-	*lpOut += ((*hpOut - *lpOut) * 3) >> 2;
-	int32_t s = *lpOut;
+	*lpOut += (int32_t) (((int64_t) (*hpOut - *lpOut) * coef.lp) >> 16);
+	int32_t s = (*lpOut + (1 << (FILTER_FRAC - 1))) >> FILTER_FRAC;
 	return (int16_t) (s > 32767 ? 32767 : s < -32768 ? -32768 : s);
 }
 
@@ -378,6 +397,7 @@ static inline void emitSample(struct NES* nes, int32_t left, int32_t right, bool
 	if (nes->hpPrev == FILTER_SETTLE) {
 		settleSample(nes, left, right, stereo);
 	} else if (nes->audioCount + 2 <= nes->audioCapacity) {
+		filterCoefs(nes->sampleRate);
 		int16_t l = filter(&nes->hpPrev, &nes->hpOut, &nes->lpOut, left);
 		struct Mixer* m = &nes->mixer;
 		nes->audioOut[nes->audioCount++] = l;
@@ -462,8 +482,8 @@ static void settleFilters(struct NES* nes, bool stereo) {
 	nes->hpPrev = (int32_t) (left / n);
 	nes->mixer.hpPrev = stereo ? (int32_t) (right / n) : nes->hpPrev;
 	// The low-pass already where the first sample takes the high-pass
-	nes->lpOut = settle.levels[0][0] - nes->hpPrev;
-	nes->mixer.lpOut = stereo ? settle.levels[0][1] - nes->mixer.hpPrev : nes->lpOut;
+	nes->lpOut = (settle.levels[0][0] - nes->hpPrev) * (1 << FILTER_FRAC);
+	nes->mixer.lpOut = stereo ? (settle.levels[0][1] - nes->mixer.hpPrev) * (1 << FILTER_FRAC) : nes->lpOut;
 	settle.count = 0;
 	for (uint32_t i = 0; i < n; i++) {
 		emitSample(nes, settle.levels[i][0], settle.levels[i][1], stereo);
