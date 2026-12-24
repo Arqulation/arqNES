@@ -115,6 +115,22 @@ static bool unscramble(const char* set, uint8_t* prg, uint32_t prgSize, uint8_t*
 	return true;
 }
 
+// Stands in for a protection chip nobody has dumped: 256 bytes of code its console's menu copies to $0701
+// and calls. Written for arqNES from what the calls need; nothing in it is the chip's
+static const uint8_t standIn[256] = {
+	// $0706: the answer to A, left at $0700
+	[0x05] = 0xA2, 0x02, 0xDD, 0x21, 0x07, 0xF0, 0x03, 0xCA, 0x10, 0xF8, 0xBD, 0x24, 0x07, 0x8D, 0x00, 0x07, 0x60,
+	// The three questions and answers: $410B (MMC1 mode, 128 KB), $201A (its 16 KB of patterns at $20000)
+	// and $412D
+	[0x20] = 0x2D, 0xD2, 0x77, 0xA2, 0x85, 0xCC,
+	// $072B and $0743: $4016 written and read. $072F: a command with no answer
+	[0x2A] = 0x8D, 0x16, 0x40, 0x60, 0x60,
+	[0x42] = 0xAD, 0x16, 0x40, 0x60,
+	// $07D9: the answer
+	[0xD8] = 0xAD, 0x00, 0x07, 0x60,
+};
+static const struct ArcadeChip builtInChips[] = { { .crc = 0x2E947780, .data = standIn, .size = sizeof(standIn) } };
+
 #include "arcade-sets.inc"
 #include "vt-sets.inc"
 
@@ -220,6 +236,7 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 		const struct ArcadePiece* p = &pieces[set->first + i];
 		const struct ArcadeChip* chip = findChip(chips, count, p->crc);
 		chip = chip ? chip : findChip(parent, parentCount, p->crc);
+		chip = chip ? chip : findChip(builtInChips, 1, p->crc);
 		chip = chip ? chip : otherSetChip(p->crc, set, setChips);
 		if (!chip || p->from + p->size > chip->size) {
 			free(image);

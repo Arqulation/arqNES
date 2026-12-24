@@ -43,13 +43,13 @@ def variant(machine):
             2 if vt369.group(4) else 1)
         return next((0, False, s, 10, bank) for k, s in swap.items() if k in t)
     # The chips with $4FFx registers: a VT369's video without its internal ROM, swapping other opcode bits
-    # (4: port $4139's bit 1 on A24 under a 16 MB window; 8: a serial ROM on port $4139)
-    ffx = re.fullmatch(r'vt4ffx(_vibesswap|_gbox2020|_s10swap|_rsps300swap)?_(8mb|16mb|32mb|h12p1000)(_goretrop)?', machine)
+    # (4: port $4139's bit 1 on A24 under a 16 MB window; 8: a serial ROM on port $4139; 11: 8 with a 24C02)
+    ffx = re.fullmatch(r'vt4ffx(_vibesswap|_gbox2020|_s10swap|_rsps300swap)?_(1mb|8mb|16mb|32mb|h12p1000)(_goretrop|_rbbrite)?', machine)
     if ffx:
         swap = { 'VT4FFX_SOC_NOSWAP(': 'OPCODE_SWAP_NONE', 'VT4FFX_SOC_VIBESSWAP(': 'OPCODE_SWAP_4_5',
             'VT4FFX_SOC_GBOX2020(': 'OPCODE_SWAP_6_7_1_2', 'VT4FFX_SOC_S10SWAP(': 'OPCODE_SWAP_4_5_1_2',
             'VT4FFX_SOC_RSPS300SWAP(': 'OPCODE_SWAP_6_7' }
-        return next((0, False, s, 10, 4 if ffx.group(2) == 'h12p1000' else 8 if ffx.group(3) else 0) for k, s in swap.items() if k in t)
+        return next((0, False, s, 10, 4 if ffx.group(2) == 'h12p1000' else { '_goretrop': 8, '_rbbrite': 11 }.get(ffx.group(3), 0)) for k, s in swap.items() if k in t)
     # A VT369 MAME has as its own chip type, only storing $411C
     if machine == 'vt369_unk_16mb':
         return (0, False, 'OPCODE_SWAP_NONE', 10, 0)
@@ -91,6 +91,8 @@ for m in re.finditer(r'ROM_START\(\s*(\w+)\s*\)(.*?)ROM_END', src, re.S):
 # 8-pin chip its menu reads as the other's, the same routine for the same entries
 internals.update({ 'gtct885': 0xDA5850F0, 'rd5_240': 0xDA5850F0 })
 serials['rd5_240'] = serials['gtct885']
+# and one whose chip nobody has dumped: arcade.c's own stand-in
+serials['rbbrite'] = 0x2E947780
 sets = []
 # Sets with their own controls, by MAME's driver class: the wireless sensors, pinball, mahjong panel
 classes = { 'nes_vt_wldsoctv_state': 'ARCADE_SENSOR', 'nes_vt_waixing_alt_sporzpp_state': 'ARCADE_SENSOR',
@@ -131,8 +133,8 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+
         'vt36x_gtct885_state', 'vt4ffx_goretrop_state'):
         continue
     # A serial ROM board needs the ROM's dump
-    serial = serials.get(name) if console == 10 and lines in (7, 8, 9) else None
-    if console == 10 and lines in (7, 8, 9) and serial is None:
+    serial = serials.get(name) if console == 10 and lines in (7, 8, 9, 11) else None
+    if console == 10 and lines in (7, 8, 9, 11) and serial is None:
         continue
     # The byte of the serial ROM's dump its reads start from
     start = int(re.search(r'set_read_start_byte\((\d+)\)', machineText(machine)).group(1)) if 'set_read_start_byte(' in machineText(machine) else 0

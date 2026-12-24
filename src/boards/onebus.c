@@ -164,17 +164,19 @@ static int vt369Bank(const struct NES* nes) {
 	}
 	int board = nes->cart.header[13] >> 4;
 	// The fourth protection chip's board also has A24 on $410F bit 5
-	return board <= 4 ? board : board == 8 ? 5 : 0;
+	return board <= 4 ? board : board == 8 ? 5 : board == 11 ? 7 : 0;
 }
 
 static int vt369Protection(const struct NES* nes) {
 	int board = vt369(nes) ? nes->cart.header[13] >> 4 : 0;
-	return board >= 5 && board <= 8 ? board - 4 : board == 9 ? 3 : board == 10 ? 2 : 0;
+	return board >= 5 && board <= 8 ? board - 4 : board == 9 ? 3 : board == 10 ? 2 : board == 11 ? 4 : 0;
 }
 
-// 10: the protection chip as 6, and a 24C04 EEPROM on $4152 (bit 2 SCL, bit 3 SDA) and $4153 (bit 3)
+// 10: the protection chip as 6, and a 24C04 EEPROM on $4152 (bit 2 SCL, bit 3 SDA) and $4153 (bit 3).
+// 11: the serial ROM as 8, a 24C02 on $410F (bit 5 SCL) and port $4139 (bit 0 SDA)
 static bool vt369Eeprom(const struct NES* nes) {
-	return vt369(nes) && nes->cart.header[13] >> 4 == 10;
+	int board = nes->cart.header[13] >> 4;
+	return vt369(nes) && (board == 10 || board == 11);
 }
 
 enum { EE_IDLE, EE_DEVICE, EE_ADDRESS, EE_WRITE, EE_READ, EE_ACK, EE_ACK_IN };
@@ -1090,8 +1092,10 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 		if (vt369Lcd(nes) && (address == 0x4147 || address == 0x414B || address == 0x41EB)) {
 			lcdPins(s, address, old);
 		}
-		if (address == 0x4152 && vt369Eeprom(nes)) {
+		if (address == 0x4152 && s->bank != 7 && vt369Eeprom(nes)) {
 			eepromPins(nes, value & 4, value & 8);
+		} else if (s->bank == 7 && (address == 0x410F || address == 0x4138 || address == 0x4139)) {
+			eepromPins(nes, s->r41x[0x0F] & 0x20, !(s->r41x[0x38] & 1) || (s->r41x[0x39] & 1));
 		}
 		if (address == 0x4152 && s->protection == 1) {
 			chipPins(s, value & 1, value & 2);
@@ -1638,7 +1642,7 @@ static uint8_t vt369Read(struct NES* nes, uint16_t address) {
 		return portRead((uint8_t) (lcdData(s) | 0xE0), s->r41x[0x4F], s->r41x[0x4C]);
 	}
 	if ((address == 0x4138 || address == 0x4139) && (s->bank == 4 || s->protection == 4)) {
-		uint8_t in = s->protection == 4 ? (s->chip.out ? 0x08 : 0) : 0xFF;
+		uint8_t in = s->protection == 4 ? (s->chip.out ? 0x08 : 0) | (s->bank == 7 && s->ee.out) : 0xFF;
 		return address == 0x4138 ? s->r41x[0x38] : portRead(in, s->r41x[0x39], s->r41x[0x38]);
 	}
 	if (address >= 0x4130 && address <= 0x413D) {
@@ -1652,7 +1656,7 @@ static uint8_t vt369Read(struct NES* nes, uint16_t address) {
 	case 0x414A: case 0x414B: case 0x4152: case 0x4153: {
 		// The ports: what the chip on them drives, else high
 		uint8_t in = 0xFF;
-		if (vt369Eeprom(nes) && address == 0x4153) {
+		if (vt369Eeprom(nes) && s->bank != 7 && address == 0x4153) {
 			in = s->ee.out ? 0xFF : 0xF7;
 		} else if ((s->protection == 1 || s->protection == 3) && address == 0x4153) {
 			in = s->chip.out ? (s->protection == 1 ? 0x02 : 0x20) : 0;

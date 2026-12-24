@@ -438,9 +438,9 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 	cart->wramSize = (cart->wramSize + 0xFFF) & ~0xFFFu;
 	// A VT09, VT32 or VT369 one-chip NES (NES 2.0's extended console types 8-10) keeps its second 2 KB of
 	// CPU RAM after the work RAM's 8 KB; a VT369 its sound RAM, internal ROM, extended palette, OAM's
-	// second half and its sound CPU's RAM after that, and a board's EEPROM (byte 13's high nibble 10) last
+	// second half and its sound CPU's RAM after that, and a board's EEPROM (byte 13's high nibble 10 or 11) last
 	if (cart->mapper == 256 && nes2 && (h[7] & 3) == 3 && (h[13] & 0x0F) >= 8 && (h[13] & 0x0F) <= 10) {
-		uint32_t need = (h[13] & 0x0F) != 10 ? 0x3000 : h[13] >> 4 == 10 ? 0x8000 : 0x7000;
+		uint32_t need = (h[13] & 0x0F) != 10 ? 0x3000 : (h[13] >> 4 | 1) == 11 ? 0x8000 : 0x7000;
 		cart->wramSize = cart->wramSize < need ? need : cart->wramSize;
 	}
 	// Rainbow (682) keeps its 8 KB of FPGA RAM, which both the CPU and the PPU reach, after the work RAM
