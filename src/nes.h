@@ -528,9 +528,8 @@ struct NES {
 	bool prgWritable[16];
 	uint16_t readHooks;
 	// A VT09 or later one-chip NES: 4 KB of CPU RAM, $0800-$0FFF kept after the work RAM's 8 KB. A VT369
-	// reads its internal ROM at $1000-$1FFF, a copy kept 4 KB further on; a VT32 has 8 KB of RAM, its
-	// $1000-$1FFF there too
-	bool ram4k, internalRom, ram8k;
+	// reads its internal ROM at $1000-$1FFF, a copy kept 4 KB further on. (unused keeps older states' layout)
+	bool ram4k, internalRom, unused;
 	// A board's frame signal on the NMI line at each vertical blank, whatever $2000 bit 7 says
 	bool frameNmi;
 	// A VT32's opcode key, and the one the next jump or BRK takes on
@@ -700,7 +699,7 @@ uint8_t inputBits(struct NES*, int port);
 // The CPU RAM byte at address ($0000-$1FFF)
 static inline uint8_t* nesRam(struct NES* nes, uint16_t address) {
 	if (nes->ram4k) {
-		if ((nes->internalRom || nes->ram8k) && (address & 0x1000)) {
+		if (nes->internalRom && (address & 0x1000)) {
 			return &nes->cart.wram[0x3000 | (address & 0xFFF)];
 		}
 		if (address & 0x0800) {

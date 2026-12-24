@@ -178,7 +178,7 @@ for name, parent, crc, size, pal, sub, console, lines, introm, serial, ram, star
     (prg, prgHigh), (chr_, chrHigh) = romSize(size, 0x4000), romSize(size, 0x2000)
     # CHR RAM past a VT42xx's 16 MB flash, where a menu has games that upload their patterns
     past16 = name in ('g6_666', 'hhgc319', 'bl339')
-    # A VT32's 32 KB of work RAM (8 KB of CPU RAM and the extended palette among it) and 8 KB of CHR RAM
+    # A VT32's 32 KB of work RAM (the extended palette among it) and 8 KB of CHR RAM
     vt32 = console == 9
     # A PAL chip has the PAL clones' timing (NES 2.0's Dendy), not a PAL NES's
     h = [0x4E, 0x45, 0x53, 0x1A, prg, chr_, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,

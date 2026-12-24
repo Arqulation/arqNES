@@ -10,7 +10,7 @@ taken from either.
 - One flash chip (1-32 MB) holds program and graphics. The CPU sees it in four 8 KB windows at
   $8000-$FFFF; the PPU fetches its pattern data from the same chip.
 - $0000-$07FF RAM (mirrored to $1FFF), $6000-$7FFF RAM.
-- VT09 and later (NES 2.0 extended console types 8-10): $0000-$0FFF RAM, mirrored to $1FFF. arqNES
+- VT09 and later but the VT32 (NES 2.0 extended console types 8-10): $0000-$0FFF RAM, mirrored to $1FFF. arqNES
   keeps the second 2 KB after the work RAM's 8 KB.
 - A PAL chip has the PAL clones' timing (the CPU at 1/15 of 26.6 MHz, vblank from line 291), as MAME
   has it. With a PAL NES's, from line 241, a game that turns NMIs on before its picture is caught by one
@@ -251,8 +251,8 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   (a VS. hardware type of 4 would hold Start, and boot one set past its menu).
 - VT32 and VT42xx: the PPU at $2000-$2007 alone, no mirrors (a write to $2008 would turn NMIs off),
   and $4020-$5FFF read 0 where nothing answers.
-- VT32: $0000-$1FFF are 8 KB of RAM, not mirrored (in the work RAM after $6000-$7FFF's, at $2000 and
-  $3000 as the VT09's and VT369's).
+- VT32: 2 KB of RAM, mirrored to $1FFF as on the NES. MAME has 8 KB without mirrors, but NES games on
+  these boards write a flag at one address and wait on it at its mirror, and no VT32 program needs more.
 - VT32 opcodes are XORed with a key as they're fetched. $411E = $05 gives the next key $A1, $07 $7E,
   $00 and $C0 none; the key changes as a JMP, JMP () or BRK opcode is fetched (unscrambled). Reset
   clears it. $411E = $C0 also swaps the bits of pattern data read from the flash (to bits 3, 5, 6, 0,

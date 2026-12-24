@@ -349,6 +349,11 @@ static bool vt32Ram(const struct NES* nes) {
 	return vt32(nes) && nes->cart.wramSize >= 0x8000;
 }
 
+// The CPU RAM past 2 KB; a VT32 has the NES's 2 KB, mirrored
+static bool ram4k(const struct NES* nes) {
+	return vt09(nes) && !vt32(nes) && nes->cart.wramSize >= 0x3000;
+}
+
 // A VT369 in its new video modes ($201E set)
 static bool extended(const struct NES* nes, const struct OneBus* s) {
 	return nes->internalRom && s->r20[0xE];
@@ -1834,9 +1839,8 @@ static void onebusReset(struct NES* nes, bool hard) {
 		nes->cart.batterySize = 0;
 		memset(nes->cart.wram + EEPROM, 0xFF, 512);
 	}
-	nes->ram4k = vt09(nes) && nes->cart.wramSize >= 0x3000;
+	nes->ram4k = ram4k(nes);
 	nes->internalRom = vt369(nes) && nes->cart.wramSize >= 0x5000;
-	nes->ram8k = vt32Ram(nes);
 	nes->opcodeKey = nes->nextKey = 0;
 	nes->ppuReadHook = false;
 	if (vt32(nes)) {
@@ -1906,7 +1910,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	}
 	OB->chrSwap = OB->chrSwap && vt32(nes);
 	nes->ppuReadHook = OB->chrSwap;
-	nes->ram8k = vt32Ram(nes);
+	nes->ram4k = ram4k(nes);
 	return true;
 }
 
