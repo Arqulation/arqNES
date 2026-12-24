@@ -1034,6 +1034,9 @@ static const uint8_t swapPairs[][2][2] = {
 };
 
 static uint8_t swapped(int kind, uint8_t opcode) {
+	if (kind & OPCODE_SWAP_OTHER) {
+		kind = OPCODE_SWAP_6_7_1_2;
+	}
 	for (int i = 0; i < 2; i++) {
 		int a = swapPairs[kind][i][0], b = swapPairs[kind][i][1];
 		opcode ^= (uint8_t) (((opcode >> a ^ opcode >> b) & 1) * (1 << a | 1 << b));

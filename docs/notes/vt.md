@@ -217,7 +217,8 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   $4FF0-$4FFA that the sets only write. They swap other opcode bits: 4 and 5, 6 and 7 with 1 and 2, 4
   and 5 with 1 and 2, or 6 and 7, on at reset. $411C = $05 switches the swap off, $07 or $87 (bits
   4-5) or $C5 (bits 6-7 and 1-2) on again; on these chips it sets neither the fast mode nor the $6000
-  bank, as MAME has it. The chips swapping bits 4-5, 6-7 with 1-2 or 6-7 keep the VT03's 12-bit
+  bank, as MAME has it. A chip that starts with bits 4-5 takes $C5 too, then swapping 6-7 and 1-2: some
+  of one set's games write it and go on in code scrambled that way (MAME ignores it there). The chips swapping bits 4-5, 6-7 with 1-2 or 6-7 keep the VT03's 12-bit
   colours with $2010 bit 7 (their menus' art reads right only that way); the others have 15-bit RGB.
 
 ## VT32 (extended console type 9) and VT42xx

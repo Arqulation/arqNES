@@ -467,7 +467,7 @@ enum { PENS_VT03, PENS_VT369, PENS_VT32 };
 
 // The $4FFx chips that swap opcode bits 4-5, 6-7 with 1-2, or 6-7 keep the VT03's 12-bit colours
 static bool vt03Colours(const struct NES* nes) {
-	int swap = nes->cpu.opcodeSwap & ~OPCODE_SWAP_OFF;
+	int swap = nes->cpu.opcodeSwap & OPCODE_SWAP_KIND;
 	return swap == OPCODE_SWAP_4_5 || swap == OPCODE_SWAP_6_7_1_2 || swap == OPCODE_SWAP_6_7;
 }
 
@@ -948,12 +948,16 @@ static void timerWrite(struct NES* nes, int reg, uint8_t value) {
 	}
 }
 
-// $411C on the chips with $4FFx registers that swap other opcode bits: $05 switches the swap off, and
-// $07 or $87 (bits 4-5) or $C5 (bits 6-7 and 1-2) on again; it doesn't set the fast mode or $6000 bank
+// $411C on the chips with $4FFx registers that swap other opcode bits: $05 switches the swap off, $07 or
+// $87 swaps bits 4-5 and $C5 bits 6-7 and 1-2 (a chip that starts with 4-5 takes both, the others their
+// own); it doesn't set the fast mode or $6000 bank
 static void vt4ffxSwap(struct NES* nes, int swap, uint8_t value) {
-	bool on = swap == OPCODE_SWAP_6_7_1_2 ? value == 0xC5 : swap != OPCODE_SWAP_6_7 && (value == 0x07 || value == 0x87);
-	if (value == 0x05 || on) {
-		nes->cpu.opcodeSwap = (uint8_t) (swap | (on ? 0 : OPCODE_SWAP_OFF));
+	if (value == 0x05) {
+		nes->cpu.opcodeSwap |= OPCODE_SWAP_OFF;
+	} else if (value == 0xC5 && (swap == OPCODE_SWAP_6_7_1_2 || swap == OPCODE_SWAP_4_5)) {
+		nes->cpu.opcodeSwap = (uint8_t) (swap | (swap == OPCODE_SWAP_4_5 ? OPCODE_SWAP_OTHER : 0));
+	} else if ((value == 0x07 || value == 0x87) && (swap == OPCODE_SWAP_4_5 || swap == OPCODE_SWAP_4_5_1_2)) {
+		nes->cpu.opcodeSwap = (uint8_t) swap;
 	}
 }
 
@@ -991,7 +995,7 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 		if (address == 0x4162) {
 			vtSoundControl(&s->sound, nes, value);
 		}
-		int swap = nes->cpu.opcodeSwap & ~OPCODE_SWAP_OFF;
+		int swap = nes->cpu.opcodeSwap & OPCODE_SWAP_KIND;
 		if (address == 0x411C && swap >= OPCODE_SWAP_4_5) {
 			vt4ffxSwap(nes, swap, value);
 			return;
@@ -1763,7 +1767,7 @@ static void onebusReset(struct NES* nes, bool hard) {
 			memset(nes->cart.wram + 0x3000, 0, 0x1000);
 		}
 		// A scrambling chip starts with its opcode swap on
-		nes->cpu.opcodeSwap &= (uint8_t) ~OPCODE_SWAP_OFF;
+		nes->cpu.opcodeSwap &= OPCODE_SWAP_KIND;
 	}
 	s->r41[8] = 1;
 	s->r41[9] = 2;
