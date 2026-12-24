@@ -177,6 +177,15 @@ void nsfSelect(struct NES*, int song);
 // 0 for other boards
 int nsfChips(struct NES*);
 
+// cabinet.c: arcade boards and store displays that run cartridge games, which no dump's header names, by
+// a mapper number NES 2.0 leaves free and these submappers
+#define CABINET_MAPPER 0xFFE
+enum { CABINET_MULTIGAME, CABINET_MULTIGAME_DIPS, CABINET_MULTIGAME_MMC3, CABINET_SUPER_GAME, CABINET_ADDRESS_LATCH,
+	CABINET_BOX, CABINET_STATION, CABINET_M8, CABINET_M8_SET2, CABINET_M8_SET3, CABINET_VS_BOOTLEG };
+const struct Board* cabinetFind(int submapper);
+// vsbootleg.c
+BOARD(boardVsBootleg);
+
 // The sound chips on carts, for their boards and for NSF files
 
 // For Board.voices: n levels as voices first, first + 1, ... after the count already there

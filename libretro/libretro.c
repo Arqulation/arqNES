@@ -615,7 +615,7 @@ static struct retro_core_option_v2_category categories[] = {
 	// A section's groups (section_name) follow it: the standalone frontend shows them on the section's
 	// page, under their names, and RetroArch as entries of their own.
 	{ "system", "System", "The console's region, how exactly its picture chip runs, and overclocking." },
-	{ "system_vs", "System: VS. System", "The arcade board's PPU, controller wiring and DIP switches (what each game's switches do is in its manual or MAME's notes). Select puts in a coin, controller 1's L3 is the service button. A DualSystem's second board takes controllers 3 and 4 (controller 3's L3 for its service button)." },
+	{ "system_vs", "System: VS. System", "The arcade board's PPU, controller wiring and DIP switches (what each game's switches do is in its manual or MAME's notes). Select puts in a coin, controller 1's L3 is the service button. MAME's multigame cabinets, hotel boxes and store displays have their DIP switches here too, and take a coin (or the next game) with L3. A DualSystem's second board takes controllers 3 and 4 (controller 3's L3 for its service button)." },
 	{ "video", "Video", "Colors, the TV filter, sprites, and the picture's shape and edges." },
 	{ "audio", "Audio", "Each channel's volume and where it sits between the speakers (the console mixes in mono)." },
 	{ "input", "Input", "Extra players, the expansion port, turbo and the D-pad." },
@@ -1103,6 +1103,7 @@ static bool genieOverPut(bool on);
 static bool showOptions(void) {
 	bool const vs = !loaded || nes.cart.vs;
 	bool const dual = !loaded || nes.dual;
+	bool const switches = vs || (nes.cart.mapper == CABINET_MAPPER && nes.cart.submapper != CABINET_ADDRESS_LATCH);
 	bool const zapper = !loaded || portType(0) == DEVICE_ZAPPER || portType(1) == DEVICE_ZAPPER;
 	bool const motion = zapper && (optionIs(environ_cb, "arq_nes_zapper_aim", "Right stick (absolute)") ||
 		optionIs(environ_cb, "arq_nes_zapper_aim", "Right stick (pan)"));
@@ -1174,7 +1175,7 @@ static bool showOptions(void) {
 	for (int i = 1; i <= 16; i++) {
 		char key[32];
 		snprintf(key, sizeof(key), "arq_nes_vs_dip%d", i);
-		struct retro_core_option_display display = { key, i <= 8 ? vs : dual };
+		struct retro_core_option_display display = { key, i <= 8 ? switches : dual };
 		environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
 	}
 	return true;
@@ -1264,7 +1265,7 @@ static void giveDescriptors(void) {
 		}
 	}
 	descriptors[count++] = (struct retro_input_descriptor) { 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Microphone" };
-	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Disk System: Swap Disk; VS. System: Service; Datach: Swipe Barcode" };
+	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Disk System: Swap Disk; VS. System: Service; Cabinets: Coin or Game Select; Datach: Swipe Barcode" };
 	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Zapper Aim X" };
 	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Zapper Aim Y" };
 	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Zapper Trigger" };
@@ -1709,6 +1710,12 @@ static void readDevices(void) {
 			nes.pads[0] = nes.pads[1];
 			nes.pads[1] = pad;
 		}
+	}
+	if (nes.cart.mapper == CABINET_MAPPER && !nes.cart.vs) {
+		// The games use Select, so L3 drops the coin, or presses a store display's Game Select
+		bool held = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3);
+		coinFrames[0] = held ? coinFrames[0] + 1 : 0;
+		in->vsCoin[0] = held && coinFrames[0] <= 4;
 	}
 	in->powerPad = 0;
 	useSensor((zapperAim == AIM_STICK || zapperAim == AIM_STICK_PAN) && (in->device[0] == DEVICE_ZAPPER || in->device[1] == DEVICE_ZAPPER) ? motionSensor : SENSOR_OFF);

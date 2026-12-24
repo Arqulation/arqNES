@@ -95,6 +95,9 @@ void busWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		if (__builtin_expect(address == 0x4014 && nes->board->spriteDma != NULL, 0) && nes->board->spriteDma(nes, value)) {
 			return;
 		}
+		if (__builtin_expect(nes->board->soundWrite != NULL, 0) && nes->board->soundWrite(nes, address, value)) {
+			return;
+		}
 		nesApuSync(nes);
 		apuWrite(nes, address, value);
 		nes->apuQuiet = apuQuietCycles(nes);

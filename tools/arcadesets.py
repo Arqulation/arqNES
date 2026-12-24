@@ -4,10 +4,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Licensed under the GNU General Public License, version 2 or (at your option) any later version: see LICENSE.
 #
-# arcadesets.py <MAME's src/mame/nintendo/vsnes.cpp> <MAME's src/mame/nintendo/playch10.cpp>
-#     > src/arcade-sets.inc
-# MAME's VS. System and PlayChoice-10 sets, each as the pieces of its chips (CRC, offset, length) that
-# make an NES 2.0 image after its header, for src/arcade.c. Everything comes from MAME's two drivers
+# arcadesets.py <MAME's src/mame/nintendo> > src/arcade-sets.inc
+# MAME's VS. System and PlayChoice-10 sets, and its multigame cabinets and store displays, each as the pieces of its chips (CRC, offset, length) that
+# make an NES 2.0 image after its header, for src/arcade.c. Everything comes from MAME's drivers
 # (BSD-3-Clause; made from MAME commit 774a180df2, August 2026), read as below, and from the facts in
 # SEEN that running the sets showed:
 # - the chips: each set's ROM regions ("prg" and "gfx1"; a DualSystem's "sub" and "gfx2" follow);
@@ -23,9 +22,12 @@
 #   all of MAME's VS. inputs, so that a pad's start button begins a game; or a VS. Zapper where MAME's
 #   inputs have one;
 # - a PlayChoice-10 cartridge's board: its init function's name.
+# - a cabinet's or display's board (src/boards/cabinet.c): its machine or, for the displays, its set, in
+#   CABINETS, with where that board's ROMs go in the image.
 # The sets are MAME's VS. UniSystem and DualSystem machines and the PlayChoice-10 boards in BOARDS.
 import re
 import sys
+from array import array
 
 # Facts MAME's drivers don't give, seen running the sets in arqNES: sets whose first player's stick is
 # read from $4017 only, so that a pad there (0x05: arqNES swaps the pads) starts and plays them and one
@@ -47,7 +49,10 @@ NUMBER = r'(0x[0-9a-fA-F]+|\d+)'
 
 
 def parse(path):
-    src = open(path).read()
+    return parse_text(open(path).read())
+
+
+def parse_text(src):
     games = {}
     for m in re.finditer(r'^GAME\(\s*\d+,\s*(\w+),\s*(\w+),\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),', src, re.M):
         name, parent, machine, inputs, init = m.groups()
@@ -95,22 +100,31 @@ def chain(includes, name):
     return out
 
 
+# Where a byte comes from, as one number: the chip's CRC in the high half and the offset in it in the low
+# half (one number a byte, as the largest sets are megabytes), or NOWHERE
+NOWHERE = 2 ** 64 - 1
+
+
+def run(crc, at, n):
+    return array('Q', range(crc << 32 | at, (crc << 32 | at) + n))
+
+
 def region(spec):
-    # Where each byte of a region comes from: (chip CRC, offset in the chip), or None
+    # Where each byte of a region comes from
     size, ops = spec
-    origin = [None] * size
+    origin = array('Q', [NOWHERE]) * size
     crc, length, used = None, 0, 0
     for op in ops:
         if op[0] == 'load':
             _, at, crc, length = op
             used = length
-            origin[at:at + length] = [(crc, k) for k in range(length)]
+            origin[at:at + length] = run(crc, 0, length)
         elif op[0] == 'reload':
             _, at, n = op
-            origin[at:at + n] = [(crc, k) for k in range(n)]
+            origin[at:at + n] = run(crc, 0, n)
         else:
             _, at, n = op
-            origin[at:at + n] = [(crc, used + k) for k in range(n)]
+            origin[at:at + n] = run(crc, used, n)
             used += n
     return origin
 
@@ -149,7 +163,7 @@ def vs_sets(path):
             continue
         init = game['init']
         prg = region(regions['prg'])
-        chr_ = region(regions['gfx1']) if 'gfx1' in regions else []
+        chr_ = region(regions['gfx1']) if 'gfx1' in regions else array('Q')
         if 'sub' in regions:
             # A DualSystem: the second board's 32 KB and CHR after the first's
             prg += region(regions['sub'])[-0x8000:]
@@ -189,7 +203,7 @@ def playchoice_sets(path):
         if name == 'playch10' or not game or game['init'] not in BOARDS or 'prg' not in regions:
             continue
         prg = trim(region(regions['prg']), 0x4000)
-        chr_ = trim(region(regions['gfx2']), 0x2000) if 'gfx2' in regions else []
+        chr_ = trim(region(regions['gfx2']), 0x2000) if 'gfx2' in regions else array('Q')
         mapper, mirroring, chr_ram, prg_ram = BOARDS[game['init']]
         h = header(mapper, prg, chr_, 2, mirroring, prg_ram=prg_ram * 1024, chr_ram=0 if chr_ else chr_ram * 1024,
                    device=0x08 if game['init'] == 'pc_gun' else 0x01)
@@ -197,12 +211,89 @@ def playchoice_sets(path):
     return out
 
 
+# src/boards/board.h's CABINET_MAPPER and its submappers, for the boards no NES 2.0 mapper number covers
+CABINET = 0xFFE
+MULTIGAMES = {'multigam': 0, 'multigmb': 0, 'multigmt': 1, 'multigm2': 2, 'multigm3': 2, 'sgmt1': 3, 'supergm3': 3}
+DISPLAYS = {'nesm8': 7, 'nesm8a': 8, 'nesm8b': 9}
+BOXES = {'famibox': 5, 'famistat': 6}
+
+
+def cabinet(h, submapper):
+    return h[:8] + bytes([h[8] | submapper << 4]) + h[9:]
+
+
+def roms(path):
+    # A driver's sets' ROM regions, with ROM lists its sets share written out
+    src = open(path).read()
+    for m in re.finditer(r'^#define (\w+) \\\n((?:.*\\\n)*.*)\n', src, re.M):
+        src = src[:m.end()] + src[m.end():].replace(m.group(1) + '\n', m.group(2).replace('\\\n', '\n') + '\n')
+    temp = re.sub(r'ROM_START\((\w+)\)', r'ROM_START( \1 )', src)
+    return parse_text(temp)[1]
+
+
+def content(origin, unit):
+    # A region without the empty space after its last chip, in whole units
+    end = len(origin)
+    while origin[end - 1] == NOWHERE:
+        end -= 1
+    return origin[:(end + unit - 1) // unit * unit]
+
+
+def cabinet_sets(folder):
+    out = []
+    # The multigame boards: the games' ROMs, then the control program's by CPU address
+    for name, (regions, _) in roms(folder + '/multigam.cpp').items():
+        control = region(regions['maincpu'])[:0x10000 if MULTIGAMES[name] == 3 else 0x8000]
+        prg = trim(content(region(regions['user1']), 0x20000), 0x4000) + control
+        chr_ = trim(content(region(regions['gfx1']), 0x20000), 0x2000)
+        # 8 KB of work RAM and, past it, the second 2 KB of CPU RAM; the super game boards' CHR RAM
+        h = header(CABINET, prg, chr_, 0, 'v', prg_ram=0x4000, chr_ram=0x2000 if MULTIGAMES[name] == 3 else 0, device=0x01)
+        out.append((name, 'multigam' if name == 'multigmb' else '0', cabinet(h, MULTIGAMES[name]), prg + chr_))
+    # The VS. bootlegs: the 6502's ROM and the Z80's (twice, for a whole 16 KB), on an RP2C04-0004's colors
+    for name, (regions, _) in parse(folder + '/vsnes.cpp')[1].items():
+        if name in ('suprmriobl', 'suprmriobl2'):
+            sub = region(regions['sub'])[:0x2000]
+            prg, chr_ = region(regions['maincpu'])[0x8000:] + sub + sub, region(regions['gfx1'])
+            h = header(CABINET, prg, chr_, 1, 'v', prg_ram=0x4000, ppu=5, device=0x04)
+            out.append((name, 'suprmrio', cabinet(h, 10), prg + chr_))
+    regions = roms(folder + '/cham24.cpp')['cham24'][0]
+    prg, chr_ = region(regions['user1']), region(regions['gfx1'])
+    out.append(('cham24', '0', cabinet(header(CABINET, prg, chr_, 0, 'v', device=0x01), 4), prg + chr_))
+    # The bootleg's board is mapper 106
+    regions = roms(folder + '/nes_arcade_bl.cpp')['smb3bl'][0]
+    prg, chr_ = region(regions['maincpu']), region(regions['gfx'])
+    out.append(('smb3bl', '0', header(106, prg, chr_, 0, 'v', prg_ram=0x2000, device=0x01), prg + chr_))
+    # The displays: each game's PRG ROM as 32 KB, then their CHR ROMs
+    for name, (regions, _) in roms(folder + '/nes_m8.cpp').items():
+        prg = sum((region(regions['prg%d' % i]) for i in range(16)), array('Q'))
+        chr_ = sum((region(regions['chr%d' % i]) for i in range(16)), array('Q'))
+        h = header(CABINET, prg, chr_, 0, 'v', device=0x08)
+        out.append((name, '0' if name == 'nesm8' else 'nesm8', cabinet(h, DISPLAYS[name]), prg + chr_))
+    # The other display with no cartridges in it: only its own screen
+    regions = roms(folder + '/nes_m82.cpp')['m82'][0]
+    prg, chr_ = region(regions['maincpu'])[0xC000:], region(regions['ppu'])
+    out.append(('m82', '0', header(0, prg, chr_, 0, 'v', device=0x01), prg + chr_))
+    # The hotel boxes: the menu, then the 15 games in their slots
+    for name, (regions, _) in roms(folder + '/famibox.cpp').items():
+        prg, chr_ = array('Q'), array('Q')
+        for spec in regions.values():
+            origin = region(spec)
+            code = origin[:-0x2000]
+            prg += code if len(code) == 0x8000 else code + code
+            chr_ += origin[-0x2000:]
+        h = header(CABINET, prg, chr_, 0, 'v', prg_ram=0x4000, device=0x01)
+        out.append((name, '0' if name == 'famibox' else 'famibox', cabinet(h, BOXES[name]), prg + chr_))
+    return out
+
+
 def main():
-    entries = vs_sets(sys.argv[1]) + playchoice_sets(sys.argv[2])
-    print("// Made by tools/arcadesets.py from MAME's vsnes.cpp (Pierpaolo Prazzoli, Brad Oliver, Fabio Priuli)")
-    print("// and playch10.cpp (Ernesto Corvi, Brad Oliver), BSD-3-Clause, and what running the sets showed:")
-    print("// MAME's VS. System and PlayChoice-10 sets, as the chip pieces (CRC, offset, length, where) that")
-    print('// make an NES 2.0 image after the header.')
+    folder = sys.argv[1]
+    entries = vs_sets(folder + '/vsnes.cpp') + playchoice_sets(folder + '/playch10.cpp') + cabinet_sets(folder)
+    print("// Made by tools/arcadesets.py from MAME's vsnes.cpp (Pierpaolo Prazzoli, Brad Oliver, Fabio Priuli),")
+    print('// playch10.cpp (Ernesto Corvi, Brad Oliver), multigam.cpp, cham24.cpp and famibox.cpp (Mariusz')
+    print('// Wojcieszek), nes_arcade_bl.cpp, nes_m8.cpp and nes_m82.cpp (kmg), BSD-3-Clause, and what running the')
+    print("// sets showed: MAME's VS. System, PlayChoice-10 and cabinet sets, as the chip pieces (CRC, offset,")
+    print('// length, where) that make an NES 2.0 image after the header.')
     print()
     pieces = []
     table = []
@@ -210,12 +301,12 @@ def main():
         first = len(pieces)
         k = 0
         while k < len(origin):
-            if origin[k] is None:
+            if origin[k] == NOWHERE:
                 k += 1
                 continue
-            crc, at = origin[k]
+            crc, at = origin[k] >> 32, origin[k] & 0xFFFFFFFF
             n = 1
-            while k + n < len(origin) and origin[k + n] == (crc, at + n):
+            while k + n < len(origin) and origin[k + n] == origin[k] + n:
                 n += 1
             pieces.append((crc, at, n, k))
             k += n

@@ -316,6 +316,10 @@ struct Board {
 	bool blankAt2000;
 	// Writes to $4014 the board's own DMA takes (returning true) instead of the CPU's
 	bool (*spriteDma)(struct NES*, uint8_t page);
+	// Lines a board's own video timing has in vblank beyond the console's, run as an overclock's are
+	int blankLines;
+	// Writes to $4000-$401F a board without the 2A03 takes (returning true); NULL for none
+	bool (*soundWrite)(struct NES*, uint16_t address, uint8_t value);
 	// For a board watching every PPU address (not an MMC3's A12 filter) whose watch can't raise its IRQ:
 	// whether whole tiles may show it their fetches, in step()'s order, instead of dot by dot
 	bool (*tilesShowBus)(struct NES*);
@@ -379,6 +383,9 @@ struct Board {
 	uint8_t (*padLines)(struct NES*, int port, uint8_t pad);
 	// A text LCD's line, for boards with one; NULL for none
 	const char* (*text)(struct NES*);
+	// The start of each frame, for cabinets that time play and count coins: true when the board pulls
+	// the console's reset line. NULL for none.
+	bool (*frame)(struct NES*);
 };
 
 struct Cart {
@@ -528,8 +535,9 @@ struct NES {
 	bool prgWritable[16];
 	uint16_t readHooks;
 	// A VT09 or later one-chip NES: 4 KB of CPU RAM, $0800-$0FFF kept after the work RAM's 8 KB. A VT369
-	// reads its internal ROM at $1000-$1FFF, a copy kept 4 KB further on. (unused keeps older states' layout)
-	bool ram4k, internalRom, unused;
+	// reads its internal ROM at $1000-$1FFF, a copy kept 4 KB further on; a hotel box has 8 KB of RAM, its
+	// $1000-$1FFF there too
+	bool ram4k, internalRom, ram8k;
 	// A board's frame signal on the NMI line at each vertical blank, whatever $2000 bit 7 says
 	bool frameNmi;
 	// A VT32's opcode key, and the one the next jump or BRK takes on
@@ -673,19 +681,29 @@ void nesMapChr(struct NES*, uint16_t address, uint32_t size, int bank);
 void nesMapVram(struct NES*, uint16_t address, uint32_t size, int bank);
 void nesSetIrq(struct NES*, int source, bool on);
 
+// The extra lines: the overclock option's, and a board's own, which go in vblank and take the option's along
+static inline int nesExtraLines(const struct NES* nes) {
+	return nes->overclockLines + nes->board->blankLines;
+}
+
+static inline bool nesExtraPostRender(const struct NES* nes) {
+	return nes->overclockPostRender && !nes->board->blankLines;
+}
+
 // Where an overclocked frame's extra lines start. Their time is rounded to a whole number of the APU's
 // clocks, two CPU cycles each, so that the CPU comes out of it on the half it went in on.
 static inline void nesOverclockPoint(struct NES* nes, bool postRender) {
-	if (nes->overclockLines && nes->overclockPostRender == postRender && !nes->overclockHolding) {
+	int const lines = nesExtraLines(nes);
+	if (lines && nesExtraPostRender(nes) == postRender && !nes->overclockHolding) {
 		int const clock = 2 * nes->cpuPeriod * (nes->cpuFast ? 3 : 1);
-		nes->overclockTicks = (nes->overclockLines * 341 * nes->ppuPeriod + clock / 2) / clock * clock;
-		nes->overclockRepeat = nes->overclockLines;
+		nes->overclockTicks = (lines * 341 * nes->ppuPeriod + clock / 2) / clock * clock;
+		nes->overclockRepeat = lines;
 	}
 }
 
 // At the end of a line: whether the PPU goes through it again rather than on to the next
 static inline bool nesOverclockHold(struct NES* nes, int line) {
-	nes->overclockHolding = nes->overclockRepeat && line == (nes->overclockPostRender ? 240 : 242);
+	nes->overclockHolding = nes->overclockRepeat && line == (nesExtraPostRender(nes) ? 240 : 242);
 	if (nes->overclockHolding) {
 		nes->overclockRepeat--;
 	}
@@ -699,7 +717,7 @@ uint8_t inputBits(struct NES*, int port);
 // The CPU RAM byte at address ($0000-$1FFF)
 static inline uint8_t* nesRam(struct NES* nes, uint16_t address) {
 	if (nes->ram4k) {
-		if (nes->internalRom && (address & 0x1000)) {
+		if ((nes->internalRom || nes->ram8k) && (address & 0x1000)) {
 			return &nes->cart.wram[0x3000 | (address & 0xFFF)];
 		}
 		if (address & 0x0800) {

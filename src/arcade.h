@@ -27,7 +27,7 @@ struct ArcadeSetup {
 	uint8_t opcodeSwap;
 };
 
-// A MAME VS. System, PlayChoice-10 or VT set as an NES 2.0 image (free() it), or NULL. name is the
+// A MAME VS. System, PlayChoice-10, NES cabinet or VT set as an NES 2.0 image (free() it), or NULL. name is the
 // set's file name without its extension, if known; setChips gives another set's chips (a clone may
 // keep only its own and need its parent's, a chip may be kept only in other sets), or NULL. setup gets
 // what else the set needs.

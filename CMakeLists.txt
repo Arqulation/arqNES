@@ -14,6 +14,7 @@ set(CORE_SOURCES
 	src/boards/asic.c
 	src/boards/bandai.c
 	src/boards/basic.c
+	src/boards/cabinet.c
 	src/boards/discrete.c
 	src/boards/fds.c
 	src/boards/homebrew.c
@@ -28,6 +29,7 @@ set(CORE_SOURCES
 	src/boards/nsf.c
 	src/boards/rare.c
 	src/boards/sachen.c
+	src/boards/vsbootleg.c
 	src/bus.c
 	src/cart.c
 	src/cheat.c
@@ -70,8 +72,8 @@ add_library(arq_nes STATIC ${CORE_SOURCES} src/fceu/bridge.c ${FCEU_BOARDS})
 target_include_directories(arq_nes PUBLIC src src/boards)
 target_include_directories(arq_nes PRIVATE src/fceu src/fceu/boards arqulators/libretro)
 target_link_libraries(arq_nes PUBLIC ZLIB::ZLIB m)
-# The VRC7's and the karaoke board's FM synthesizer (snd/opll)
-target_link_libraries(arq_nes PRIVATE arqulators-opll)
+# The VRC7's and the karaoke board's FM synthesizer (snd/opll), and a VS. bootleg's Z80 and SN76489s
+target_link_libraries(arq_nes PRIVATE arqulators-opll arqulators-z80 arqulators-sn76489)
 target_compile_options(arq_nes PRIVATE -O3 -falign-functions=64)
 # The core's parts call each other every master clock: let the compiler inline across its files
 include(CheckIPOSupported)

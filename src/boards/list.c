@@ -18,6 +18,8 @@ const struct Board* boardFind(const struct Cart* cart) {
 			(cart->header[13] & 0x0F) == 9 ? &boardVt32 : &boardOneBus;
 	case 20:
 		return &boardFds;
+	case CABINET_MAPPER:
+		return cabinetFind(submapper);
 	case NSF_MAPPER:
 		return &boardNsf;
 	case 122:

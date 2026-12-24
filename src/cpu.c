@@ -921,7 +921,7 @@ uint8_t cpuPeek(struct NES* nes, uint16_t address) {
 static void idleJump(struct NES* nes, uint16_t at, uint64_t startClock, int startBudget) {
 	// Not once the frame is over (the PPU has caught up past VBL in this jump), nor for a DualSystem's
 	// two consoles, which run a few cycles apart
-	if (nes->frameDone || nes->dual || nes->vsSub || nes->exactPpu || nes->slowCycles || nes->overclockLines ||
+	if (nes->frameDone || nes->dual || nes->vsSub || nes->exactPpu || nes->slowCycles || nesExtraLines(nes) ||
 		(at >> 12) != ((at + 2) >> 12)) {
 		return;
 	}
@@ -962,7 +962,7 @@ static uint16_t statusPoll(struct NES* nes, uint16_t address, uint64_t startCloc
 	struct Cpu* cpu = &nes->cpu;
 	struct Ppu* ppu = &nes->ppu;
 	if ((address & 0xE007) != 0x2002 || address >= 0x4000 || nes->exactPpu || nes->slowCycles ||
-		nes->overclockLines || (nes->cheatPages & 4)) {
+		nesExtraLines(nes) || (nes->cheatPages & 4)) {
 		return address;
 	}
 	// The clocks count the instructions before this one (unless this one has already settled them)

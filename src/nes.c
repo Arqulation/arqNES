@@ -262,6 +262,9 @@ static void resetMachine(struct NES* nes, bool hard, bool keepBoardSave) {
 }
 
 void nesRunFrame(struct NES* nes) {
+	if (__builtin_expect(nes->board->frame != NULL, 0) && nes->board->frame(nes)) {
+		nesReset(nes, false);
+	}
 	if (nes->cheatCount) {
 		nesCheatFrame(nes);
 	}

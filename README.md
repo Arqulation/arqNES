@@ -32,6 +32,10 @@ desktops.
   parent beside it), with each board's PPU colors, protection chips, coins and DIP switches. A
   DualSystem's two boards run together, their screens side by side. The arqNES app opens these sets.
   In RetroArch, use the `arq_nes_arcade` core for them (see Building).
+- MAME's other NES-based arcade sets, the same way: the multigame cabinets, the FamicomBox and
+  FamicomStation, the store display units and the bootleg boards. L3 drops a coin, or presses a store
+  display's Game Select, and the DIP switches are in the options (the FamicomBox's switch 8 is
+  turned over, so that all off is its coin mode).
 - MAME's V.R. Technology VT02, VT03, VT09 and VT369 plug-and-play sets, the same way. The pinball's
   plunger is Down (hold, then let go) and its flippers B or Left and A or Right. The mahjong panel is
   on the keyboard with Game Focus on: tiles A-N on their letters, Kan left Ctrl, Pon left Alt, Chi
@@ -83,7 +87,7 @@ Up to 1.5, armNES also ran Watara Supervision and Gamate games. They're now in
 | R2 | Fast-forward while held |
 | L2 | Zapper fine aim: the further it's pulled, the slower the crosshair moves |
 | R3 | Zapper: centers the crosshair; with Zapper Motion, how the device is held becomes the middle |
-| L3 | On Disk System games, takes the disk out, then puts the next side in; VS. System service button; on controller 2, the Famicom's microphone; on Datach games, a barcode swipe |
+| L3 | On Disk System games, takes the disk out, then puts the next side in; VS. System service button; on the other arcade cabinets, a coin or the display's Game Select; on controller 2, the Famicom's microphone; on Datach games, a barcode swipe |
 | Left stick | The D-pad too, unless Left Stick as D-Pad is off |
 
 Plug in a Zapper, Taito paddle or Power Pad through the frontend's controller port types. With
@@ -98,7 +102,7 @@ Famicom keyboard.
 ## Options
 
 The menu shows only the options that do something for the game loaded: the VS. System category only
-for arcade games, Disk System Fast Loading only for disks, Cart Jumper only for carts that have one,
+for arcade games (the multigame cabinets and hotel boxes show just their DIP switches), Disk System Fast Loading only for disks, Cart Jumper only for carts that have one,
 the cart sound options only for carts with their own sound chip (and each voice's only for its chip),
 the Zapper options only with a
 Zapper plugged in (the motion ones only with Zapper Motion on), and the layer and channel switches
@@ -398,7 +402,8 @@ Code taken from other projects, each under its own license (see License):
 - **emu2413** (Mitsutaka Okazaki, MIT) and **ares** (ares team, ISC): what the VRC7's and the karaoke
   board's FM synthesizer is made from, in Arqulators' `snd/opll`.
 - **MAME** (BSD-3-Clause): the VS. System and PlayChoice-10 sets' chip layouts, boards, PPUs and
-  controllers, read from its drivers by `tools/arcadesets.py` into `src/arcade-sets.inc`, and the
+  controllers, and the other NES-based arcade sets' chip layouts, read from its drivers by
+  `tools/arcadesets.py` into `src/arcade-sets.inc`, how those cabinets' boards behave, and the
   VT02, VT03, VT09 and VT369 sets and their controls, by `tools/vtsets.py` into `src/vt-sets.inc`.
 - **RetroArch** (MIT, public domain): libretro-common, the LZMA SDK and rcheevos, in Arqulators'
   `deps/`.

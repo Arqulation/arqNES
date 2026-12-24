@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// MAME's VS. System, PlayChoice-10 and V.R. Technology OneBus sets: each set's chips, found by CRC
+// MAME's VS. System, PlayChoice-10, NES cabinet and V.R. Technology OneBus sets: each set's chips, found by CRC
 // among its archive's (and its parent's), put together as an NES 2.0 image
 
 struct ArcadePiece {
@@ -74,6 +74,45 @@ static void wireFlash(int wiring, uint8_t* to, const uint8_t* from, uint32_t siz
 		to[at] = (uint8_t) word;
 		to[at + 1] = (uint8_t) (word >> 8);
 	}
+}
+
+// Boards that wire their ROMs' address and data lines out of order (after MAME's multigam.cpp): the ROM
+// address bit each CPU or PPU address bit reaches, and the ROM data bit each data bit comes from
+static uint32_t swapBits(uint32_t value, const uint8_t* from, int count) {
+	uint32_t out = value >> count << count;
+	for (int i = 0; i < count; i++) {
+		out |= ((value >> from[i]) & 1) << i;
+	}
+	return out;
+}
+
+static bool rewire(uint8_t* rom, uint32_t size, const uint8_t* address, int addressBits, const uint8_t* data) {
+	uint8_t* chip = malloc(size);
+	if (!chip) {
+		return false;
+	}
+	memcpy(chip, rom, size);
+	for (uint32_t i = 0; i < size; i++) {
+		uint8_t const value = chip[swapBits(i, address, addressBits)];
+		rom[i] = data ? (uint8_t) swapBits(value, data, 8) : value;
+	}
+	free(chip);
+	return true;
+}
+
+static bool unscramble(const char* set, uint8_t* prg, uint32_t prgSize, uint8_t* chr, uint32_t chrSize) {
+	if (!strcmp(set, "multigm2") || !strcmp(set, "multigm3")) {
+		// Each half of a PRG byte is kept as its nines' complement
+		for (uint32_t i = 0; i < prgSize; i++) {
+			prg[i] = (uint8_t) (((9 - prg[i]) & 0x0F) | ((9 - (prg[i] >> 4)) & 0x0F) << 4);
+		}
+	} else if (!strcmp(set, "multigmt")) {
+		static const uint8_t prgAddress[13] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 11, 8 };
+		static const uint8_t chrAddress[17] = { 0, 2, 4, 6, 7, 5, 3, 1, 9, 8, 14, 13, 12, 10, 11, 16, 15 };
+		static const uint8_t chrData[8] = { 0, 6, 1, 5, 2, 3, 7, 4 };
+		return rewire(prg, prgSize, prgAddress, 13, NULL) && rewire(chr, chrSize, chrAddress, 17, chrData);
+	}
+	return true;
 }
 
 #include "arcade-sets.inc"
@@ -190,6 +229,13 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 			wireFlash(variant->flashWiring, image + 16 + p->to, chip->data + p->from, p->size);
 		} else {
 			memcpy(image + 16 + p->to, chip->data + p->from, p->size);
+		}
+	}
+	if (image && pieces == arcadePieces) {
+		uint32_t const prgSize = (set->header[4] | (set->header[9] & 15) << 8) * 0x4000u;
+		if (!unscramble(set->name, image + 16, prgSize, image + 16 + prgSize, set->size - prgSize)) {
+			free(image);
+			return NULL;
 		}
 	}
 	if (image) {

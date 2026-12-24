@@ -2135,7 +2135,7 @@ void fastRun(struct NES* nes, int dots) {
 				if (line < pre - 1 || (line == pre - 1 && dot < 340)) {
 					// Nothing happens in VBL until the line before pre-render ends, or an overclocked
 					// frame's held line does
-					int last = nes->overclockRepeat && !nes->overclockPostRender && line <= 242 ? 242 : pre - 1;
+					int last = nes->overclockRepeat && !nesExtraPostRender(nes) && line <= 242 ? 242 : pre - 1;
 					int left = (last - line) * 341 + 340 - dot;
 					if (left <= 0) {
 						step(nes);
@@ -2179,7 +2179,7 @@ void fastRun(struct NES* nes, int dots) {
 						continue;
 					}
 				}
-			} else if (line == 240 && dot < 340 && (!busWatched(nes) || (nes->overclockRepeat && nes->overclockPostRender))) {
+			} else if (line == 240 && dot < 340 && (!busWatched(nes) || (nes->overclockRepeat && nesExtraPostRender(nes)))) {
 				// The line after the picture (or an overclocked frame's held one): idle to its last dot
 				int n = 340 - dot;
 				n = dots < n ? dots : n;
