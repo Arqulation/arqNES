@@ -100,6 +100,10 @@ int main(int argc, char** argv) {
 	if (getenv("NESRUN_RAM")) {
 		nes.powerRam = (uint8_t) atoi(getenv("NESRUN_RAM"));
 	}
+	// The Famicom's output filter
+	if (getenv("NESRUN_FAMICOM")) {
+		nes.consoleSound = CONSOLE_SOUND_FAMICOM;
+	}
 	// NESRUN_BIOS=<disksys.rom>: the Disk System's BIOS
 	size_t biosSize = 0;
 	uint8_t* bios = getenv("NESRUN_BIOS") ? readFile(getenv("NESRUN_BIOS"), &biosSize) : NULL;

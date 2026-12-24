@@ -363,21 +363,24 @@ static struct {
 	int32_t levels[SETTLE_MAX][2];
 } settle;
 
-// The console's output filters (NESdev wiki, APU Mixer): a first-order high-pass at 90 Hz and a
-// first-order low-pass at 14 kHz, as one-pole filters at the output rate. They run in 1/256ths of a
-// level, so a decay rounds down to nothing: no leftover offset where the sound sits still.
+// The console's output filters (NESdev wiki, APU Mixer), as one-pole filters at the output rate: the
+// NES's first-order high-pass at 90 Hz and low-pass at 14 kHz, or the Famicom's high-pass at 37 Hz
+// alone (what its RF modulator does after that varies). They run in 1/256ths of a level, so a decay
+// rounds down to nothing: no leftover offset where the sound sits still.
 enum { FILTER_FRAC = 8, COEF_ONE = 1 << 16 };
 static struct {
-	int rate;
+	int rate, console;
 	int32_t hp, lp;
 } coef;
 
-static inline void filterCoefs(int rate) {
-	if (coef.rate != rate) {
+static inline void filterCoefs(int rate, int console) {
+	if (coef.rate != rate || coef.console != console) {
 		double const pi = 3.14159265358979323846;
-		coef.hp = (int32_t) lrint(exp(-2.0 * pi * 90.0 / rate) * COEF_ONE);
-		coef.lp = (int32_t) lrint((1.0 - exp(-2.0 * pi * 14000.0 / rate)) * COEF_ONE);
+		bool const famicom = console == CONSOLE_SOUND_FAMICOM;
+		coef.hp = (int32_t) lrint(exp(-2.0 * pi * (famicom ? 37.0 : 90.0) / rate) * COEF_ONE);
+		coef.lp = famicom ? COEF_ONE : (int32_t) lrint((1.0 - exp(-2.0 * pi * 14000.0 / rate)) * COEF_ONE);
 		coef.rate = rate;
+		coef.console = console;
 	}
 }
 
@@ -397,7 +400,7 @@ static inline void emitSample(struct NES* nes, int32_t left, int32_t right, bool
 	if (nes->hpPrev == FILTER_SETTLE) {
 		settleSample(nes, left, right, stereo);
 	} else if (nes->audioCount + 2 <= nes->audioCapacity) {
-		filterCoefs(nes->sampleRate);
+		filterCoefs(nes->sampleRate, nes->consoleSound);
 		int16_t l = filter(&nes->hpPrev, &nes->hpOut, &nes->lpOut, left);
 		struct Mixer* m = &nes->mixer;
 		nes->audioOut[nes->audioCount++] = l;

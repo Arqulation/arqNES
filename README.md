@@ -122,7 +122,8 @@ only with Layer Selection or Channel Selection on.
 | | Crop Sides | 0, 4, 8, 12, 16 pixels |
 | | Layer Selection | Off, On (shows the switches below; Off shows everything) |
 | | Background, Sprites in Front, Sprites Behind the Background | Shown, Hidden |
-| Audio | Pulse 1, Pulse 2, Triangle, Noise, DMC (Samples) and Cart Sound Volume | 100%, 0% to 90% in tenths |
+| Audio | Console Sound | NES (90 Hz high-pass, 14 kHz low-pass), Famicom (37 Hz high-pass only) |
+| | Pulse 1, Pulse 2, Triangle, Noise, DMC (Samples) and Cart Sound Volume | 100%, 0% to 90% in tenths |
 | | The same channels' Position | Center, Left to Right in quarters |
 | | Each voice of the cart's sound chip: VRC6 Pulse 1, 2 and Sawtooth; VRC7 FM 1 to 6; Sunsoft 5B Square A, B and C; Namco 163 Wave 1 to 8; MMC5 Pulse 1, 2 and PCM (Samples) | Volume and Position as above, on top of Cart Sound Volume |
 | | Channel Selection | Off, On (shows the switches below; Off plays everything) |
@@ -365,6 +366,7 @@ the last frame; `coretest <core> <rom>` drives any libretro core and checks its 
 | `NESRUN_BIOS=<file>` | The Disk System BIOS |
 | `NESRUN_CHEAT=<codes>`, `NESRUN_JUMPER=n` | Cheats, and the cart's jumper setting |
 | `NESRUN_RAM=n` | Console RAM at power-on: 0 all $FF, 1 runs of $00 and $FF, 2 all $00 |
+| `NESRUN_FAMICOM=1` | The Famicom's output filter |
 | `NESRUN_OVERCLOCK=lines`, `NESRUN_POSTRENDER=1`, `NESRUN_SPRITES=1` | Overclock, after the picture; no sprite limit |
 | `NESRUN_SKIP=1` | Every frame but the last runs as one nobody sees |
 | `NESRUN_WAV=<file>`, `NESRUN_PPM=<file>`, `NESRUN_RAM=<file>` | Write the sound, the last frame, or the console's RAM |

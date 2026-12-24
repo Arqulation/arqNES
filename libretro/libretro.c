@@ -441,6 +441,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_nes_crop_horizontal", "Crop Sides", NULL,
 		"Pixels hidden at the left and right edges.",
 		NULL, "video", { { "0", NULL }, { "4", NULL }, { "8", NULL }, { "12", NULL }, { "16", NULL }, { NULL, NULL } }, "0" },
+	{ "arq_nes_console_sound", "Console Sound", NULL,
+		"The filters after the sound chip. NES: a high-pass at 90 Hz and a low-pass at 14 kHz. Famicom: a "
+		"high-pass at 37 Hz only, with more bass and treble.",
+		NULL, "audio", { { "NES", NULL }, { "Famicom", NULL }, { NULL, NULL } }, "NES" },
 	{ "arq_nes_volume_pulse1", "Pulse 1 Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
 	{ "arq_nes_pan_pulse1", "Pulse 1 Position", NULL, NULL, NULL, "audio", PAN_VALUES, "Center" },
 	{ "arq_nes_volume_pulse2", "Pulse 2 Volume", NULL, NULL, NULL, "audio", VOLUME_VALUES, "100%" },
@@ -663,6 +667,8 @@ static bool muted(const char* key) {
 // A side's gain falls as the channel moves to the other side
 static void readSoundOptions(void) {
 	static const char* keys[MIX_CHANNELS] = { "pulse1", "pulse2", "triangle", "noise", "dmc", "cart" };
+	nes.consoleSound = sub.consoleSound =
+		optionIs(environ_cb, "arq_nes_console_sound", "Famicom") ? CONSOLE_SOUND_FAMICOM : CONSOLE_SOUND_NES;
 	nes.mixer.custom = false;
 	for (int c = 0; c < MIX_CHANNELS; c++) {
 		char key[32];

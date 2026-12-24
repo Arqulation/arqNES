@@ -554,6 +554,8 @@ struct NES {
 	uint8_t extraButtons;
 	// What console RAM holds at power-on (enum PowerRam), the frontend's setting: real RAM starts unknown
 	uint8_t powerRam;
+	// The output filters after the APU (enum ConsoleSound), the frontend's setting
+	uint8_t consoleSound;
 
 	// Options that leave the hardware behind. Overclocking adds overclockLines lines each frame, in
 	// vblank or after the picture (overclockPostRender): the PPU repeats an idle line that many times
@@ -616,6 +618,8 @@ void cartFree(struct NES*);
 // nes.c
 // Console RAM at power-on: all $FF; runs of two $00 bytes and two $FF; all $00
 enum PowerRam { POWER_RAM_FF, POWER_RAM_RUNS, POWER_RAM_00 };
+// The output filters: the NES's 90 Hz high-pass and 14 kHz low-pass, or the Famicom's 37 Hz high-pass
+enum ConsoleSound { CONSOLE_SOUND_NES, CONSOLE_SOUND_FAMICOM };
 
 void nesInit(struct NES*);
 bool nesLoad(struct NES*, const uint8_t* data, size_t size);
