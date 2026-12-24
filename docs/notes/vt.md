@@ -139,9 +139,11 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   13's high nibble (board/onebus.c vt369Bank()).
 - $410B bits 4-5 make $8000-$FFFF writes act as MMC1 (2) or UNROM (3), as a VT32's $411D does. MAME
   ignores them; every game one board's menu starts with them set is written for that mapper, and none of
-  the others is. MMC1 starts afresh as the mode is entered.
+  the others is. MMC1 starts afresh as the mode is entered. A VT32 and a VT42xx board's menus start
+  their UNROM games the same way.
 - On the board with A24 on $410F bit 5, pattern banks past 16 MB ($4100 bit 3) are 8 KB of CHR RAM. Its
-  menu sets the bit for the games that upload their patterns, and for no others.
+  menu sets the bit for the games that upload their patterns, and for no others. So do the menus of
+  VT32 and VT42xx boards with a 16 MB flash.
 - One protection chip is bit-banged like I2C: a start, a command byte and an 8-bit parameter each with
   a ninth clock, a stop, 20 rising clocks in all; it then shifts out 256 minus the parameter with its
   nibbles swapped. A table read from one such chip is exactly that, and the games check the answer the

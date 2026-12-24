@@ -158,7 +158,11 @@ static int lines(const struct NES* nes) {
 // clock, bit 4 data) and $414B (bit 4); or a serial ROM, 7 on $4152 (bit 3 clock, bit 4 select, low, bit
 // 5 data out) and $4153 (bit 5 in), 8 on port $4139 (bit 1 clock, inverted, bit 2 select, bit 3 data)
 static int vt369Bank(const struct NES* nes) {
-	int board = vt369(nes) ? nes->cart.header[13] >> 4 : 0;
+	if (!vt369(nes)) {
+		// A VT32's or VT42xx's 16 MB flash, with CHR RAM past it
+		return vt09(nes) && nes->cart.prgSize == 0x1000000 ? 6 : 0;
+	}
+	int board = nes->cart.header[13] >> 4;
 	// The fourth protection chip's board also has A24 on $410F bit 5
 	return board <= 4 ? board : board == 8 ? 5 : 0;
 }
@@ -440,7 +444,7 @@ static int chrPage(const struct OneBus* s, uint16_t a) {
 // 8 KB of CHR RAM in place of the flash: a VT32's, or a board's past the 16 MB its flash takes of the
 // chip's addresses
 static bool chrRam(const struct NES* nes, const struct OneBus* s) {
-	return nes->cart.vram && (s->isVt32 ? (s->r411d & 4) || (s->r4242 & 1) : s->bank == 5 && (s->r41[0] & 8));
+	return nes->cart.vram && ((s->bank >= 5 && (s->r41[0] & 8)) || (s->isVt32 && ((s->r411d & 4) || (s->r4242 & 1))));
 }
 
 // A pattern byte as a VT32 reads it from the flash with $411E at $C0
@@ -933,11 +937,14 @@ static void busPrg8(struct NES* nes, uint16_t address, int bank) {
 }
 
 // Which cartridge mapper $8000-$FFFF writes act as: a VT32's $411D bits 0-1, 1 MMC1, 2 UNROM or 3 CNROM,
-// a VT369's $410B bits 4-5, 2 MMC1 or 3 UNROM; 0 MMC3
+// or a VT32's, VT42xx's or VT369's $410B bits 4-5, 2 MMC1 or 3 UNROM; 0 MMC3
 static int mapperMode(const struct NES* nes) {
 	const struct OneBus* s = OB;
 	int bits = s->r41[0xB] >> 4 & 3;
-	return vt32(nes) ? s->r411d & 3 : vt369(nes) && bits >= 2 ? bits - 1 : 0;
+	if (vt32(nes) && (s->r411d & 3)) {
+		return s->r411d & 3;
+	}
+	return vt09(nes) && bits >= 2 ? bits - 1 : 0;
 }
 
 static void onebusSync(struct NES* nes) {
