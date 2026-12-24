@@ -129,9 +129,14 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   A port reads the last value written on its output bits and the pins on the rest; the directions read
   back. Games change single bits with read-modify-write, so a port that reads $FF breaks them.
 - Boards wire some of the ports past the chip: to the flash's top address lines (A25 from $4152 or
-  $411E bit 0, A25-A26 from $41E6 bits 0-1, A24 from port $4139 bit 1 with $4138 its direction, the
-  chip's own addresses then wrapping within 16 MB), or to a chip. arqNES keeps which in NES 2.0 byte
+  $411E bit 0, A25-A26 from $41E6 bits 0-1, A24 from port $4139 bit 1 with $4138 its direction or from
+  $410F bit 5, the chip's own addresses then wrapping within 16 MB), or to a chip. arqNES keeps which in NES 2.0 byte
   13's high nibble (board/onebus.c vt369Bank()).
+- $410B bits 4-5 make $8000-$FFFF writes act as MMC1 (2) or UNROM (3), as a VT32's $411D does. MAME
+  ignores them; every game one board's menu starts with them set is written for that mapper, and none of
+  the others is. MMC1 starts afresh as the mode is entered.
+- On the board with A24 on $410F bit 5, pattern banks past 16 MB ($4100 bit 3) are 8 KB of CHR RAM. Its
+  menu sets the bit for the games that upload their patterns, and for no others.
 - One protection chip is bit-banged like I2C: a start, a command byte and an 8-bit parameter each with
   a ninth clock, a stop, 20 rising clocks in all; it then shifts out 256 minus the parameter with its
   nibbles swapped. A table read from one such chip is exactly that, and the games check the answer the
@@ -248,6 +253,14 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   high 128 bytes, others from the second half's; pixel 0 is the backdrop's colour and lets sprites show.
 - VT32 12-bit colours are RGB, red in the low 4 bits, blue in the high.
 - VT32 reads: $4119 0 (also PAL), $4132 and $4134 latches, $414A random.
+- VT32 sample voices (worked out from the programs that use them; MAME has none): two of unsigned 8-bit
+  samples from the flash, ended by $FF. $4012, $4035 bits 0-6 and $4036 are the start in 64-byte steps,
+  low to high, from the flash's own start and not through the program banks. $4033 bit 7 plays, bit 4 the
+  first voice and bit 3 the second: one that's off starts, one that's playing goes on. $4014 bits 0 and 1
+  read which play. The first's rate is the DMC's ($4010), the second's $4032 + 1 cycles a sample. $4031
+  and $4038 set their levels.
+- One program plays the first voice with $4033 = $50 and the second with $48, over 4-bit samples (a sign
+  and a size, low nibble or high first unknown). Its step rule isn't known, so arqNES plays nothing.
 
 ## Mirroring
 

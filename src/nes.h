@@ -746,6 +746,8 @@ static inline void nesBoardWriteSync(struct NES* nes) {
 void cartLevelsStart(struct NES*, int cycles);
 void cartLevelsPut(struct NES*, int32_t level, int cycles);
 int32_t cartLevelsSum(uint64_t first, uint64_t last, float sides[2]);
+// CPU cycles between the DMC's output clocks at the rate $4010 set
+int nesDmcPeriod(const struct NES*);
 void nesPpuSyncAhead(struct NES*, int clocks);
 void cpuReset(struct NES*, bool hard);
 void cpuStep(struct NES*);

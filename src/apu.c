@@ -786,6 +786,10 @@ static int dmcTimerPeriod(const struct NES* nes) {
 	return (nes->region == REGION_NTSC ? dmcNtsc : dmcPal)[nes->apu.dmc.rate] / 2 - 1;
 }
 
+int nesDmcPeriod(const struct NES* nes) {
+	return 2 * (dmcTimerPeriod(nes) + 1);
+}
+
 static void dmcOutputClock(struct Apu* apu) {
 	struct Dmc* d = &apu->dmc;
 	if (!d->silent) {

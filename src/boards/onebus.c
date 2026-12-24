@@ -32,8 +32,8 @@ struct OneBus {
 	// Whether the LCD as $2040-$2049 set it up at the last $2049 write shows a window of the picture
 	uint8_t lcd;
 	// A VT32's: $411D (bits 0-1 its MMC1, UNROM or CNROM mode, bit 2 CHR RAM), $4242 (bit 0 CHR RAM too),
-	// $4132 and $4134, its MMC1's shift register, control and program bank, and whether $411E has the
-	// pattern data's bits swapped
+	// $4132 and $4134, the MMC1 mode's shift register, control and program bank, and whether $411E has
+	// the pattern data's bits swapped
 	uint8_t r411d, r4242, r4132, r4134;
 	uint8_t mmc1Shift, mmc1Control, mmc1Prg;
 	bool chrSwap;
@@ -78,6 +78,15 @@ struct OneBus {
 		uint8_t address;
 		bool enable, read;
 	} text;
+	// A VT32's two sample voices (pcmRun()): the flash byte each plays next, CPU cycles until it, and the
+	// output level; $4032, $4035 and $4036 as written
+	struct {
+		uint32_t address;
+		uint16_t wait;
+		int8_t level;
+		bool playing;
+	} pcm[2];
+	uint8_t pcmRate, pcmHigh[2];
 };
 
 #define OB STATE(OneBus)
@@ -138,7 +147,8 @@ static int lines(const struct NES* nes) {
 // 5 data out) and $4153 (bit 5 in), 8 on port $4139 (bit 1 clock, inverted, bit 2 select, bit 3 data)
 static int vt369Bank(const struct NES* nes) {
 	int board = vt369(nes) ? nes->cart.header[13] >> 4 : 0;
-	return board <= 4 ? board : 0;
+	// The fourth protection chip's board also has A24 on $410F bit 5
+	return board <= 4 ? board : board == 8 ? 5 : 0;
 }
 
 static int vt369Protection(const struct NES* nes) {
@@ -344,6 +354,8 @@ static uint32_t flashHigh(const struct OneBus* s) {
 		return (s->r41x[0xE6] & 3u) << 15;
 	case 4:
 		return (s->r41x[0x39] & s->r41x[0x38] & 2u) << 13;
+	case 5:
+		return (s->r41x[0x0F] & 0x20u) << 9;
 	default:
 		return 0;
 	}
@@ -351,7 +363,7 @@ static uint32_t flashHigh(const struct OneBus* s) {
 
 // The pages below those lines, which the chip's own addresses wrap within: 32 MB, or 16 MB under A24
 static uint32_t flashWindow(const struct OneBus* s) {
-	return s->bank == 4 ? 0x3FFF : 0x7FFF;
+	return s->bank >= 4 ? 0x3FFF : 0x7FFF;
 }
 
 // A 1 KB page of the flash from the SoC's own: a VT369's start ($4160-$4161) moves it on, and $412C's
@@ -409,9 +421,10 @@ static int chrPage(const struct OneBus* s, uint16_t a) {
 	return bank < 0 ? 0 : (int) flashPage(s, (uint32_t) ((s->r41[0] & 0x0F) << 11 | (s->r20[8] >> 4 & 7) << 8 | bank));
 }
 
-// A VT32's 8 KB of CHR RAM in place of the flash
+// 8 KB of CHR RAM in place of the flash: a VT32's, or a board's past the 16 MB its flash takes of the
+// chip's addresses
 static bool chrRam(const struct NES* nes, const struct OneBus* s) {
-	return s->isVt32 && ((s->r411d & 4) || (s->r4242 & 1)) && nes->cart.vram;
+	return nes->cart.vram && (s->isVt32 ? (s->r411d & 4) || (s->r4242 & 1) : s->bank == 5 && (s->r41[0] & 8));
 }
 
 // A pattern byte as a VT32 reads it from the flash with $411E at $C0
@@ -830,7 +843,7 @@ static void vt369Line(struct NES* nes, const struct OneBus* s, int line) {
 	}
 }
 
-// A VT32's MMC1 mode: 16 KB at $8000 with $C000 fixed to the last, at $C000 with $8000 to the first,
+// The MMC1 mode: 16 KB at $8000 with $C000 fixed to the last, at $C000 with $8000 to the first,
 // or 32 KB
 static void mmc1Prg(struct NES* nes, const struct OneBus* s) {
 	int c = s->mmc1Control, p = s->mmc1Prg;
@@ -850,10 +863,18 @@ static void busPrg8(struct NES* nes, uint16_t address, int bank) {
 	}
 }
 
+// Which cartridge mapper $8000-$FFFF writes act as: a VT32's $411D bits 0-1, 1 MMC1, 2 UNROM or 3 CNROM,
+// a VT369's $410B bits 4-5, 2 MMC1 or 3 UNROM; 0 MMC3
+static int mapperMode(const struct NES* nes) {
+	const struct OneBus* s = OB;
+	int bits = s->r41[0xB] >> 4 & 3;
+	return vt32(nes) ? s->r411d & 3 : vt369(nes) && bits >= 2 ? bits - 1 : 0;
+}
+
 static void onebusSync(struct NES* nes) {
 	struct OneBus* s = OB;
 	bool two = s->r41[0xB] & 0x40, swap = s->r41[5] & 0x40;
-	if (vt32(nes) && (s->r411d & 3) == 1) {
+	if (mapperMode(nes) == 1) {
 		mmc1Prg(nes, s);
 	} else {
 		busPrg8(nes, 0x8000, prgBank(s, two || !swap ? (swap ? s->r41[9] : s->r41[7]) : 0xFE));
@@ -963,7 +984,8 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 		nes->cart.wram[0x2800 | (address & 0x7FF)] = value;
 	} else if (address >= 0x410C && address <= 0x41FF) {
 		if (address == 0x4162 || (address == 0x4152 && s->bank == 1) || (address == 0x411E && s->bank == 2) ||
-			(address == 0x41E6 && s->bank == 3) || ((address == 0x4138 || address == 0x4139) && s->bank == 4)) {
+			(address == 0x41E6 && s->bank == 3) || ((address == 0x4138 || address == 0x4139) && s->bank == 4) ||
+			(address == 0x410F && s->bank == 5)) {
 			nesBoardSync(nes);
 		}
 		if (address == 0x4162) {
@@ -1023,7 +1045,8 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 			nes->cpu.opcodeSwap = (uint8_t) ((nes->cpu.opcodeSwap & ~OPCODE_SWAP_OFF) | (value ? OPCODE_SWAP_OFF : 0));
 		}
 		if (address == 0x4112 || address == 0x411C || address == 0x4160 || address == 0x4161 || address == 0x4152 ||
-			address == 0x411E || address == 0x41E6 || address == 0x4138 || address == 0x4139) {
+			address == 0x411E || address == 0x41E6 || address == 0x4138 || address == 0x4139 ||
+			(address == 0x410F && s->bank == 5)) {
 			onebusSync(nes);
 		}
 	}
@@ -1081,7 +1104,7 @@ static void bankLines(struct NES* nes, uint8_t value) {
 	onebusSync(nes);
 }
 
-// A VT32's MMC1 register, written with its shift register full
+// The MMC1 mode's register, written with its shift register full
 static void mmc1Write(struct OneBus* s, uint16_t address) {
 	uint8_t v = s->mmc1Shift;
 	switch (address & 0x6000) {
@@ -1111,10 +1134,10 @@ static void mmc1Write(struct OneBus* s, uint16_t address) {
 	}
 }
 
-// A VT32's $8000-$FFFF in its MMC1 (1), UNROM (2) and CNROM (3) modes, onto the SoC's banks
-static void vt32Mapper(struct NES* nes, uint16_t address, uint8_t value) {
+// $8000-$FFFF in the MMC1, UNROM and CNROM modes (mapperMode()), onto the SoC's banks
+static void cartMapper(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
-	switch (s->r411d & 3) {
+	switch (mapperMode(nes)) {
 	case 1:
 		if (value & 0x80) {
 			s->mmc1Shift = 0x10;
@@ -1251,8 +1274,13 @@ static void drawingOut(struct NES* nes, uint8_t value) {
 	}
 }
 
+static bool pcmWrite(struct NES* nes, uint16_t address, uint8_t value);
+
 static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
+	if (pcmWrite(nes, address, value)) {
+		return;
+	}
 	if (address == 0x4034) {
 		s->dma = value;
 		// It sets the new DMA's low source byte too, unless $201D bit 0 is set
@@ -1281,7 +1309,12 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 			if ((reg == 7 || reg == 8) && scramble(nes) == 2) {
 				reg ^= 0xF;
 			}
+			int mode = mapperMode(nes);
 			s->r41[reg] = value;
+			if (reg == 0xB && mapperMode(nes) != mode) {
+				s->mmc1Shift = 0x10;
+				s->mmc1Control = 0x0C;
+			}
 			onebusSync(nes);
 		}
 		return;
@@ -1300,8 +1333,8 @@ static void onebusWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	if (address < 0x8000 || (s->r41[0xB] & 8)) {
 		return;
 	}
-	if (vt32(nes) && (s->r411d & 3)) {
-		vt32Mapper(nes, address, value);
+	if (mapperMode(nes)) {
+		cartMapper(nes, address, value);
 		return;
 	}
 	// MMC3's registers, onto the SoC's
@@ -1565,6 +1598,11 @@ static uint8_t onebusRead(struct NES* nes, uint16_t address) {
 	if (address == 0x4119) {
 		return nes->region == REGION_NTSC || vt32(nes) ? 0 : 0x18;
 	}
+	// Which of a VT32's sample voices play
+	if (address == 0x4014 && OB->isVt32) {
+		nesBoardSync(nes);
+		return (uint8_t) ((nes->cpu.openBus & 0xFC) | OB->pcm[0].playing | OB->pcm[1].playing << 1);
+	}
 	// The extra ports set as outputs read back what was written
 	if (address == 0x410E || address == 0x410F) {
 		const struct OneBus* s = OB;
@@ -1745,6 +1783,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 		STATE_BOOL(struct OneBus, chip.clock), STATE_BOOL(struct OneBus, chip.select),
 		STATE_BOOL(struct OneBus, lcdLow), STATE_BOOL(struct OneBus, ee.scl), STATE_BOOL(struct OneBus, ee.sda),
 		STATE_BOOL(struct OneBus, ee.out), STATE_BOOL(struct OneBus, adc.clock), STATE_BOOL(struct OneBus, adc.out),
+		STATE_BOOL(struct OneBus, pcm[0].playing), STATE_BOOL(struct OneBus, pcm[1].playing),
 		STATE_BOOL(struct OneBus, text.enable), STATE_BOOL(struct OneBus, text.read) };
 	stateBools(OB, bools, sizeof(bools) / sizeof(bools[0]));
 	struct VtSound* c = &OB->sound;
@@ -1768,6 +1807,10 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	OB->chip.bits = OB->chip.bits <= 20 ? OB->chip.bits : 0;
 	OB->adc.count = OB->adc.count <= 19 ? OB->adc.count : 0;
 	OB->text.address &= 0x7F;
+	for (int i = 0; i < 2; i++) {
+		OB->pcm[i].address &= 0x1FFFFFFF;
+		OB->pcm[i].wait = OB->pcm[i].wait ? OB->pcm[i].wait : 1;
+	}
 	OB->chrSwap = OB->chrSwap && vt32(nes);
 	nes->ppuReadHook = OB->chrSwap;
 	nes->ram8k = vt32Ram(nes);
@@ -1817,6 +1860,74 @@ static void vt369Screen(struct NES* nes, int* width, int* height, bool* whole) {
 	*whole = panel && !s->lcd;
 }
 
+// A VT32's sample voices: unsigned bytes from the flash, past the program banks, up to an $FF
+static void vt32Cycles(struct NES* nes, int cycles) {
+	struct OneBus* s = OB;
+	cartLevelsStart(nes, cycles);
+	while (cycles > 0) {
+		int run = cycles;
+		for (int i = 0; i < 2; i++) {
+			if (s->pcm[i].playing && s->pcm[i].wait < run) {
+				run = s->pcm[i].wait;
+			}
+		}
+		// Each voice at the DMC's full scale
+		cartLevelsPut(nes, (s->pcm[0].level + s->pcm[1].level) * 88, run);
+		cycles -= run;
+		for (int i = 0; i < 2; i++) {
+			if (!s->pcm[i].playing) {
+				continue;
+			}
+			s->pcm[i].wait -= (uint16_t) run;
+			if (s->pcm[i].wait) {
+				continue;
+			}
+			uint32_t const at = flashPage(s, s->pcm[i].address >> 10) << 10 | (s->pcm[i].address & 0x3FF);
+			uint8_t const value = nes->cart.prg[at % nes->cart.prgSize];
+			if (value == 0xFF) {
+				s->pcm[i].playing = false;
+				continue;
+			}
+			s->pcm[i].level = (int8_t) (value ^ 0x80);
+			s->pcm[i].address = (s->pcm[i].address + 1) & 0x1FFFFFFF;
+			s->pcm[i].wait = (uint16_t) (i ? s->pcmRate + 1 : nesDmcPeriod(nes));
+		}
+	}
+}
+
+// $4031 and $4038 the voices' levels, $4032 the second one's rate (the first has the DMC's), $4012,
+// $4035 and $4036 the address in 64-byte steps (its low 8, next 7 and top 8 bits), $4033 the voices on:
+// bit 7 both, bits 4 and 3 each. One still playing goes on, one off starts from the address.
+static bool pcmWrite(struct NES* nes, uint16_t address, uint8_t value) {
+	struct OneBus* s = OB;
+	if (!s->isVt32 || address < 0x4031 || address > 0x4038 || address == 0x4034 || address == 0x4037) {
+		return false;
+	}
+	nesBoardSync(nes);
+	switch (address) {
+	case 0x4031: case 0x4038:
+		s->pcm[address == 0x4038].level = (int8_t) (value ^ 0x80);
+		break;
+	case 0x4032:
+		s->pcmRate = value;
+		break;
+	case 0x4035: case 0x4036:
+		s->pcmHigh[address - 0x4035] = value;
+		break;
+	default:
+		for (int i = 0; i < 2; i++) {
+			bool const on = (value & 0x80) && (value & (0x10 >> i));
+			if (on && !s->pcm[i].playing) {
+				s->pcm[i].address = (uint32_t) s->pcmHigh[1] << 21 | (uint32_t) (s->pcmHigh[0] & 0x7F) << 14 |
+					(uint32_t) nes->apu.dmc.startRegister << 6;
+				s->pcm[i].wait = 1;
+			}
+			s->pcm[i].playing = on;
+		}
+	}
+	return true;
+}
+
 static void vt369Cycles(struct NES* nes, int cycles) {
 	struct OneBus* s = OB;
 	struct VtFlash flash = { (uint32_t) relative(s) << 13, s->bank ? flashWindow(s) << 10 | 0x3FF : UINT32_MAX,
@@ -1835,6 +1946,14 @@ static int32_t vt369AudioSum(struct NES* nes, uint64_t first, uint64_t last, flo
 }
 
 // A VT369, with its sound CPU
+const struct Board boardVt32 = {
+	.name = "OneBus", .oamAttributeBits = true, .reset = onebusReset, .write = onebusWrite, .read = onebusRead, .sync = onebusSync, .loaded = onebusLoaded,
+	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister, .ppuRead = onebusPpuRead,
+	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
+	.cpuCycles = vt32Cycles, .cpuQuiet = vt369Quiet, .audioSum = vt369AudioSum,
+	.stateSize = sizeof(struct OneBus),
+};
+
 const struct Board boardVt369 = {
 	.name = "OneBus", .oamAttributeBits = true, .reset = onebusReset, .write = onebusWrite, .read = onebusRead, .sync = onebusSync, .loaded = onebusLoaded,
 	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister, .ppuRead = onebusPpuRead,
