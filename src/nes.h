@@ -459,7 +459,8 @@ struct InputState {
 	uint8_t lastWrite;
 	uint8_t vsCounter;
 	// The VT pinball's plunger (reads into its low or high stretch, and whether high), or the mahjong
-	// panel's row
+	// panel's row and the tile its controller marks. A drawing pad has its D-pad's hold and whether that
+	// moved the pen last, and the pen's place in knob.
 	uint8_t vtCount, vtHigh;
 };
 

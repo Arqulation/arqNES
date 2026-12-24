@@ -35,8 +35,10 @@ desktops.
 - MAME's V.R. Technology VT02, VT03, VT09 and VT369 plug-and-play sets, the same way. The pinball's
   plunger is Down (hold, then let go) and its flippers B or Left and A or Right. The mahjong panel is
   on the keyboard with Game Focus on: tiles A-N on their letters, Kan left Ctrl, Pon left Alt, Chi
-  Space, Reach left Shift, Ron Z; Start and Select stay on the controller. A drawing pad's pen is the
-  mouse (its button presses the tip) or a touch; hold R to see that handheld's text display.
+  Space, Reach left Shift, Ron Z; Start and Select stay on the controller. Or the controller plays it
+  all: Left and Right mark a tile, A plays it, B is Pon, Y Chi, X Kan, L Reach and R Ron. A drawing
+  pad's pen is the mouse (its button presses the tip), a touch, or the D-pad with Y held to draw; hold
+  R to see that handheld's text display. RetroArch's netplay carries only the controller's controls.
 - NSF music files, with a small player.
 - Cheat cartridges, run as themselves:
   - The Game Genie option plugs the Game Genie in between the console and any cart game you load,

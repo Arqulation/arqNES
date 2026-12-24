@@ -1374,6 +1374,7 @@ static int touchX, touchY, touchFrames;
 // The crosshair the mouse and stick move, in 256ths of a pixel, and whether it's drawn
 static int crossX = 128 << 8, crossY = 120 << 8;
 static bool crossShown;
+enum { MAHJONG_TILES = 14 };
 static int stickX = -1, stickY;
 
 // Fine aim: the crosshair's speed in 256ths, from all of it down to a quarter as L2 is pulled
@@ -1547,6 +1548,89 @@ static void drawCrosshair(int scale) {
 	}
 }
 
+// A drawing pad's pen: a touch, the mouse with its button, or controller 1's D-pad with Y. Netplay
+// carries only the controller. The pen's place is kept in the state, from the screen's middle, for
+// the frames netplay and run-ahead go back over; vtHigh is whether the D-pad moved it last.
+static void readPen(void) {
+	struct InputConfig* in = &nes.input;
+	struct InputState* st = &nes.inputState;
+	static int mouseX, mouseY;
+	int penX = NES_WIDTH / 2 + (int16_t) st->knob[0], penY = NES_HEIGHT / 2 + (int16_t) st->knob[1];
+	bool touch = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED);
+	bool click = input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_TRIGGER);
+	int x = touch ? input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X)
+		: input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X);
+	int y = touch ? input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y)
+		: input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y);
+	int left = cropHorizontal, top = cropVertical, width = NES_WIDTH - 2 * left, height = NES_HEIGHT - 2 * top;
+	// No mouse (or netplay) reads 0, 0
+	if (touch || click || ((x || y) && (x != mouseX || y != mouseY))) {
+		penX = left + (x + 0x7FFF) * width / 0xFFFF;
+		penY = top + (y + 0x7FFF) * height / 0xFFFF;
+		st->vtHigh = 0;
+	}
+	if (!touch) {
+		mouseX = x;
+		mouseY = y;
+	}
+	// The game has the D-pad's Up and Down lines on the drawing pad's
+	uint8_t const pad = nes.pads[0] & 0xF0;
+	nes.pads[0] &= 0x0F;
+	st->vtCount = pad ? (uint8_t) (st->vtCount + (st->vtCount < 0xFF)) : 0;
+	if (pad) {
+		int const step = 1 + (st->vtCount > 8) + (st->vtCount > 24);
+		penX += pad & 0x80 ? step : pad & 0x40 ? -step : 0;
+		penY += pad & 0x20 ? step : pad & 0x10 ? -step : 0;
+		st->vtHigh = 1;
+	}
+	penX = penX < left ? left : penX >= left + width ? left + width - 1 : penX;
+	penY = penY < top ? top : penY >= top + height ? top + height - 1 : penY;
+	st->knob[0] = (uint16_t) (penX - NES_WIDTH / 2);
+	st->knob[1] = (uint16_t) (penY - NES_HEIGHT / 2);
+	in->zapperX = (int16_t) penX;
+	in->zapperY = (int16_t) penY;
+	in->zapperTrigger = touch || click || (nes.extraButtons & 2);
+	crossShown = st->vtHigh;
+	crossX = penX << 8;
+	crossY = penY << 8;
+}
+
+// The mahjong panel from controller 1, for netplay and devices with no keyboard: Left and Right pick a
+// tile's letter (vtHigh, kept in the state), A presses it, and the other buttons are the calls
+static void mahjongPad(void) {
+	struct InputState* st = &nes.inputState;
+	uint8_t const pad = nes.pads[0], turn = pad & 0xC0;
+	// Held, it goes on after 20 frames, a letter each 6
+	st->knob[0] = turn ? (uint16_t) (st->knob[0] + 1) : 0;
+	int const move = st->knob[0] == 1 || (st->knob[0] > 20 && st->knob[0] % 6 == 0) ? (turn & 0x80 ? 1 : MAHJONG_TILES - 1) : 0;
+	st->vtHigh = (uint8_t) ((st->vtHigh + move) % MAHJONG_TILES);
+	// The mark shows for 10 seconds after the pad's last use (knob[1]); while it's hidden, A only shows
+	// it (powerLow[0], until A is let go)
+	st->powerLow[0] = (pad & 1) && (st->powerLow[0] || !st->knob[1]);
+	st->knob[1] = turn || (pad & 1) ? 600 : (uint16_t) (st->knob[1] - (st->knob[1] > 0));
+	bool ron = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R);
+	const uint16_t keys[] = { (pad & 1) && !st->powerLow[0] ? RETROK_a + st->vtHigh : 0,
+		pad & 2 ? RETROK_LALT : 0, nes.extraButtons & 1 ? RETROK_LCTRL : 0,
+		nes.extraButtons & 2 ? RETROK_SPACE : 0, nes.extraButtons & 4 ? RETROK_LSHIFT : 0, ron ? RETROK_z : 0 };
+	for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		if (keys[i]) {
+			nes.keys[keys[i] >> 3] |= 1 << (keys[i] & 7);
+		}
+	}
+}
+
+// The mark on the tile A plays: its letter's cell in inverse, and a line under it
+static void drawTileMark(int scale) {
+	int const left = 8 + nes.inputState.vtHigh * 16;
+	for (int y = 192; y < 229; y++) {
+		if (y < 201 || y > 225) {
+			for (int x = left * scale; x < (left + 16) * scale; x++) {
+				video[y * NES_WIDTH * scale + x] ^= 0xFFFF;
+			}
+		}
+	}
+}
+
 static void readDevices(void) {
 	struct InputConfig* in = &nes.input;
 	crossShown = false;
@@ -1570,7 +1654,8 @@ static void readDevices(void) {
 		in->expansion = controls[arcadeSetup.controls];
 	}
 	extraButtons = arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_BUTTONS
-		|| arcadeSetup.controls == ARCADE_SWITCHES || arcadeSetup.controls == ARCADE_KEYPAD;
+		|| arcadeSetup.controls == ARCADE_SWITCHES || arcadeSetup.controls == ARCADE_KEYPAD
+		|| arcadeSetup.controls == ARCADE_MAHJONG || arcadeSetup.controls == ARCADE_DRAWING;
 	nes.extraButtons = 0;
 	if (extraButtons) {
 		static const unsigned ids[3] = { RETRO_DEVICE_ID_JOYPAD_X, RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_L };
@@ -1681,17 +1766,8 @@ static void readDevices(void) {
 	if (in->expansion == EXPANSION_MAT) {
 		in->powerPad = readMat(0);
 	}
-	// A drawing pad's pen: a touch, or the mouse with its button
 	if (in->expansion == EXPANSION_VT_DRAWING) {
-		bool touch = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED);
-		int x = touch ? input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X)
-			: input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X);
-		int y = touch ? input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y)
-			: input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y);
-		int width = NES_WIDTH - 2 * cropHorizontal, height = NES_HEIGHT - 2 * cropVertical;
-		in->zapperTrigger = touch || input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_TRIGGER);
-		in->zapperX = (int16_t) (cropHorizontal + (x + 0x7FFF) * width / 0xFFFF);
-		in->zapperY = (int16_t) (cropVertical + (y + 0x7FFF) * height / 0xFFFF);
+		readPen();
 	}
 }
 
@@ -1936,6 +2012,9 @@ void retro_run(void) {
 				nes.keys[key >> 3] |= 1 << (key & 7);
 			}
 		}
+		if (nes.input.expansion == EXPANSION_VT_MAHJONG) {
+			mahjongPad();
+		}
 	}
 	if (nes.dual) {
 		runDual();
@@ -1978,6 +2057,9 @@ void retro_run(void) {
 	if (text && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R)) {
 		memset(&video[(NES_HEIGHT - 28) * NES_WIDTH * scale], 0, 18 * NES_WIDTH * scale * sizeof(uint16_t));
 		drawText(NES_HEIGHT - 25, text, 0xFFFF, scale);
+	}
+	if (nes.input.expansion == EXPANSION_VT_MAHJONG && nes.inputState.knob[1]) {
+		drawTileMark(scale);
 	}
 	if (filter) {
 		// Each line twice, the second dimmed as the scanline

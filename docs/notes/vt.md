@@ -282,7 +282,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   plunger pulse on $4016 bit 0 (low for as long as it's pulled, then high for 5 reads), Select on bit
   1, and Start, both flippers, $4016's last bit 2 inverted and a changing bit on $4017 bits 0-4; the
   mahjong panel has 10 rows, the first selected by $4016 bit 0 and the next by bit 1 falling, each
-  row's first four keys on $4017 bits 1-4 with bit 1 low and its last four with it high.
+  row's first four keys on $4017 bits 1-4 with bit 1 low and its last four with it high. The game
+  draws its hand as 14 tiles 16 pixels apart from x 8, their letters at y 193-199 and the tiles at
+  y 202-224; the controller's mark goes by that.
   The changing bits come from a hash of the CPU cycle count, so a state replays them.
 - $410E-$410F read 16 extra input pins, 0 where MAME wires nothing. The pinball's nudge on pin 15;
   one casino set's buttons 3, 5 and 4 on pins 12, 14 and 15, low when pressed, its other pins high;
