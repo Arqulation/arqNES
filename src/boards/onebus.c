@@ -164,7 +164,7 @@ static int vt369Bank(const struct NES* nes) {
 	}
 	int board = nes->cart.header[13] >> 4;
 	// The fourth protection chip's board also has A24 on $410F bit 5
-	return board <= 4 ? board : board == 8 ? 5 : board == 11 ? 7 : 0;
+	return board <= 4 ? board : board == 8 ? 5 : board == 11 ? 7 : board == 12 ? 8 : 0;
 }
 
 static int vt369Protection(const struct NES* nes) {
@@ -179,6 +179,13 @@ static bool vt369Eeprom(const struct NES* nes) {
 	return vt369(nes) && (board == 10 || board == 11);
 }
 
+// 12: the LCD as 9, and a chip at $70 on an I2C bus on port $414B (bit 7 SCL, bit 6 SDA), whose registers
+// from $C1 on are 60 bytes of code the menu runs
+enum { CODE_CHIP = 8 };
+static uint8_t codeChip(const struct NES* nes, uint16_t address) {
+	return nes->cart.misc && nes->cart.miscSize >= 0x1100 && address >= 0xC1 && address < 0xC1 + 60 ? nes->cart.misc[0x1000 + address - 0xC1] : 0;
+}
+
 enum { EE_IDLE, EE_DEVICE, EE_ADDRESS, EE_WRITE, EE_READ, EE_ACK, EE_ACK_IN };
 
 // The 24C04's lines: after a start, the device byte ($A0, bit 1 the address's bit 8, bit 0 read), the
@@ -186,6 +193,9 @@ enum { EE_IDLE, EE_DEVICE, EE_ADDRESS, EE_WRITE, EE_READ, EE_ACK, EE_ACK_IN };
 static void eepromPins(struct NES* nes, bool scl, bool sda) {
 	struct OneBus* s = OB;
 	uint8_t* rom = nes->cart.wram + EEPROM;
+	bool code = s->bank == CODE_CHIP;
+	// The line is low while either end pulls it
+	sda = sda && (!code || s->ee.out);
 	if (s->ee.scl && scl && s->ee.sda != sda) {
 		// A start (data falling with the clock high) or a stop (rising)
 		s->ee.mode = sda ? EE_IDLE : EE_DEVICE;
@@ -199,7 +209,7 @@ static void eepromPins(struct NES* nes, bool scl, bool sda) {
 			if (++s->ee.count < 8) {
 				break;
 			}
-			if (s->ee.mode == EE_DEVICE && (s->ee.data & 0xFC) != 0xA0) {
+			if (s->ee.mode == EE_DEVICE && (s->ee.data & 0xFC) != (code ? 0xE0 : 0xA0)) {
 				s->ee.mode = EE_IDLE;
 				break;
 			}
@@ -210,7 +220,9 @@ static void eepromPins(struct NES* nes, bool scl, bool sda) {
 				s->ee.address = (uint16_t) ((s->ee.address & 0x100) | s->ee.data);
 				s->ee.next = EE_WRITE;
 			} else {
-				rom[s->ee.address] = s->ee.data;
+				if (!code) {
+					rom[s->ee.address] = s->ee.data;
+				}
 				s->ee.address = (uint16_t) ((s->ee.address & 0x1F0) | ((s->ee.address + 1) & 0xF));
 				s->ee.next = EE_WRITE;
 			}
@@ -235,7 +247,7 @@ static void eepromPins(struct NES* nes, bool scl, bool sda) {
 	} else if (s->ee.scl && !scl) {
 		// What it drives on the data line next: an acknowledge, or the byte's next bit
 		s->ee.out = s->ee.mode == EE_ACK ? false :
-			s->ee.mode == EE_READ ? rom[s->ee.address] >> (7 - s->ee.count) & 1 : true;
+			s->ee.mode == EE_READ ? (code ? codeChip(nes, s->ee.address) : rom[s->ee.address]) >> (7 - s->ee.count) & 1 : true;
 	}
 	s->ee.scl = scl;
 	s->ee.sda = sda;
@@ -245,7 +257,8 @@ static void eepromPins(struct NES* nes, bool scl, bool sda) {
 // $41E7 bits 2-4 the data, $4147 bit 6 chip select and bit 5 write (both low), $414B bit 1 register
 // select (low for the index), $41EB bit 4 read (low)
 static bool vt369Lcd(const struct NES* nes) {
-	return vt369(nes) && nes->cart.header[13] >> 4 == 9;
+	int board = nes->cart.header[13] >> 4;
+	return vt369(nes) && (board == 9 || board == 12);
 }
 
 // The controller's pins at a write to one: a byte on a rising write strobe, the index's low byte after its
@@ -356,9 +369,9 @@ static bool ram4k(const struct NES* nes) {
 	return vt09(nes) && !vt32(nes) && nes->cart.wramSize >= 0x3000;
 }
 
-// A VT369 in its new video modes ($201E set)
+// A VT369 in its new video modes ($201E's low bits; bit 4 alone keeps the NES's)
 static bool extended(const struct NES* nes, const struct OneBus* s) {
-	return nes->internalRom && s->r20[0xE];
+	return nes->internalRom && (s->r20[0xE] & 0x0F);
 }
 
 // $4160-$4161: where a VT369 sees its flash start, in 8 KB
@@ -1092,6 +1105,9 @@ static void vt369Write(struct NES* nes, uint16_t address, uint8_t value) {
 		if (vt369Lcd(nes) && (address == 0x4147 || address == 0x414B || address == 0x41EB)) {
 			lcdPins(s, address, old);
 		}
+		if (s->bank == CODE_CHIP && (address == 0x4148 || address == 0x414B)) {
+			eepromPins(nes, s->r41x[0x4B] & 0x80, !(s->r41x[0x48] & 0x40) || (s->r41x[0x4B] & 0x40));
+		}
 		if (address == 0x4152 && s->bank != 7 && vt369Eeprom(nes)) {
 			eepromPins(nes, value & 4, value & 8);
 		} else if (s->bank == 7 && (address == 0x410F || address == 0x4138 || address == 0x4139)) {
@@ -1662,6 +1678,8 @@ static uint8_t vt369Read(struct NES* nes, uint16_t address) {
 			in = s->chip.out ? (s->protection == 1 ? 0x02 : 0x20) : 0;
 		} else if (s->protection == 2 && address == 0x414B) {
 			in = s->chip.out ? 0x10 : 0;
+		} else if (s->bank == CODE_CHIP && address == 0x414B) {
+			in = s->ee.out ? 0xFF : 0xBF;
 		}
 		return portRead(in, s->r41x[address & 0xFF], s->r41x[address < 0x4150 ? 0x48 : 0x50]);
 	}
@@ -1834,9 +1852,7 @@ static void onebusReset(struct NES* nes, bool hard) {
 	s->bank = (uint8_t) vt369Bank(nes);
 	s->protection = (uint8_t) vt369Protection(nes);
 	nes->frameNmi = false;
-	if (vt369Eeprom(nes)) {
-		s->ee.out = true;
-	}
+	s->ee.out = vt369Eeprom(nes) || s->bank == CODE_CHIP;
 	if (hard && vt369Eeprom(nes)) {
 		// The EEPROM is the save, blank until the game writes it
 		nes->cart.battery = true;
@@ -1863,6 +1879,11 @@ static void onebusReset(struct NES* nes, bool hard) {
 	}
 	s->r41[8] = 1;
 	s->r41[9] = 2;
+	if (vt369(nes)) {
+		// The pattern banks in order: a menu picks its 8 KB by $201A alone
+		static const uint8_t banks[6] = { 4, 5, 6, 7, 0, 2 };
+		memcpy(&s->r20[2], banks, sizeof(banks));
+	}
 	s->lineAt = -1;
 	nesSetIrq(nes, IRQ_MAPPER, false);
 	wram8(nes);

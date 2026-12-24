@@ -129,7 +129,23 @@ static const uint8_t standIn[256] = {
 	// $07D9: the answer
 	[0xD8] = 0xAD, 0x00, 0x07, 0x60,
 };
-static const struct ArcadeChip builtInChips[] = { { .crc = 0x2E947780, .data = standIn, .size = sizeof(standIn) } };
+// The same for a chip on two boards' I2C bus, 60 bytes for $0106: writes of $2001 and $2000, reads of $4017
+// and $4016, writes of $2005, $2003 and $2006, and a wait. One console's flash has a copy of the chip's own
+// code past its menu's, laid out as the calls are
+static const uint8_t standIn70[256] = {
+	[0x00] = 0x8D, 0x01, 0x20, 0x60,
+	[0x0F] = 0x8D, 0x00, 0x20, 0x60,
+	[0x1C] = 0xAD, 0x17, 0x40, 0x60,
+	[0x20] = 0xAD, 0x16, 0x40, 0x60,
+	[0x24] = 0x8D, 0x05, 0x20, 0x60,
+	[0x28] = 0x8D, 0x03, 0x20, 0x60,
+	[0x2C] = 0x8D, 0x06, 0x20, 0x60,
+	[0x31] = 0x60,
+};
+static const struct ArcadeChip builtInChips[] = {
+	{ .crc = 0x2E947780, .data = standIn, .size = sizeof(standIn) },
+	{ .crc = 0xFFDFF46E, .data = standIn70, .size = sizeof(standIn70) },
+};
 
 #include "arcade-sets.inc"
 #include "vt-sets.inc"
@@ -236,7 +252,7 @@ uint8_t* arcadeBuild(const struct ArcadeChip* chips, int count, const char* name
 		const struct ArcadePiece* p = &pieces[set->first + i];
 		const struct ArcadeChip* chip = findChip(chips, count, p->crc);
 		chip = chip ? chip : findChip(parent, parentCount, p->crc);
-		chip = chip ? chip : findChip(builtInChips, 1, p->crc);
+		chip = chip ? chip : findChip(builtInChips, sizeof(builtInChips) / sizeof(builtInChips[0]), p->crc);
 		chip = chip ? chip : otherSetChip(p->crc, set, setChips);
 		if (!chip || p->from + p->size > chip->size) {
 			free(image);

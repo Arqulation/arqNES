@@ -154,6 +154,12 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   a ninth clock, a stop, 20 rising clocks in all; it then shifts out 256 minus the parameter with its
   nibbles swapped. A table read from one such chip is exactly that, and the games check the answer the
   same way.
+- Two boards have a chip at $70 on an I2C bus on port $414B (bit 7 SCL, bit 6 SDA). Their menus copy 60
+  bytes from its register $C1 on to $0106 and call them to write $2001, $2000, $2005, $2003 and $2006, to
+  read $4017 and $4016, and to wait. Nobody has dumped it; arqNES's stand-in is written from the calls.
+- $201E bit 4 alone leaves the NES's picture on; bits 0-3 choose the new modes. $2012-$2017 start as 4, 5,
+  6, 7, 0 and 2: a menu picks its 8 KB of patterns by $201A alone.
+- The sound CPU's opcode $B7 is LDA bank:absolute,Y (3 bytes), as $BF is with X.
 - A 24C04 EEPROM (512 bytes) on $4152 (bit 2 SCL, bit 3 SDA) and $4153 (bit 3 SDA in): device byte
   $A0 with bit 1 the address's bit 8, 16-byte page writes, sequential reads. It's the set's save, blank
   ($FF) at first; the game formats it and marks it with $AA $55 at $1FE. arqNES keeps it in work RAM
@@ -358,8 +364,11 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
     touch or the mouse (its button is the tip), scaled to that area so the pen lands under the
     pointer, and shows the LCD at the picture's foot while R is held.
 - $4114-$4115 and $411A-$411B are an RS-232 port, which MAME names but doesn't run and no set needs.
-- Five sets for motion controllers never start a sound channel and are silent, in MAME too. They write
-  $410F bits 0-3 and $4016 all the time they run, as if to a separate sound chip; none was dumped.
+- Five sets for motion controllers never start a sound channel and are silent, in MAME too. They send
+  a separate chip their sound over $410F bits 0-3, a nibble at each edge of $4016 bit 2, which the
+  chip acknowledges. The flash has the sounds: 8-byte frames of 21 3-bit codes (bit 2 the sign), low
+  bits first, the last bit 0. The program that decodes them is the chip's own and wasn't dumped, and
+  no usual ADPCM's step table decodes them cleanly.
   Another set leaves $4015 at 0 once a game starts and sends numbers out on $410E instead.
 - MAME's VT DMC fetches read 0, so its DMC is silent; arqNES fetches the bytes, and sets that play
   sampled music or voices sound where MAME's don't.
@@ -369,7 +378,7 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - What that family's other switches change.
 - VT369: sets on banked or serial flash. Whatever the EEPROM board drives with $4153 writes (sound,
   MAME guesses).
-- Sets that need a chip's contents nobody has dumped: an 8-pin chip a menu calls into (MAME's stand-in
-  doesn't fit it), an I2C chip at $70 whose 60 bytes the menu copies to RAM and runs, the program a
-  sound board's MCU sends at boot through a port handshake. One dump has a stuck address line (each
-  even byte repeats the odd one).
+- Dumps that lack part of their flash: one has a stuck address line (each even byte repeats the odd
+  one), and one is 32 MB of a console whose menu starts games in 94 different megabytes, through a
+  wireless pad's receiver on $414A-$414B.
+- One console's SD card slot: its built-in games run without it.

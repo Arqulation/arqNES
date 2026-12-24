@@ -30,7 +30,7 @@ static const uint8_t modes[256] = {
 	IMM, IDX, IMM, IDX, ZP, ZP, ZP, ZP, IMP, IMM, IMP, IMM, ABS, ABS, ABS, ABS,
 	IMM, IDY, IMP, IDY, ZPX, ZPX, ZPY, ZPY, IMP, ABY, IMP, ABY, ABX, ABX, ABY, ABY,
 	IMM, IDX, IMM, IDX, ZP, ZP, ZP, IMP, IMP, IMM, IMP, IMM, ABS, ABS, ABS, ABS,
-	IMM, IDY, IMP, IDY, ZPX, ZPX, ZPY, ZPY, IMP, ABY, IMP, ABY, ABX, ABX, ABY, IMP,
+	IMM, IDY, IMP, IDY, ZPX, ZPX, ZPY, IMP, IMP, ABY, IMP, ABY, ABX, ABX, ABY, IMP,
 	IMM, IDX, IMP, IDX, ZP, ZP, ZP, ZP, IMP, IMM, IMP, IMM, ABS, ABS, ABS, ABS,
 	IMM, IDY, IMP, IDY, ZPX, ZPX, ZPX, ZPX, IMP, ABY, IMP, ABY, ABX, ABX, ABX, ABX,
 	IMM, IDX, IMM, IDX, ZP, ZP, ZP, ZP, IMP, IMM, IMP, IMM, ABS, ABS, ABS, ABS,
@@ -366,7 +366,7 @@ static int step(struct VtSound* c, struct NES* nes, const struct VtFlash* f) {
 	case 0xA0: case 0xA4: case 0xAC: case 0xB4: case 0xBC:
 		setNZ(c, c->y = rd(c, nes, ea));
 		break;
-	case 0xA3: case 0xAF: case 0xB3: case 0xB7:
+	case 0xA3: case 0xAF: case 0xB3:
 		setNZ(c, c->a = c->x = rd(c, nes, ea));
 		break;
 	case 0x81: case 0x85: case 0x8D: case 0x91: case 0x95: case 0x99: case 0x9D:
@@ -644,6 +644,9 @@ static int step(struct VtSound* c, struct NES* nes, const struct VtFlash* f) {
 		setNZ(c, c->a = flash(nes, f, (uint32_t) c->bank << 16 | (uint32_t) (base + c->y)));
 		break;
 	}
+	case 0xB7:
+		setNZ(c, c->a = flash(nes, f, ((uint32_t) c->bank << 16 | fetch16(c, nes)) + c->y));
+		break;
 	case 0xBF:
 		setNZ(c, c->a = flash(nes, f, ((uint32_t) c->bank << 16 | fetch16(c, nes)) + c->x));
 		break;
