@@ -67,26 +67,27 @@ static void jySyncPrg(struct NES* nes, int and, int or) {
 	}
 }
 
+// The CHR registers count banks of the mode's size, as the PRG ones do (FCEUmm's jyasic.c)
 static void jySyncChr(struct NES* nes, int and, int or) {
 	struct Jy* j = JY;
 	if ((j->mode[3] & 0x80) && (j->mode[0] & 0x18) == 0x08) {
 		for (int b = 0; b < 8; b += 4) {
-			chr4(nes, 0x400 * b, ((j->chr[(j->latch[b / 4] & 2) | b] & and) >> 2) | (or >> 2));
+			chr4(nes, 0x400 * b, (j->chr[(j->latch[b / 4] & 2) | b] & (and >> 2)) | (or >> 2));
 		}
 		return;
 	}
 	switch (j->mode[0] & 0x18) {
 	case 0x00:
-		chr8(nes, ((j->chr[0] & and) >> 3) | (or >> 3));
+		chr8(nes, (j->chr[0] & (and >> 3)) | (or >> 3));
 		break;
 	case 0x08:
 		for (int b = 0; b < 8; b += 4) {
-			chr4(nes, 0x400 * b, ((j->chr[b] & and) >> 2) | (or >> 2));
+			chr4(nes, 0x400 * b, (j->chr[b] & (and >> 2)) | (or >> 2));
 		}
 		break;
 	case 0x10:
 		for (int b = 0; b < 8; b += 2) {
-			chr2(nes, 0x400 * b, ((j->chr[b] & and) >> 1) | (or >> 1));
+			chr2(nes, 0x400 * b, (j->chr[b] & (and >> 1)) | (or >> 1));
 		}
 		break;
 	case 0x18:
