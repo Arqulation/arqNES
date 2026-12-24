@@ -30,6 +30,10 @@ static inline int preLine(const struct NES* nes) {
 	return nes->region == REGION_NTSC ? 261 : 311;
 }
 
+bool ppuBlanking(const struct NES* nes) {
+	return nes->ppu.scanline >= vblankLine(nes) && nes->ppu.scanline < preLine(nes);
+}
+
 static inline bool renderLine(const struct NES* nes) {
 	return nes->ppu.scanline < 240 || nes->ppu.scanline == preLine(nes);
 }

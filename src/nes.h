@@ -311,6 +311,8 @@ struct Board {
 	// those, which registerWrite and registerRead take and the PPU doesn't see; NULL for none
 	bool (*ownsRegister)(struct NES*, uint16_t address);
 	uint8_t (*registerRead)(struct NES*, uint16_t address);
+	// $2000 bit 7 reads as set through the vertical blank, whatever $2002 has been read
+	bool blankAt2000;
 	// Writes to $4014 the board's own DMA takes (returning true) instead of the CPU's
 	bool (*spriteDma)(struct NES*, uint8_t page);
 	// For a board watching every PPU address (not an MMC3's A12 filter) whose watch can't raise its IRQ:
@@ -769,6 +771,8 @@ void ppuReset(struct NES*, bool hard);
 void ppuStep(struct NES*);
 void ppuHalfStep(struct NES*);
 uint8_t ppuReadRegister(struct NES*, uint16_t address);
+// Whether the PPU, as caught up, is on one of the vertical blank's lines
+bool ppuBlanking(const struct NES*);
 void ppuWriteRegister(struct NES*, uint16_t address, uint8_t value, uint8_t busBefore);
 bool ppuNmiOutput(const struct NES*);
 int ppuQuietDots(const struct NES*);

@@ -19,6 +19,9 @@ uint8_t busRead(struct NES* nes, uint16_t address) {
 		} else if ((address & 7) != 2 || nes->exactPpu || nes->dotPpu || !fastStatusAhead(nes, &value)) {
 			nesPpuSync(nes);
 			value = ppuReadRegister(nes, address);
+			if (__builtin_expect(nes->board->blankAt2000, 0) && address == 0x2000) {
+				value = (value & 0x7F) | (ppuBlanking(nes) ? 0x80 : 0);
+			}
 			if ((address & 7) == 7 && nes->board->irqQuietDots) {
 				nes->mapperQuietTicks = 0;
 			}

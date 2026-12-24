@@ -125,6 +125,8 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   with the APU and the sound CPU's clock on every third (NTSC only, as all these sets are).
 - Reads MAME gives fixed values: $415C $F0, $41B7 4, $4199 2 (serial ready); $418A random.
 - $4160-$4161 (12 bits): where the chip sees the flash start, in 8 KB, for program and graphics.
+- $2000 bit 7 reads as set through the vertical blank. MAME returns nothing there; programs in eight
+  sets wait on it with a loop until it's clear and one until it's set, and one hung for good without it.
 - Ports: $414A and $414B with $4148 their direction, $4152 and $4153 with $4150 (bit set: output).
   A port reads the last value written on its output bits and the pins on the rest; the directions read
   back. Games change single bits with read-modify-write, so a port that reads $FF breaks them.
@@ -188,7 +190,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 ### Sound CPU
 
 - A second 6502 on the 21.48 MHz crystal (12 cycles to the CPU's), held in reset until $4162 = $0D;
-  any other value holds it again. It reads its vectors from the sound RAM: reset at $7FC, the
+  any other value holds it again. The CPU reads the sound RAM as 0 while $4162 is 0: worked out from a
+  game whose reset vector points there, so that a BRK takes it to its real start in the IRQ vector (MAME
+  reads the RAM). The sound CPU reads its vectors from the sound RAM: reset at $7FC, the
   interrupt at $7F8. Its map: $0000-$17FF its own RAM, $1800-$1FFF the sound RAM, $4000-$4FFF the
   internal ROM; nothing else reads back but its registers.
 - Opcodes past the 6502's: $C2 PHX, $D2 PHY, $3C PLX, $34 PLY, $5A sets the data bank from A and $7A
@@ -326,6 +330,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
     touch or the mouse (its button is the tip), scaled to that area so the pen lands under the
     pointer, and shows the LCD at the picture's foot while R is held.
 - $4114-$4115 and $411A-$411B are an RS-232 port, which MAME names but doesn't run and no set needs.
+- Five sets for motion controllers never start a sound channel and are silent, in MAME too. They write
+  $410F bits 0-3 and $4016 all the time they run, as if to a separate sound chip; none was dumped.
+  Another set leaves $4015 at 0 once a game starts and sends numbers out on $410E instead.
 - MAME's VT DMC fetches read 0, so its DMC is silent; arqNES fetches the bytes, and sets that play
   sampled music or voices sound where MAME's don't.
 

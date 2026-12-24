@@ -1535,14 +1535,14 @@ static bool onebusDma(struct NES* nes, uint8_t page) {
 	return true;
 }
 
-// A VT369's registers past the VT03's, as MAME has them: the multiplier and divider, the sound RAM,
-// latches read back, the ports ($4148 and $4150 their directions), $415C (a menu waits for its top
-// bits), $418A (random), the serial port ready
+// A VT369's registers past the VT03's, as MAME has them: the multiplier and divider, the sound RAM (0
+// while $4162 is 0), latches read back, the ports ($4148 and $4150 their directions), $415C (a menu
+// waits for its top bits), $418A (random), the serial port ready
 static uint8_t vt369Read(struct NES* nes, uint16_t address) {
 	struct OneBus* s = OB;
 	if (address >= 0x4800 && address <= 0x4FFF) {
 		nesBoardSync(nes);
-		return nes->cart.wram[0x2800 | (address & 0x7FF)];
+		return s->r41x[0x62] ? nes->cart.wram[0x2800 | (address & 0x7FF)] : 0;
 	}
 	if (vt369Lcd(nes) && address == 0x414F) {
 		return portRead((uint8_t) (lcdData(s) | 0xE0), s->r41x[0x4F], s->r41x[0x4C]);
@@ -1957,7 +1957,7 @@ const struct Board boardVt32 = {
 const struct Board boardVt369 = {
 	.name = "OneBus", .oamAttributeBits = true, .reset = onebusReset, .write = onebusWrite, .read = onebusRead, .sync = onebusSync, .loaded = onebusLoaded,
 	.registerWrite = onebusRegisterWrite, .registerRead = onebusRegisterRead, .ownsRegister = onebusOwnsRegister, .ppuRead = onebusPpuRead,
-	.scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
+	.blankAt2000 = true, .scanline = onebusScanline, .irqQuietDots = onebusIrqQuietDots, .scanlineBlank = true, .spriteDma = onebusDma,
 	.cpuCycles = vt369Cycles, .cpuQuiet = vt369Quiet, .audioSum = vt369AudioSum, .screen = vt369Screen,
 	.batteryRam = vt369BatteryRam, .stateSize = sizeof(struct OneBus),
 };
