@@ -180,8 +180,9 @@ for name, parent, crc, size, pal, sub, console, lines, introm, serial, ram, star
     past16 = name in ('g6_666', 'hhgc319', 'bl339')
     # A VT32's 32 KB of work RAM (8 KB of CPU RAM and the extended palette among it) and 8 KB of CHR RAM
     vt32 = console == 9
+    # A PAL chip has the PAL clones' timing (NES 2.0's Dendy), not a PAL NES's
     h = [0x4E, 0x45, 0x53, 0x1A, prg, chr_, 0x00, 0x0B if console else 0x08, 0x01 | sub << 4,
-        prgHigh | chrHigh << 4, 0x09 if vt32 else 0x0B if ram64 else 0x07, 0x07 if vt32 or ram or lines == 8 or past16 else 0x00, 1 if pal else 0, console | lines << 4,
+        prgHigh | chrHigh << 4, 0x09 if vt32 else 0x0B if ram64 else 0x07, 0x07 if vt32 or ram or lines == 8 or past16 else 0x00, 3 if pal else 0, console | lines << 4,
         0 if introm is None and serial is None else 1, 0x00]
     count = 2 + (introm is not None) + (serial is not None)
     misc = 0x1100 if serial is not None else 0 if introm is None else 0x1000

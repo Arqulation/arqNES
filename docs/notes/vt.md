@@ -12,6 +12,9 @@ taken from either.
 - $0000-$07FF RAM (mirrored to $1FFF), $6000-$7FFF RAM.
 - VT09 and later (NES 2.0 extended console types 8-10): $0000-$0FFF RAM, mirrored to $1FFF. arqNES
   keeps the second 2 KB after the work RAM's 8 KB.
+- A PAL chip has the PAL clones' timing (the CPU at 1/15 of 26.6 MHz, vblank from line 291), as MAME
+  has it. With a PAL NES's, from line 241, a game that turns NMIs on before its picture is caught by one
+  already due and hangs in it.
 - $2000-$2007 are the usual PPU registers (mirrored every $20, not every 8); $2010-$201F are the
   SoC's own and don't touch the PPU's.
 
