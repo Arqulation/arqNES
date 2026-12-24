@@ -276,8 +276,10 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   first voice and bit 3 the second: one that's off starts, one that's playing goes on. $4014 bits 0 and 1
   read which play. The first's rate is the DMC's ($4010), the second's $4032 + 1 cycles a sample. $4031
   and $4038 set their levels.
-- One program plays the first voice with $4033 = $50 and the second with $48, over 4-bit samples (a sign
-  and a size, low nibble or high first unknown). Its step rule isn't known, so arqNES plays nothing.
+- $4033 bit 6 in place of bit 7 ($50 the first voice, $48 the second) plays a 4-bit form up to the bytes
+  00 00 FF, a nibble a sample, the high one first: IMA ADPCM with 12-bit levels, steps 0-56 of IMA's
+  table, and sizes 0-7 moving the step by -1, -1, -1, -1, 1, 2, 4 and 6. Each voice starts from level and
+  step 0. The programs' samples end within 4 of 0 that way. $4039 bits 4 and 3 stop the two voices.
 
 ## Mirroring
 

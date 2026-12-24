@@ -89,9 +89,18 @@ struct OneBus {
 	uint8_t pcmRate, pcmHigh[2];
 	// The same lines as outer while the chip reads pattern data, where they're the board's own
 	uint16_t outerChr;
+	// Each sample voice's 4-bit form: its level (12 bits), step, how many of the last bytes were 0, and
+	// whether it plays that form and is at a byte's second half
+	struct {
+		int16_t level;
+		uint8_t step, zeros;
+		bool on, half;
+	} adpcm[2];
 };
 
 #define OB STATE(OneBus)
+// The last of the 4-bit samples' steps (adpcmNext())
+#define ADPCM_LAST 56
 _Static_assert(sizeof(struct OneBus) <= sizeof(((struct NES*) 0)->boardState), "OneBus fits the board state");
 
 // A VT369's extended palette ($3C00-$3FFF in the new modes) and OAM's second 256 bytes, in work RAM
@@ -1852,6 +1861,8 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 		STATE_BOOL(struct OneBus, lcdLow), STATE_BOOL(struct OneBus, ee.scl), STATE_BOOL(struct OneBus, ee.sda),
 		STATE_BOOL(struct OneBus, ee.out), STATE_BOOL(struct OneBus, adc.clock), STATE_BOOL(struct OneBus, adc.out),
 		STATE_BOOL(struct OneBus, pcm[0].playing), STATE_BOOL(struct OneBus, pcm[1].playing),
+		STATE_BOOL(struct OneBus, adpcm[0].on), STATE_BOOL(struct OneBus, adpcm[0].half),
+		STATE_BOOL(struct OneBus, adpcm[1].on), STATE_BOOL(struct OneBus, adpcm[1].half),
 		STATE_BOOL(struct OneBus, text.enable), STATE_BOOL(struct OneBus, text.read) };
 	stateBools(OB, bools, sizeof(bools) / sizeof(bools[0]));
 	struct VtSound* c = &OB->sound;
@@ -1879,6 +1890,8 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	for (int i = 0; i < 2; i++) {
 		OB->pcm[i].address &= 0x1FFFFFFF;
 		OB->pcm[i].wait = OB->pcm[i].wait ? OB->pcm[i].wait : 1;
+		OB->adpcm[i].level = OB->adpcm[i].level > 2047 ? 2047 : OB->adpcm[i].level < -2048 ? -2048 : OB->adpcm[i].level;
+		OB->adpcm[i].step = OB->adpcm[i].step <= ADPCM_LAST ? OB->adpcm[i].step : ADPCM_LAST;
 	}
 	OB->chrSwap = OB->chrSwap && vt32(nes);
 	nes->ppuReadHook = OB->chrSwap;
@@ -1929,7 +1942,33 @@ static void vt369Screen(struct NES* nes, int* width, int* height, bool* whole) {
 	*whole = panel && !s->lcd;
 }
 
-// A VT32's sample voices: unsigned bytes from the flash, past the program banks, up to an $FF
+static int voiceLevel(const struct OneBus* s, int i) {
+	return s->adpcm[i].on ? s->adpcm[i].level : s->pcm[i].level * 16;
+}
+
+// The next sample of a voice's 4-bit form, IMA ADPCM with smaller moves between its steps: false at its end
+static bool adpcmNext(struct OneBus* s, int i, uint8_t byte) {
+	static const uint16_t steps[ADPCM_LAST + 1] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41,
+		45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449,
+		494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552 };
+	static const int8_t moves[8] = { -1, -1, -1, -1, 1, 2, 4, 6 };
+	if (!s->adpcm[i].half) {
+		if (byte == 0xFF && s->adpcm[i].zeros >= 2) {
+			return false;
+		}
+		s->adpcm[i].zeros = byte ? 0 : s->adpcm[i].zeros < 2 ? s->adpcm[i].zeros + 1 : 2;
+	}
+	int const code = s->adpcm[i].half ? byte & 15 : byte >> 4, step = steps[s->adpcm[i].step];
+	int const change = (step >> 3) + (code & 4 ? step : 0) + (code & 2 ? step >> 1 : 0) + (code & 1 ? step >> 2 : 0);
+	int const level = s->adpcm[i].level + (code & 8 ? -change : change), next = s->adpcm[i].step + moves[code & 7];
+	s->adpcm[i].level = (int16_t) (level > 2047 ? 2047 : level < -2048 ? -2048 : level);
+	s->adpcm[i].step = (uint8_t) (next < 0 ? 0 : next > ADPCM_LAST ? ADPCM_LAST : next);
+	s->adpcm[i].half = !s->adpcm[i].half;
+	return true;
+}
+
+// A VT32's sample voices, from the flash past the program banks: unsigned bytes up to an $FF, or the
+// 4-bit form, the high nibble first, up to 00 00 FF
 static void vt32Cycles(struct NES* nes, int cycles) {
 	struct OneBus* s = OB;
 	cartLevelsStart(nes, cycles);
@@ -1941,7 +1980,7 @@ static void vt32Cycles(struct NES* nes, int cycles) {
 			}
 		}
 		// Each voice at the DMC's full scale
-		cartLevelsPut(nes, (s->pcm[0].level + s->pcm[1].level) * 88, run);
+		cartLevelsPut(nes, (voiceLevel(s, 0) + voiceLevel(s, 1)) * 11 / 2, run);
 		cycles -= run;
 		for (int i = 0; i < 2; i++) {
 			if (!s->pcm[i].playing) {
@@ -1953,12 +1992,14 @@ static void vt32Cycles(struct NES* nes, int cycles) {
 			}
 			uint32_t const at = flashPage(s, s->pcm[i].address >> 10) << 10 | (s->pcm[i].address & 0x3FF);
 			uint8_t const value = nes->cart.prg[at % nes->cart.prgSize];
-			if (value == 0xFF) {
+			if (s->adpcm[i].on ? !adpcmNext(s, i, value) : value == 0xFF) {
 				s->pcm[i].playing = false;
 				continue;
 			}
-			s->pcm[i].level = (int8_t) (value ^ 0x80);
-			s->pcm[i].address = (s->pcm[i].address + 1) & 0x1FFFFFFF;
+			if (!s->adpcm[i].on) {
+				s->pcm[i].level = (int8_t) (value ^ 0x80);
+			}
+			s->pcm[i].address = (s->pcm[i].address + !s->adpcm[i].half) & 0x1FFFFFFF;
 			s->pcm[i].wait = (uint16_t) (i ? s->pcmRate + 1 : nesDmcPeriod(nes));
 		}
 	}
@@ -1966,16 +2007,18 @@ static void vt32Cycles(struct NES* nes, int cycles) {
 
 // $4031 and $4038 the voices' levels, $4032 the second one's rate (the first has the DMC's), $4012,
 // $4035 and $4036 the address in 64-byte steps (its low 8, next 7 and top 8 bits), $4033 the voices on:
-// bit 7 both, bits 4 and 3 each. One still playing goes on, one off starts from the address.
+// bit 7 both, bits 4 and 3 each. One still playing goes on, one off starts from the address. With bit 6
+// in place of bit 7 it starts the 4-bit form and leaves the other voice alone; $4039's bits 4 and 3 stop.
 static bool pcmWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	struct OneBus* s = OB;
-	if (!s->isVt32 || address < 0x4031 || address > 0x4038 || address == 0x4034 || address == 0x4037) {
+	if (!s->isVt32 || address < 0x4031 || address > 0x4039 || address == 0x4034 || address == 0x4037) {
 		return false;
 	}
 	nesBoardSync(nes);
 	switch (address) {
 	case 0x4031: case 0x4038:
 		s->pcm[address == 0x4038].level = (int8_t) (value ^ 0x80);
+		s->adpcm[address == 0x4038].on = s->adpcm[address == 0x4038].on && s->pcm[address == 0x4038].playing;
 		break;
 	case 0x4032:
 		s->pcmRate = value;
@@ -1983,10 +2026,21 @@ static bool pcmWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	case 0x4035: case 0x4036:
 		s->pcmHigh[address - 0x4035] = value;
 		break;
+	case 0x4039:
+		for (int i = 0; i < 2; i++) {
+			s->pcm[i].playing = s->pcm[i].playing && !(value & (0x10 >> i));
+		}
+		break;
 	default:
 		for (int i = 0; i < 2; i++) {
-			bool const on = (value & 0x80) && (value & (0x10 >> i));
+			bool const packed = !(value & 0x80) && (value & 0x40);
+			bool const on = (value & 0xC0) && (value & (0x10 >> i));
+			if (packed && !on) {
+				continue;
+			}
 			if (on && !s->pcm[i].playing) {
+				memset(&s->adpcm[i], 0, sizeof(s->adpcm[i]));
+				s->adpcm[i].on = packed;
 				s->pcm[i].address = (uint32_t) s->pcmHigh[1] << 21 | (uint32_t) (s->pcmHigh[0] & 0x7F) << 14 |
 					(uint32_t) nes->apu.dmc.startRegister << 6;
 				s->pcm[i].wait = 1;
