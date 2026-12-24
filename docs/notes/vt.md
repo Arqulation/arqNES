@@ -142,7 +142,8 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - $410B bits 4-5 make $8000-$FFFF writes act as MMC1 (2) or UNROM (3), as a VT32's $411D does. MAME
   ignores them; every game one board's menu starts with them set is written for that mapper, and none of
   the others is. MMC1 starts afresh as the mode is entered. A VT32 and a VT42xx board's menus start
-  their UNROM games the same way.
+  their UNROM games the same way. Only 3 counts on those and the VT09: programs written for them set
+  $410B to $E0 and go on using the MMC3 registers.
 - On the board with A24 on $410F bit 5, pattern banks past 16 MB ($4100 bit 3) are 8 KB of CHR RAM. Its
   menu sets the bit for the games that upload their patterns, and for no others. So do the menus of
   VT32 and VT42xx boards with a 16 MB flash.

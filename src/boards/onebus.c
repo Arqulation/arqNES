@@ -937,14 +937,14 @@ static void busPrg8(struct NES* nes, uint16_t address, int bank) {
 }
 
 // Which cartridge mapper $8000-$FFFF writes act as: a VT32's $411D bits 0-1, 1 MMC1, 2 UNROM or 3 CNROM,
-// or a VT32's, VT42xx's or VT369's $410B bits 4-5, 2 MMC1 or 3 UNROM; 0 MMC3
+// or $410B bits 4-5, 3 UNROM or on a VT369 2 MMC1; 0 MMC3
 static int mapperMode(const struct NES* nes) {
 	const struct OneBus* s = OB;
 	int bits = s->r41[0xB] >> 4 & 3;
 	if (vt32(nes) && (s->r411d & 3)) {
 		return s->r411d & 3;
 	}
-	return vt09(nes) && bits >= 2 ? bits - 1 : 0;
+	return bits == 3 && vt09(nes) ? 2 : bits == 2 && vt369(nes) ? 1 : 0;
 }
 
 static void onebusSync(struct NES* nes) {
