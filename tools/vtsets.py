@@ -121,6 +121,9 @@ for m in re.finditer(r'^CONS\(\s*[^,]+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+),\s*(\w+
     if int(at, 16) != 0 or size % 0x4000:
         continue
     sub, pal, swap, console, lines = v
+    # MAME leaves the half of a VT32's 64 MB past the chip's addresses unreachable; $412C's lines reach it
+    if console == 9 and lines == 1 and size == 0x4000000:
+        lines = 7
     # One A25 line reaches 64 MB of a bigger chip, A25-A26 128 MB
     if console == 10 and lines and lines <= 4:
         size = min(size, 0x8000000 if lines == 3 else 0x4000000)

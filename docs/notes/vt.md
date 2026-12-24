@@ -227,7 +227,9 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
 - $412C: general-purpose lines, some wired to the flash's top address bits on bigger sets. They replace
   the chip's own top bits over a 16 MB window (32 MB with only A25 wired). arqNES keeps the wiring in
   NES 2.0 byte 13's high nibble, which the standard leaves 0: 1 none, 2 bit 0 on A25, 3 bit 2 on A24, 4
-  bit 1 on A24, 5 bits 0 and 1 on A25 and A24. $412C and $412D read a cartridge switch, 0 by default.
+  bit 1 on A24, 5 bits 0 and 1 on A25 and A24, 7 bit 0 on A25 for the program and bit 1 for the pattern
+  data. $412C and $412D read a cartridge switch, 0 by default.
+  A learning console's menu computes 7's two bits, and bits 2 and 3 the same way for a flash twice as big.
 - $412B is $412C's direction (bit clear: input; nesdev wiki, mapper 270). A VT09 handheld with a
   cartridge slot writes $412B = $61 and reads $412C bit 2, a strap; high, it writes $C0, $A0, $80 to
   $411E (write-only, an encryption control on later chips per mapper 296) and reads each back to pick
@@ -253,9 +255,19 @@ From MAME's `nes_vt369_vtunknown_soc.cpp`, `ppu2c0x_vt.cpp`, `m6502_swap_op_d5_d
   half is $3F00-$3FFF as written, before the PPU's mirroring of $3F10 onto $3F00.
 - VT32 $201C = $0A, $2E or $6E: 16x16 tiles of 8-bit pixels. A tile is two name-table bytes (12-bit
   number), 16 to a row of 512 bytes, the next name table past the 16th; v picks the row, the tile's
-  half (bit 5) and its line. Pixels are 256 bytes a tile at $2017 x 2 KB + $2018 x 32 KB in the flash,
-  read with no bit swap. A pixel with bit 7 set takes its 12-bit colour from the first half's low and
-  high 128 bytes, others from the second half's; pixel 0 is the backdrop's colour and lets sprites show.
+  half (bit 5) and its line. Pixels are 256 bytes a tile at $2017 x 2 KB + $2018 x 32 KB + $4100's low
+  nibble x 4 MB in the flash, read with no bit swap. A pixel with bit 7 set takes its 12-bit colour from
+  the first half's low and high 128 bytes, others from the second half's; pixel 0 is the backdrop's
+  colour and lets sprites show.
+- VT32 $201C = $6D: two layers of 16x16 tiles of 4-bit pixels (128 bytes, the low nibble first), the name
+  table's second byte's top four bits above the pixel's. The front layer is at $2017 and scrolls; the
+  back one has the name table at $2400 and $2016's bank (stepped to animate it) and shows where the front
+  pixel is 0. $2008 and $2009, which the one program using this writes as 0 each frame, may scroll it.
+- VT32 $201C bits 2 and 5 ($2E, $6E, $6D): 32x32 sprites of 4-bit pixels, 512 bytes a tile with the low
+  nibble first, 64 tiles from each of $2012-$2015 (2 KB steps, with $2018 and $4100 as above). Attribute
+  bits 0-3 go above the pixel's four for a colour as the 8-bit tiles have; bits 5-7 are the NES's. How
+  many the chip shows on a line isn't known; arqNES shows them all. MAME draws them as 8x8 ones. All this
+  was worked out from the programs and their art.
 - VT32 12-bit colours are RGB, red in the low 4 bits, blue in the high.
 - VT32 reads: $4119 0 (also PAL), $4132 and $4134 latches, $414A random.
 - VT32 sample voices (worked out from the programs that use them; MAME has none): two of unsigned 8-bit

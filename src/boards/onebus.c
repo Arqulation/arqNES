@@ -87,6 +87,8 @@ struct OneBus {
 		bool playing;
 	} pcm[2];
 	uint8_t pcmRate, pcmHigh[2];
+	// The same lines as outer while the chip reads pattern data, where they're the board's own
+	uint16_t outerChr;
 };
 
 #define OB STATE(OneBus)
@@ -135,7 +137,8 @@ static bool vt32(const struct NES* nes) {
 
 // A VT32's or VT42xx's $412C, by our use of NES 2.0 byte 13's high nibble: 1 none of its lines on the
 // flash, 2 bit 0 on A25, 3 bit 2 on A24, 4 bit 1 on A24, 5 bits 0 and 1 on A25 and A24, 6 none on the
-// flash and its pin 2 an input tied high; 0 no $412C
+// flash and its pin 2 an input tied high, 7 bit 0 on A25 for the program and bit 1 for the pattern data;
+// 0 no $412C
 static int lines(const struct NES* nes) {
 	return vt09(nes) && !vt369(nes) ? nes->cart.header[13] >> 4 : 0;
 }
@@ -373,11 +376,15 @@ static uint32_t flashPage(const struct OneBus* s, uint32_t page) {
 	case 0: case 1:
 		page += (uint32_t) relative(s) * 8;
 		return s->bank ? (page & flashWindow(s)) | flashHigh(s) : page;
-	case 2:
+	case 2: case 7:
 		return (page & 0x7FFF) | s->outer;
 	default:
 		return (page & 0x3FFF) | s->outer;
 	}
+}
+
+static uint32_t patternPage(const struct OneBus* s, uint32_t page) {
+	return s->wiring == 7 ? (page & 0x7FFF) | s->outerChr : flashPage(s, page);
 }
 
 static int scramble(const struct NES* nes) {
@@ -418,7 +425,7 @@ static int chrBank(const struct OneBus* s, uint16_t a) {
 
 static int chrPage(const struct OneBus* s, uint16_t a) {
 	int bank = chrBank(s, a);
-	return bank < 0 ? 0 : (int) flashPage(s, (uint32_t) ((s->r41[0] & 0x0F) << 11 | (s->r20[8] >> 4 & 7) << 8 | bank));
+	return bank < 0 ? 0 : (int) patternPage(s, (uint32_t) ((s->r41[0] & 0x0F) << 11 | (s->r20[8] >> 4 & 7) << 8 | bank));
 }
 
 // 8 KB of CHR RAM in place of the flash: a VT32's, or a board's past the 16 MB its flash takes of the
@@ -448,7 +455,7 @@ static inline __attribute__((always_inline)) uint8_t vtFetch(struct NES* nes, co
 	if (four) {
 		at = s->r20[0] & 0x40 ? at << 1 | upper : ((at & ~0xFu) << 1) | upper << 4 | (at & 0xF);
 	}
-	uint32_t page = flashPage(s, at >> 10);
+	uint32_t page = patternPage(s, at >> 10);
 	if (__builtin_expect(nes->cart.wramSize == 0x20000, 0)) {
 		const uint8_t* ram = busRamPage(nes, page);
 		if (ram) {
@@ -484,10 +491,10 @@ static void paletteWrite(struct NES* nes, struct OneBus* s, int p, uint8_t value
 	}
 }
 
-// A VT32's 16x16 tiles of 8-bit pixels ($201C at $0A, $2E or $6E)
+// A VT32's 16x16 tiles ($201C at $0A, $2E or $6E, or $6D for two layers)
 static bool tiles16(const struct OneBus* s) {
 	uint8_t m = s->r20[0xC];
-	return s->isVt32 && (m == 0x0A || m == 0x2E || m == 0x6E);
+	return s->isVt32 && (m == 0x0A || m == 0x2E || m == 0x6E || m == 0x6D);
 }
 
 // A pen's colour: 12 bits from the palette's two halves, a VT03's (marked $1000 for the frontend) or a
@@ -508,31 +515,81 @@ static inline __attribute__((always_inline)) uint16_t vtColor(const struct NES* 
 		(ppu->emphBlue ? 0x100 : 0);
 }
 
-// A line of a VT32's 16x16 tiles: two bytes a tile (12-bit number) in rows of 16, 256 bytes of pixels a
-// tile from $2017 and $2018's base, and a pixel's colour from the $3E00 palette (bit 7 set) or the $3F00 one
-static void tiles16Line(const struct NES* nes, const struct OneBus* s, uint16_t* color, uint8_t* opaque) {
-	const uint8_t* pal = &nes->cart.wram[EXT_PALETTE];
-	uint16_t v = s->lineV;
-	uint16_t row = (uint16_t) (0x2000 | (v & 0xC00) >> 1 | (v & 0x3C0) >> 1);
-	int col = (v & 0x1F) >> 1, x = -((v & 1) << 3 | s->lineX);
-	uint32_t base = (uint32_t) s->r20[7] << 11 | (uint32_t) s->r20[8] << 15 | (uint32_t) (v >> 12 & 7) << 4 | (v & 0x20) << 2;
+// Its 32x32 sprites of 4-bit pixels ($201C at $2E, $6E or $6D)
+static bool sprites32(const struct OneBus* s) {
+	return s->isVt32 && (s->r20[0xC] & 0x24) == 0x24;
+}
+
+// The colour of an 8-bit pixel of either: the $3E00 palette's (bit 7 set) or the $3F00 one's
+static uint16_t wideColor(const struct NES* nes, uint8_t pixel) {
+	const uint8_t* half = &nes->cart.wram[pixel & 0x80 ? EXT_PALETTE : EXT_PALETTE + 0x100];
+	return rgb12((half[pixel & 0x7F] & 0x3F) | (half[(pixel & 0x7F) + 0x80] & 0x3F) << 6);
+}
+
+// A line of a VT32's 16x16 tiles from the name table at v, plus table, over what is there: two bytes a
+// tile (12-bit number) in rows of 16, and from bank and $2018's base 256 bytes of pixels a tile, or
+// (four) 128 of 4-bit ones, the low nibble first, with the second byte's top bits as their top four
+static void tiles16Layer(const struct NES* nes, const struct OneBus* s, uint16_t v, int fineX, int table, uint8_t bank, bool four,
+		uint16_t* color, uint8_t* opaque) {
+	uint16_t row = (uint16_t) (0x2000 | table | (v & 0xC00) >> 1 | (v & 0x3C0) >> 1);
+	int col = (v & 0x1F) >> 1, x = -((v & 1) << 3 | fineX), fineY = (v >> 12 & 7) | (v & 0x20) >> 2;
+	uint32_t base = (uint32_t) (s->r41[0] & 0x0F) << 22 | (uint32_t) bank << 11 | (uint32_t) s->r20[8] << 15;
 	for (int t = 0; t < 17; t++, x += 16) {
 		uint16_t e = (uint16_t) (row + col * 2);
-		int tile = nes->chrPages[e >> 10][e & 0x3FF] | (nes->chrPages[(e + 1) >> 10][(e + 1) & 0x3FF] & 0x0F) << 8;
-		uint32_t at = base + (uint32_t) tile * 256;
-		const uint8_t* p = &nes->cart.chr[((flashPage(s, at >> 10) << 10) | (at & 0x3FF)) % nes->cart.chrSize];
+		uint8_t high = nes->chrPages[(e + 1) >> 10][(e + 1) & 0x3FF];
+		int tile = nes->chrPages[e >> 10][e & 0x3FF] | (high & 0x0F) << 8;
+		uint32_t at = base + (uint32_t) (four ? tile * 128 + fineY * 8 : tile * 256 + fineY * 16);
+		const uint8_t* p = &nes->cart.chr[((patternPage(s, at >> 10) << 10) | (at & 0x3FF)) % nes->cart.chrSize];
 		for (int i = 0; i < 16; i++) {
-			if (x + i < 0 || x + i > 255) {
+			int pixel = four ? p[i >> 1] >> (i & 1) * 4 & 15 : p[i];
+			if (x + i < 0 || x + i > 255 || (!pixel && opaque[x + i])) {
 				continue;
 			}
-			const uint8_t* half = p[i] & 0x80 ? pal : pal + 0x100;
-			int c = (half[p[i] & 0x7F] & 0x3F) | (half[(p[i] & 0x7F) + 0x80] & 0x3F) << 6;
-			color[x + i] = rgb12(c);
-			opaque[x + i] = p[i] != 0;
+			color[x + i] = wideColor(nes, (uint8_t) (four ? pixel | (high & 0xF0) : pixel));
+			opaque[x + i] = pixel != 0;
 		}
 		if (++col > 15) {
 			col = 0;
 			row ^= 0x200;
+		}
+	}
+}
+
+// The background with $201C at $6D: 16-colour tiles from $2017 over a second layer of them, which has the
+// name table at $2400, $2016's bank and no scroll; else 256-colour ones from $2017 alone
+static void tiles16Line(const struct NES* nes, const struct OneBus* s, int line, uint16_t* color, uint8_t* opaque) {
+	bool two = s->r20[0xC] == 0x6D;
+	if (two) {
+		tiles16Layer(nes, s, (uint16_t) ((line & 7) << 12 | (line >> 3) << 5), 0, 0x400, s->r20[6], true, color, opaque);
+	}
+	tiles16Layer(nes, s, s->lineV, s->lineX, 0, s->r20[7], two, color, opaque);
+}
+
+// Its 32x32 sprites over a finished line: 512 bytes a tile, the low nibble first, 64 tiles from each of
+// $2012-$2015 (2 KB steps), and attribute bits 0-3 the pixel's top four
+static void sprites32Line(const struct NES* nes, const struct OneBus* s, int line, uint16_t* out, const uint8_t* opaque) {
+	const struct Ppu* ppu = &nes->ppu;
+	bool taken[256] = { false };
+	for (int i = 0; i < 64; i++) {
+		const uint8_t* o = &ppu->oam[i * 4];
+		int row = line - (o[0] + 1);
+		if (row < 0 || row > 31) {
+			continue;
+		}
+		row = o[2] & 0x80 ? 31 - row : row;
+		uint32_t at = (uint32_t) (s->r41[0] & 0x0F) << 22 | (uint32_t) s->r20[8] << 15;
+		at += ((uint32_t) s->r20[2 + (o[1] >> 6)] << 11) + (uint32_t) (o[1] & 0x3F) * 512 + (uint32_t) row * 16;
+		const uint8_t* p = &nes->cart.chr[((patternPage(s, at >> 10) << 10) | (at & 0x3FF)) % nes->cart.chrSize];
+		for (int px = 0; px < 32 && o[3] + px < 256; px++) {
+			int x = o[3] + px, q = o[2] & 0x40 ? 31 - px : px;
+			int pix = p[q >> 1] >> (q & 1) * 4 & 15;
+			if (!pix || taken[x] || (x < 8 && !ppu->showSpritesLeft)) {
+				continue;
+			}
+			taken[x] = true;
+			if (!(o[2] & 0x20) || !opaque[x]) {
+				out[x] = wideColor(nes, (uint8_t) ((o[2] & 0x0F) << 4 | pix));
+			}
 		}
 	}
 }
@@ -576,7 +633,7 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 	uint16_t direct[256];
 	bool big = ppu->showBg && tiles16(s);
 	if (big) {
-		tiles16Line(nes, s, direct, bg);
+		tiles16Line(nes, s, line, direct, bg);
 	} else if (ppu->showBg) {
 		uint16_t v = s->lineV;
 		int fineY = v >> 12 & 7;
@@ -604,7 +661,7 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 			memset(bg, 0, 8);
 		}
 	}
-	if (ppu->showSprites) {
+	if (ppu->showSprites && !sprites32(s)) {
 		int height = ppu->tall ? 16 : 8, width = wide ? 16 : 8, count = 0;
 		for (int i = 0; i < 64; i++) {
 			const uint8_t* o = &ppu->oam[i * 4];
@@ -669,6 +726,9 @@ static void vtLine(struct NES* nes, const struct OneBus* s, int line) {
 		for (int x = 0; x < 256; x++) {
 			out[x] = colors[pen[x] & 0x7F];
 		}
+	}
+	if (ppu->showSprites && sprites32(s)) {
+		sprites32Line(nes, s, line, out, bg);
 	}
 }
 
@@ -1103,6 +1163,10 @@ static void bankLines(struct NES* nes, uint8_t value) {
 		break;
 	case 5:
 		s->outer = (value & 1 ? a25 : 0) | (value & 2 ? a24 : 0);
+		break;
+	case 7:
+		s->outer = value & 1 ? a25 : 0;
+		s->outerChr = value & 2 ? a25 : 0;
 		break;
 	}
 	onebusSync(nes);
@@ -1705,7 +1769,7 @@ static void onebusScanline(struct NES* nes, int line) {
 	if (line > 0 && s->lineAt == line - 1) {
 		if (extended(nes, s)) {
 			vt369Line(nes, s, line - 1);
-		} else if ((s->r20[0] & 0x9E) || tiles16(s)) {
+		} else if ((s->r20[0] & 0x9E) || tiles16(s) || sprites32(s)) {
 			vtLine(nes, s, line - 1);
 		}
 	}
@@ -1797,6 +1861,7 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	c->timer = c->timer < 0 ? 0 : c->timer > 21477272 ? 21477272 : c->timer;
 	OB->lcd = OB->lcd && lcdWindow(OB->r204x);
 	OB->outer &= 0xC000;
+	OB->outerChr &= 0x8000;
 	OB->wiring = (uint8_t) lines(nes);
 	OB->isVt32 = vt32(nes);
 	OB->bank = (uint8_t) vt369Bank(nes);
