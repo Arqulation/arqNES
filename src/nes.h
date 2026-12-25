@@ -437,15 +437,18 @@ struct Cart {
 enum { MAX_CHEATS = 128 };
 
 // Controller ports and the Famicom expansion port (input.c)
-enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE };
+enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE, DEVICE_MOUSE };
 // The VT sets' own controls come in as expansions: wireless sensors, pinball, a mahjong panel, motion
 // sensors on the chip's extra inputs
 enum { EXPANSION_NONE, EXPANSION_HORI, EXPANSION_PADDLE, EXPANSION_MAT, EXPANSION_KEYBOARD, EXPANSION_VT_SENSOR,
 	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES,
-	EXPANSION_VT_KEYPAD, EXPANSION_VT_DRAWING };
+	EXPANSION_VT_KEYPAD, EXPANSION_VT_DRAWING, EXPANSION_SUBOR_KEYBOARD, EXPANSION_HYPER_SHOT, EXPANSION_PUNCHING_BAG,
+	EXPANSION_PARTY_TAP, EXPANSION_PACHINKO, EXPANSION_MAHJONG, EXPANSION_TABLET, EXPANSION_BIKE };
 
 // What the frontend plugged in and holds: players 3 and 4 (pads), the Zapper's aim (-1 off the
-// screen), the paddle's button, the Power Pad's 12 buttons
+// screen), the paddle's button, the Power Pad's 12 buttons. The Famicom's other devices hold theirs in
+// powerPad, as inputBits and inputLatch have them; the tablet's stylus is the Zapper's aim and trigger,
+// its bar the paddle's button; the pachinko dial is the paddle's knob.
 struct InputConfig {
 	uint8_t device[2];
 	bool fourScore;

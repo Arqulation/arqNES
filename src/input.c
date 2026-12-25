@@ -7,7 +7,7 @@
 
 // What's plugged in besides standard controllers: a Four Score or Famicom 4-player adapter, the Zapper,
 // the paddle, the Power Pad, and on the Famicom's expansion port the paddle, the Famicom's Power
-// Pad, the keyboard; and the microphone on the Famicom's second pad. apu.c shifts out the standard pads'
+// Pad, the keyboards and the devices single games came with; and the microphone on the Famicom's second pad. apu.c shifts out the standard pads'
 // serial reports; this gives those reports and the other bits of $4016 and $4017.
 
 static uint8_t padBits(uint8_t pad) {
@@ -89,12 +89,51 @@ static uint16_t knob(const struct NES* nes, bool famicom) {
 }
 
 // The strobe latching the controllers: the serial devices' reports with them
+// The Super NES mouse (NESdev Wiki): 8 zeros, the buttons, sensitivity and signature, then how far it
+// has moved since the last report, as sign and magnitude. knob holds that, in half counts.
+static uint32_t mouseReport(const struct InputState* st, uint8_t sensitivity, uint16_t buttons) {
+	static const uint8_t steps[2][8] = { { 0, 1, 2, 3, 8, 10, 12, 21 }, { 0, 1, 4, 9, 12, 20, 24, 28 } };
+	uint32_t report = (buttons & 2) << 22 | (buttons & 1) << 22 | (uint32_t) (sensitivity % 3) << 20 | 1u << 16;
+	for (int i = 0; i < 2; i++) {
+		int const moved = (int16_t) st->knob[i] / 2;
+		int size = moved < 0 ? -moved : moved;
+		size = sensitivity % 3 ? steps[sensitivity % 3 - 1][size > 7 ? 7 : size] : size > 63 ? 63 : size;
+		report |= (uint32_t) (size | (moved < 0 ? 0x80 : 0)) << (i ? 8 : 0);
+	}
+	return report;
+}
+
+// The Famicom mahjong controller's rows, the last button read in bit 0 (NESdev Wiki): I to N, A to H, or
+// Select, Start and the calls; row 0 is the first two together
+static uint8_t mahjongRow(const struct NES* nes, int row) {
+	static const uint16_t panel[3][8] = {
+		{ RETROK_i, RETROK_j, RETROK_k, RETROK_l, RETROK_m, RETROK_n },
+		{ RETROK_a, RETROK_b, RETROK_c, RETROK_d, RETROK_e, RETROK_f, RETROK_g, RETROK_h },
+		{ 0, 0, RETROK_LCTRL, RETROK_LALT, RETROK_SPACE, RETROK_LSHIFT, RETROK_z },
+	};
+	if (!row) {
+		return mahjongRow(nes, 1) | mahjongRow(nes, 2);
+	}
+	// Select and Start are the pad's
+	uint8_t pressed = row == 3 ? (nes->pads[0] & 0x0C) >> 2 : 0;
+	for (int i = 0; i < 8; i++) {
+		uint16_t const key = panel[row - 1][i];
+		if (key && ((nes->keys[key >> 3] >> (key & 7)) & 1)) {
+			pressed |= 1 << i;
+		}
+	}
+	return pressed;
+}
+
 void inputLatch(struct NES* nes) {
 	const struct InputConfig* in = &nes->input;
 	struct InputState* st = &nes->inputState;
 	for (int port = 0; port < 2; port++) {
-		// Players 3 and 4 on D1, as Famicom adapters give them
-		st->hori[port] = (uint32_t) padBits(in->pads[port]) << 24 | 0xFFFFFF;
+		// Players 3 and 4 on D1, as Famicom adapters give them. The tablet is read with the strobe high, so
+		// its report stays.
+		if (in->expansion != EXPANSION_TABLET) {
+			st->hori[port] = (uint32_t) padBits(in->pads[port]) << 24 | 0xFFFFFF;
+		}
 		if (in->device[port] == DEVICE_PADDLE) {
 			st->knob[port] = knob(nes, false);
 		}
@@ -110,9 +149,29 @@ void inputLatch(struct NES* nes) {
 			}
 			st->powerHigh[port] |= 0x0F;
 		}
+		if (in->device[port] == DEVICE_MOUSE) {
+			st->hori[port] = mouseReport(st, st->powerLow[port], in->powerPad);
+			st->vtHigh = 1;
+		}
 	}
-	if (in->expansion == EXPANSION_PADDLE) {
+	switch (in->expansion) {
+	case EXPANSION_PADDLE:
 		st->knob[1] = knob(nes, true);
+		break;
+	case EXPANSION_PARTY_TAP:
+		st->hori[1] = in->powerPad & 0x3F;
+		break;
+	case EXPANSION_PACHINKO:
+		// Its own pad, a 1, then the dial's 7 bits inverted, the high one first
+		st->hori[0] = (uint32_t) padBits(nes->pads[0]) << 24 | 1u << 23 | (uint32_t) (~st->paddle & 0x7F) << 16 | 0xFFFF;
+		break;
+	case EXPANSION_MAHJONG:
+		st->hori[1] = (uint32_t) mahjongRow(nes, st->lastWrite >> 1 & 3) << 24 | 0xFFFFFF;
+		break;
+	case EXPANSION_BIKE:
+		st->powerLow[1] = (uint8_t) in->powerPad;
+		st->powerHigh[1] = (uint8_t) (in->powerPad >> 8);
+		break;
 	}
 }
 
@@ -243,7 +302,36 @@ static uint8_t vtMahjongRow(struct NES* nes, int row) {
 	return pressed;
 }
 
-// Bits 1-4 of a $4016 ($4017) read (bit 0 too for the VT pinball and mahjong panel, read whole); a
+// The Subor keyboard: 13 rows of 8 keys, read as the Famicom's is, four at a time and low when pressed
+// (the matrix as MAME's suborkey.cpp has it)
+static uint8_t suborKeys(const struct NES* nes) {
+	static const uint16_t matrix[13][8] = {
+		{ RETROK_4, RETROK_g, RETROK_f, RETROK_c, RETROK_F2, RETROK_e, RETROK_5, RETROK_v },
+		{ RETROK_2, RETROK_d, RETROK_s, RETROK_END, RETROK_F1, RETROK_w, RETROK_3, RETROK_x },
+		{ RETROK_INSERT, RETROK_BACKSPACE, RETROK_PAGEDOWN, RETROK_RIGHT, RETROK_F8, RETROK_PAGEUP, RETROK_DELETE, RETROK_HOME },
+		{ RETROK_9, RETROK_i, RETROK_l, RETROK_COMMA, RETROK_F5, RETROK_o, RETROK_0, RETROK_PERIOD },
+		{ RETROK_RIGHTBRACKET, RETROK_RETURN, RETROK_UP, RETROK_LEFT, RETROK_F7, RETROK_LEFTBRACKET, RETROK_BACKSLASH, RETROK_DOWN },
+		{ RETROK_q, RETROK_CAPSLOCK, RETROK_z, RETROK_TAB, RETROK_ESCAPE, RETROK_a, RETROK_1, RETROK_LCTRL },
+		{ RETROK_7, RETROK_y, RETROK_k, RETROK_m, RETROK_F4, RETROK_u, RETROK_8, RETROK_j },
+		{ RETROK_MINUS, RETROK_SEMICOLON, RETROK_QUOTE, RETROK_SLASH, RETROK_F6, RETROK_p, RETROK_EQUALS, RETROK_LSHIFT },
+		{ RETROK_t, RETROK_h, RETROK_n, RETROK_SPACE, RETROK_F3, RETROK_r, RETROK_6, RETROK_b },
+		{ 0 },
+		{ 0, RETROK_KP4, RETROK_KP7, RETROK_F11, RETROK_F12, RETROK_KP1, RETROK_KP2, RETROK_KP8 },
+		{ RETROK_KP_MINUS, RETROK_KP_PLUS, RETROK_KP_MULTIPLY, RETROK_KP9, RETROK_F10, RETROK_KP5, RETROK_KP_DIVIDE, RETROK_NUMLOCK },
+		{ RETROK_BACKQUOTE, RETROK_KP6, 0, 0, RETROK_F9, RETROK_KP3, RETROK_KP_PERIOD, RETROK_KP0 },
+	};
+	const struct InputState* st = &nes->inputState;
+	uint8_t bits = 0x1E;
+	for (int i = 0; i < 4; i++) {
+		uint16_t const key = st->keyboardRow < 13 ? matrix[st->keyboardRow][(st->keyboardColumn ? 4 : 0) + i] : 0;
+		if (key && ((nes->keys[key >> 3] >> (key & 7)) & 1)) {
+			bits &= ~(2 << i);
+		}
+	}
+	return bits;
+}
+
+// Bits 1-4 of a $4016 ($4017) read (bit 0 too for a mouse and the VT pinball and mahjong panel, read whole); a
 // read also clocks the devices with serial reports
 uint8_t inputBits(struct NES* nes, int port) {
 	const struct InputConfig* in = &nes->input;
@@ -265,6 +353,18 @@ uint8_t inputBits(struct NES* nes, int port) {
 		bits |= (st->powerLow[port] >> 7) << 3 | (st->powerHigh[port] >> 7) << 4;
 		st->powerLow[port] = (uint8_t) (st->powerLow[port] << 1 | 1);
 		st->powerHigh[port] = (uint8_t) (st->powerHigh[port] << 1 | 1);
+		break;
+	case DEVICE_MOUSE:
+		// A read with the strobe high changes its sensitivity; the first one after it takes the movement
+		if (nes->apu.strobe) {
+			st->powerLow[port] = (uint8_t) ((st->powerLow[port] + 1) % 3);
+		} else if (st->vtHigh) {
+			st->vtHigh = 0;
+			st->knob[0] = (uint16_t) ((int16_t) st->knob[0] % 2);
+			st->knob[1] = (uint16_t) ((int16_t) st->knob[1] % 2);
+		}
+		bits |= st->hori[port] >> 31;
+		st->hori[port] = st->hori[port] << 1 | 1;
 		break;
 	}
 	switch (in->expansion) {
@@ -322,6 +422,55 @@ uint8_t inputBits(struct NES* nes, int port) {
 					}
 				}
 			}
+		}
+		break;
+	case EXPANSION_SUBOR_KEYBOARD:
+		if (port) {
+			bits |= suborKeys(nes);
+		}
+		break;
+	case EXPANSION_HYPER_SHOT:
+		// Player 1's Run and Jump, then player 2's, each pair on while its line is low
+		if (port) {
+			bits |= (st->lastWrite & 2 ? 0 : in->powerPad & 3) << 1 | (st->lastWrite & 4 ? 0 : in->powerPad & 0x0C) << 1;
+		}
+		break;
+	case EXPANSION_PUNCHING_BAG:
+		// Left hook, right move, left move, right hook, then left jab, body, right jab, straight; low when hit
+		if (port) {
+			bits |= (~in->powerPad >> (st->lastWrite & 2 ? 4 : 0) & 0x0F) << 1;
+		}
+		break;
+	case EXPANSION_PARTY_TAP:
+		// Buttons 1 to 3, 4 to 6, then what tells the game it's there
+		if (port) {
+			bits |= (st->hori[1] & 7) << 2;
+			st->hori[1] = st->hori[1] >> 3 | 5 << 3;
+		}
+		break;
+	case EXPANSION_PACHINKO:
+		if (!port) {
+			bits |= st->hori[0] >> 31 << 1;
+			st->hori[0] = st->hori[0] << 1 | 1;
+		}
+		break;
+	case EXPANSION_MAHJONG:
+		if (port) {
+			bits |= st->hori[1] >> 31 << 1;
+			st->hori[1] = st->hori[1] << 1 | 1;
+		}
+		break;
+	case EXPANSION_TABLET:
+		// Bit 2 is low once the advance line is seen high, bit 3 the report's bit inverted
+		if (port && (st->lastWrite & 1)) {
+			bits |= (st->lastWrite & 2 ? 0 : 0x04) | (st->hori[1] >> 18 & 1 ? 0 : 0x08);
+		}
+		break;
+	case EXPANSION_BIKE:
+		if (port) {
+			bits |= (st->powerLow[1] & 1) << 3 | (st->powerHigh[1] & 1) << 4;
+			st->powerLow[1] >>= 1;
+			st->powerHigh[1] >>= 1;
 		}
 		break;
 	case EXPANSION_VT_SENSOR:
@@ -389,6 +538,27 @@ void inputWrite(struct NES* nes, uint8_t value) {
 		}
 		st->keyboardColumn = value & 2;
 		st->keyboardEnable = value & 4;
+	}
+	// The Subor keyboard listens while bit 2 is high
+	if (nes->input.expansion == EXPANSION_SUBOR_KEYBOARD && (value & 4)) {
+		if (st->keyboardColumn && !(value & 2)) {
+			st->keyboardRow = (uint8_t) ((st->keyboardRow + 1) % 13);
+		}
+		st->keyboardColumn = value & 2;
+		if (value & 1) {
+			st->keyboardRow = 0;
+		}
+	}
+	// The drawing tablet (NESdev Wiki): the strobe low takes the stylus's place, touch and the bar, bit 1
+	// rising brings the next of their 18 bits
+	if (nes->input.expansion == EXPANSION_TABLET) {
+		if (!(value & 1)) {
+			const struct InputConfig* in = &nes->input;
+			uint32_t const x = (uint32_t) (in->zapperX < 0 ? 0 : in->zapperX) * 240 / 256, y = (uint32_t) (in->zapperY < 0 ? 0 : in->zapperY) * 256 / 240;
+			st->hori[1] = (x & 0xFF) << 10 | (y & 0xFF) << 2 | in->zapperTrigger << 1 | in->paddleButton;
+		} else if ((value & 2) && !(st->lastWrite & 2)) {
+			st->hori[1] <<= 1;
+		}
 	}
 	// The mahjong panel: bit 0 high selects its first row, bit 1 falling the next
 	if (nes->input.expansion == EXPANSION_VT_MAHJONG) {

@@ -180,6 +180,7 @@ enum { ASPECT_TV, ASPECT_PAR, ASPECT_SQUARE };
 
 #define DEVICE_ID_ZAPPER RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, 0)
 #define DEVICE_ID_PADDLE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_MOUSE, 0)
+#define DEVICE_ID_MOUSE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_MOUSE, 1)
 #define DEVICE_ID_POWER_PAD RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)
 #define DEVICE_ID_PAD RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
 
@@ -235,6 +236,14 @@ static struct OptionChoice expansionChoices[] = {
 	{ "Paddle", EXPANSION_PADDLE },
 	{ "Power Pad", EXPANSION_MAT },
 	{ "Keyboard", EXPANSION_KEYBOARD },
+	{ "Subor Keyboard", EXPANSION_SUBOR_KEYBOARD },
+	{ "Hyper Shot", EXPANSION_HYPER_SHOT },
+	{ "Punching Bag", EXPANSION_PUNCHING_BAG },
+	{ "Party Tap", EXPANSION_PARTY_TAP },
+	{ "Pachinko Dial", EXPANSION_PACHINKO },
+	{ "Mahjong Panel", EXPANSION_MAHJONG },
+	{ "Drawing Tablet", EXPANSION_TABLET },
+	{ "Motorcycle", EXPANSION_BIKE },
 };
 
 enum { AIM_LIGHT_GUN, AIM_MOUSE, AIM_STICK, AIM_STICK_PAN };
@@ -499,9 +508,12 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		NULL, "input", { { "Auto", NULL }, { "Off", NULL }, { "Four Score", NULL }, { "Famicom adapter", NULL }, { NULL, NULL } }, "Auto" },
 	{ "arq_nes_expansion", "Famicom Expansion Port", NULL,
 		"The paddle follows the mouse, the Power Pad takes controller 1's buttons, and the Famicom "
-		"keyboard takes your keyboard (turn on Game Focus). Auto follows an NES 2.0 header.",
+		"keyboard takes your keyboard (turn on Game Focus). The rest came with single games; the README "
+		"has their controls. Auto follows an NES 2.0 header.",
 		NULL, "input", { { "Auto", NULL }, { "None", NULL }, { "Paddle", NULL }, { "Power Pad", NULL },
-		{ "Keyboard", NULL }, { NULL, NULL } }, "Auto" },
+		{ "Keyboard", NULL }, { "Subor Keyboard", NULL }, { "Hyper Shot", NULL }, { "Punching Bag", NULL },
+		{ "Party Tap", NULL }, { "Pachinko Dial", NULL }, { "Mahjong Panel", NULL }, { "Drawing Tablet", NULL },
+		{ "Motorcycle", NULL }, { NULL, NULL } }, "Auto" },
 	{ "arq_nes_turbo_period", "Turbo Button Period", NULL,
 		"Frames per press while a turbo button is held: X for A, Y for B.",
 		NULL, "input", { { NULL, NULL } }, "4" },
@@ -1014,13 +1026,14 @@ void retro_set_environment(retro_environment_t cb) {
 		{ "Zapper", DEVICE_ID_ZAPPER },
 		{ "Paddle", DEVICE_ID_PADDLE },
 		{ "Power Pad", DEVICE_ID_POWER_PAD },
+		{ "Mouse", DEVICE_ID_MOUSE },
 		{ "None", RETRO_DEVICE_NONE },
 	};
 	static const struct retro_controller_description pads[] = {
 		{ "Controller", RETRO_DEVICE_JOYPAD },
 	};
 	static const struct retro_controller_info info[] = {
-		{ ports, 6 }, { ports, 6 }, { pads, 1 }, { pads, 1 }, { NULL, 0 },
+		{ ports, 7 }, { ports, 7 }, { pads, 1 }, { pads, 1 }, { NULL, 0 },
 	};
 	cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*) info);
 	optionsGive(cb, &options);
@@ -1088,19 +1101,22 @@ static uint8_t portDevice[2];
 static bool portChosen[2];
 
 // What's plugged into a port: the frontend's choice, or with Auto (RetroArch's default) or until it
-// makes one (the standalone app never does), what an NES 2.0 header names: a Zapper (a VS. System's in the first), two, a Power Pad or an
-// Taito paddle.
+// makes one (the standalone app never does), what an NES 2.0 header names: a Zapper (a VS. System's in
+// the first; the Bandai Hyper Shot is one in the second), two, a Power Pad, a Taito paddle or a mouse.
 static uint8_t portType(unsigned port) {
 	if (portChosen[port] || !loaded || !nes.cart.nes2) {
 		return portDevice[port];
 	}
-	switch (nes.cart.header[15] & 0x3F) {
+	switch (nes.cart.header[15] & 0x7F) {
 	case 0x07: return port ? DEVICE_PAD : DEVICE_ZAPPER;
-	case 0x08: return port ? DEVICE_ZAPPER : DEVICE_PAD;
+	case 0x08:
+	case 0x0A: return port ? DEVICE_ZAPPER : DEVICE_PAD;
 	case 0x09: return DEVICE_ZAPPER;
 	case 0x0B:
 	case 0x0C: return port ? DEVICE_POWER_PAD : DEVICE_PAD;
 	case 0x0F: return port ? DEVICE_PADDLE : DEVICE_PAD;
+	case 0x29: return port ? DEVICE_PAD : DEVICE_MOUSE;
+	case 0x48: return port ? DEVICE_MOUSE : DEVICE_PAD;
 	default: return portDevice[port];
 	}
 }
@@ -1212,6 +1228,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device) {
 		case DEVICE_ID_ZAPPER: portDevice[port] = DEVICE_ZAPPER; break;
 		case DEVICE_ID_PADDLE: portDevice[port] = DEVICE_PADDLE; break;
 		case DEVICE_ID_POWER_PAD: portDevice[port] = DEVICE_POWER_PAD; break;
+		case DEVICE_ID_MOUSE: portDevice[port] = DEVICE_MOUSE; break;
 		case RETRO_DEVICE_NONE: portDevice[port] = DEVICE_NONE; break;
 		default: portDevice[port] = DEVICE_PAD; break;
 		}
@@ -1574,7 +1591,7 @@ static void drawCrosshair(int scale) {
 	}
 }
 
-// A drawing pad's pen: a touch, the mouse with its button, or controller 1's D-pad with Y. Netplay
+// A drawing pad's pen or the tablet's stylus: a touch, the mouse with its button, or controller 1's D-pad with Y. Netplay
 // carries only the controller. The pen's place is kept in the state, from the screen's middle, for
 // the frames netplay and run-ahead go back over; vtHigh is whether the D-pad moved it last.
 static void readPen(void) {
@@ -1621,6 +1638,90 @@ static void readPen(void) {
 	crossY = penY << 8;
 }
 
+static uint16_t held(unsigned port, const unsigned* ids, int count) {
+	uint16_t buttons = 0;
+	for (int i = 0; i < count; i++) {
+		buttons |= (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, ids[i]) != 0) << i;
+	}
+	return buttons;
+}
+
+// The punching bag: left hook, right move, left move, right hook, left jab, body, right jab, straight
+static const unsigned bagButtons[8] = {
+	RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_RIGHT, RETRO_DEVICE_ID_JOYPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_R,
+	RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_DOWN, RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_UP,
+};
+
+// The Party Tap's buttons 1 to 3, and 4 to 6 on controller 2
+static const unsigned tapButtons[3] = { RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_R };
+
+// A mouse: the port's or the first one, or a stick or the D-pad with A and B for its buttons. knob
+// gathers its movement in half counts until the game reads it.
+static void readMouse(unsigned port) {
+	struct InputState* st = &nes.inputState;
+	int move[2] = { 0, 0 };
+	uint16_t buttons = 0;
+	for (unsigned p = 0; p <= port; p++) {
+		move[0] += input_state_cb(p, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
+		move[1] += input_state_cb(p, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+		buttons |= (input_state_cb(p, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0)
+			| (input_state_cb(p, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0) << 1;
+	}
+	uint8_t const pad = readPad(port);
+	int const x = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
+	int const y = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
+	move[0] += x / 0x1000 + (pad & 0x80 ? 4 : pad & 0x40 ? -4 : 0);
+	move[1] += y / 0x1000 + (pad & 0x20 ? 4 : pad & 0x10 ? -4 : 0);
+	for (int i = 0; i < 2; i++) {
+		int const moved = (int16_t) st->knob[i] + move[i];
+		st->knob[i] = (uint16_t) (moved < -127 ? -127 : moved > 127 ? 127 : moved);
+	}
+	nes.input.powerPad = buttons | (pad & 3);
+}
+
+// The pachinko dial: R2 or the right stick turned right, sprung back when let go, or where the mouse
+// leaves it. At rest it reads 3, fully turned about 115 (NESdev Wiki).
+static void readDial(void) {
+	int turn = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_R2);
+	int const stick = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
+	if (!turn && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2)) {
+		turn = 0x7FFF;
+	}
+	turn = stick > turn ? stick : turn;
+	int const mouse = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
+	int dial = nes.inputState.paddle;
+	if (turn > 0x800) {
+		dial = 3 + turn * 112 / 0x7FFF;
+		nes.inputState.vtHigh = 1;
+	} else if (nes.inputState.vtHigh) {
+		dial = 3;
+		nes.inputState.vtHigh = 0;
+	}
+	dial += mouse;
+	nes.inputState.paddle = (uint8_t) (dial < 3 ? 3 : dial > 115 ? 115 : dial);
+}
+
+// The motorcycle: Left and Right steer, and lean it too with the stick pushed all the way; A is the fast
+// throttle, R with it the turbo, R2 any of the three; B brakes, L changes gear, Down lifts the wheel
+static void readBike(void) {
+	struct InputState* st = &nes.inputState;
+	uint8_t const pad = nes.pads[0];
+	int const x = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+	int pull = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_R2);
+	bool const turbo = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R);
+	bool const gear = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L);
+	// The gear is a switch (vtHigh), and vtCount whether L was down
+	st->vtHigh ^= gear && !st->vtCount;
+	st->vtCount = gear;
+	if (pad & 1) {
+		pull = turbo ? 0x7FFF : 0x5000;
+	}
+	int const throttle = pull > 0x6000 ? 0x01 : pull > 0x3000 ? 0x10 : pull > 0x800 ? 0x20 : 0;
+	int const handlebar = 0x01 | (x > 0x7000 ? 0x02 : 0) | (x < -0x7000 ? 0x04 : 0) | (pad & 0x80 || x > 0x2000 ? 0x08 : 0)
+		| (pad & 0x40 || x < -0x2000 ? 0x10 : 0) | (pad & 2 ? 0x20 : 0) | (st->vtHigh ? 0x40 : 0) | (pad & 0x20 ? 0x80 : 0);
+	nes.input.powerPad = (uint16_t) (throttle | (pad & 8 ? 0x40 : 0) | (pad & 4 ? 0x80 : 0) | handlebar << 8);
+}
+
 // The mahjong panel from controller 1, for netplay and devices with no keyboard: Left and Right pick a
 // tile's letter (vtHigh, kept in the state), A presses it, and the other buttons are the calls
 static void mahjongPad(void) {
@@ -1663,15 +1764,34 @@ static void readDevices(void) {
 	in->device[0] = portType(0);
 	in->device[1] = portType(1);
 	// Auto: what an NES 2.0 header's default expansion device names
-	uint8_t named = nes.cart.nes2 ? nes.cart.header[15] & 0x3F : 0;
+	uint8_t named = nes.cart.nes2 ? nes.cart.header[15] & 0x7F : 0;
 	int players = fourPlayers != AUTO ? fourPlayers : named == 0x02 ? 1 : (named == 0x03 || named == 0x06) ? 2 : 0;
 	int port = expansion;
 	if (port == AUTO) {
-		port = named == 0x10 || named == 0x11 ? EXPANSION_PADDLE : named == 0x0D || named == 0x0E ? EXPANSION_MAT
-			: named == 0x23 ? EXPANSION_KEYBOARD : EXPANSION_NONE;
+		port = EXPANSION_NONE;
+		switch (named) {
+		case 0x0D:
+		case 0x0E:
+		case 0x1A: port = EXPANSION_MAT; break;
+		case 0x10:
+		case 0x11: port = EXPANSION_PADDLE; break;
+		case 0x12: port = EXPANSION_HYPER_SHOT; break;
+		case 0x13: port = EXPANSION_PACHINKO; break;
+		case 0x14: port = EXPANSION_PUNCHING_BAG; break;
+		case 0x15: port = EXPANSION_MAHJONG; break;
+		case 0x16: port = EXPANSION_PARTY_TAP; break;
+		case 0x17: port = EXPANSION_TABLET; break;
+		case 0x1B: port = EXPANSION_BIKE; break;
+		case 0x23: port = EXPANSION_KEYBOARD; break;
+		case 0x26:
+		case 0x27:
+		case 0x28: port = EXPANSION_SUBOR_KEYBOARD; break;
+		}
 	}
 	in->fourScore = players == 1;
-	in->expansion = players == 2 ? EXPANSION_HORI : (uint8_t) port;
+	// The Bandai Hyper Shot is a pad on the line a third player's is, and a Zapper
+	bool const gunPad = named == 0x0A && players == 0 && port == EXPANSION_NONE;
+	in->expansion = players == 2 || gunPad ? EXPANSION_HORI : (uint8_t) port;
 	in->padsEndLow = arcadeSetup.controls != ARCADE_PADS;
 	if (arcadeSetup.controls > ARCADE_BUILT_IN_PADS) {
 		static const uint8_t controls[] = { EXPANSION_NONE, EXPANSION_NONE, EXPANSION_VT_SENSOR, EXPANSION_VT_PINBALL,
@@ -1681,7 +1801,7 @@ static void readDevices(void) {
 	}
 	extraButtons = arcadeSetup.controls == ARCADE_PINBALL || arcadeSetup.controls == ARCADE_BUTTONS
 		|| arcadeSetup.controls == ARCADE_SWITCHES || arcadeSetup.controls == ARCADE_KEYPAD
-		|| arcadeSetup.controls == ARCADE_MAHJONG || arcadeSetup.controls == ARCADE_DRAWING;
+		|| arcadeSetup.controls == ARCADE_MAHJONG || arcadeSetup.controls == ARCADE_DRAWING || in->expansion == EXPANSION_TABLET;
 	nes.extraButtons = 0;
 	if (extraButtons) {
 		static const unsigned ids[3] = { RETRO_DEVICE_ID_JOYPAD_X, RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_L };
@@ -1698,6 +1818,10 @@ static void readDevices(void) {
 			uint8_t const pad = nes.pads[port];
 			nes.pads[port] = (pad & 0x0F) | (pad & 0x80 ? 0x20 : 0) | (pad & 0x40 ? 0x10 : 0) | (pad & 0x20 ? 0x40 : 0) | (pad & 0x10 ? 0x80 : 0);
 		}
+	}
+	if (gunPad) {
+		// Its A button can't be pressed
+		in->pads[0] = readPad(0) & ~0x01;
 	}
 	if (arcadeSetup.controls == ARCADE_UP_DOWN_FIRST) {
 		uint8_t pad = nes.pads[0];
@@ -1798,8 +1922,36 @@ static void readDevices(void) {
 	if (in->expansion == EXPANSION_MAT) {
 		in->powerPad = readMat(0);
 	}
-	if (in->expansion == EXPANSION_VT_DRAWING) {
+	if (in->device[0] == DEVICE_MOUSE || in->device[1] == DEVICE_MOUSE) {
+		readMouse(in->device[0] == DEVICE_MOUSE ? 0 : 1);
+	}
+	switch (in->expansion) {
+	case EXPANSION_HYPER_SHOT:
+		// B runs, A jumps
+		in->powerPad = (uint16_t) ((nes.pads[0] & 2) >> 1 | (nes.pads[0] & 1) << 1 | (nes.pads[1] & 2) << 1 | (nes.pads[1] & 1) << 3);
+		break;
+	case EXPANSION_PUNCHING_BAG:
+		in->powerPad = held(0, bagButtons, 8);
+		break;
+	case EXPANSION_PARTY_TAP:
+		in->powerPad = held(0, tapButtons, 3) | held(1, tapButtons, 3) << 3;
+		for (int i = 0; i < 6; i++) {
+			in->powerPad |= (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_1 + i) != 0) << i;
+		}
+		break;
+	case EXPANSION_PACHINKO:
+		readDial();
+		break;
+	case EXPANSION_BIKE:
+		readBike();
+		break;
+	case EXPANSION_TABLET:
+		in->paddleButton = (nes.pads[0] & 1) || input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT);
 		readPen();
+		break;
+	case EXPANSION_VT_DRAWING:
+		readPen();
+		break;
 	}
 }
 
@@ -2037,6 +2189,7 @@ void retro_run(void) {
 		return;
 	}
 	if (nes.board == &boardYuxing || nes.input.expansion == EXPANSION_KEYBOARD
+		|| nes.input.expansion == EXPANSION_SUBOR_KEYBOARD || nes.input.expansion == EXPANSION_MAHJONG
 		|| nes.input.expansion == EXPANSION_VT_MAHJONG || nes.input.expansion == EXPANSION_VT_KEYPAD) {
 		memset(nes.keys, 0, sizeof(nes.keys));
 		for (unsigned key = 1; key < RETROK_LAST; key++) {

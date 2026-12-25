@@ -97,7 +97,19 @@ and a touch screen aims and fires wherever it's touched. Zapper Motion (off by d
 device's motion on top of the right stick: turning it with the gyroscope or tilting it with the
 accelerometer, across the whole screen or for fine aim. Players 3 and 4 use the NES Four Score or
 the Famicom's adapter; the Famicom's expansion port also takes the paddle, the Power Pad and the
-Famicom keyboard.
+Famicom keyboard, and the devices that came with single games:
+
+| Device | Controls |
+| --- | --- |
+| Subor Keyboard, Mahjong Panel | Your keyboard, with Game Focus on (the panel's calls are Ctrl, Alt, Space, Shift and Z) |
+| Hyper Shot | B runs and A jumps, on controllers 1 and 2 |
+| Punching Bag | B and A jab, L and R hook, Up is a straight, Down the body, Left and Right move |
+| Party Tap | B, A and R on controllers 1 and 2, or keys 1 to 6 |
+| Pachinko Dial | R2, the right stick pushed right, or the mouse |
+| Drawing Tablet | A touch, the mouse with its button, or the D-pad with Y is the stylus; A or the right mouse button is the bar, which draws |
+| Motorcycle | Left and Right steer, A or R2 is the throttle (R with A for turbo), B brakes, L changes gear, Down lifts the wheel |
+
+A Mouse can go in either controller port: your mouse, or the D-pad or right stick with A and B.
 
 ## Options
 
@@ -139,7 +151,7 @@ only with Layer Selection or Channel Selection on.
 | | Allow Opposing Directions | Off, On |
 | | Left Stick as D-Pad | On, Off |
 | | 4 Players | Auto (from an NES 2.0 header), Off, Four Score, Famicom adapter |
-| | Famicom Expansion Port | Auto (from an NES 2.0 header), None, Paddle, Power Pad, Keyboard |
+| | Famicom Expansion Port | Auto (from an NES 2.0 header), None, Paddle, Power Pad, Keyboard, Subor Keyboard, Hyper Shot, Punching Bag, Party Tap, Pachinko Dial, Mahjong Panel, Drawing Tablet, Motorcycle |
 | Zapper | Zapper Input | Right stick (moves), Right stick (points), Light gun, Mouse; touch always aims and fires |
 | | Zapper Sensitivity | 100%, 25% to 300% |
 | | Zapper Stick Invert | Off, Horizontal, Vertical, Both |
