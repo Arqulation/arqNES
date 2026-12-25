@@ -1390,8 +1390,9 @@ static uint8_t readPad(unsigned port) {
 		}
 	}
 	// Turbo A and B: held for the first half of each period, up to 15 frames (X and Y are a set's own
-	// buttons on the sets with more)
-	if (turboPeriod && !extraButtons && turboFrame % (unsigned) turboPeriod < (unsigned) (turboPeriod / 2 < 15 ? turboPeriod / 2 : 15)) {
+	// buttons on the sets with more, and Y is one of the RacerMate bike's)
+	bool const bike = port < 2 && nes.input.device[port] == DEVICE_RACERMATE;
+	if (turboPeriod && !extraButtons && !bike && turboFrame % (unsigned) turboPeriod < (unsigned) (turboPeriod / 2 < 15 ? turboPeriod / 2 : 15)) {
 		if (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X)) {
 			pad |= 0x01;
 		}

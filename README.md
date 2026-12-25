@@ -115,7 +115,7 @@ and B. The ports also take:
 
 | Device | Controls |
 | --- | --- |
-| RacerMate Bike | R2 or A pedals; Start is F1, Select F2 (display), Y F3 (set), B reset, Up and Down + and - |
+| RacerMate Bike | R2 or A pedals; Start is F1, Select F2 (display), Y F3 (set), B reset, Up and Down + and -. For two riders, put a bike in port 2 as well and set Race Against to 2nd CompuTrainer in the F3 menu |
 | U-Force (port 1) | A hand at each sensor: L, Up, Left and Down the left column, R, A and B the right, X or L2 the top one, R2 the bottom one |
 | Miracle Piano (port 1) | A MIDI keyboard set as the frontend's MIDI input, or your computer's: Z to M and Q to P two octaves and more, space the pedal, F1 to F8 the piano's buttons. The piano's own sound goes to the frontend's MIDI output. Controller 1 stands in for the game's controller in port 2 |
 

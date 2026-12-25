@@ -171,7 +171,7 @@ static uint8_t racermateRead(struct NES* nes, int port) {
 	r->clocked = now;
 	if (first) {
 		r->count = 0;
-		r->half = nes->inputState.lastWrite >> port & 1;
+		r->half = nes->inputState.lastWrite & 1;
 		if (!r->half) {
 			// Speed, power and pulse in turn
 			r->index = (uint8_t) (r->index % 3 + 1);
