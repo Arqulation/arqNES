@@ -66,6 +66,13 @@ static DECLFW(M111Write) {
 	}
 }
 
+// The register's decoder ignores R/W: a read writes it with whatever is on the open bus
+static DECLFR(M111Read) {
+	uint8_t bus = X.DB;
+	M111Write(A, bus);
+	return bus;
+}
+
 static DECLFR(M111FlashID) {
 
 	uint32_t aid = A & 0x1FF;
@@ -188,6 +195,8 @@ static void M111Power(void) {
 	reg = 0xFF;
 	Sync();
 	SetReadHandler(0x8000, 0xffff, CartBR);
+	SetReadHandler(0x5000, 0x5fff, M111Read);
+	SetReadHandler(0x7000, 0x7fff, M111Read);
 	SetWriteHandler(0x5000, 0x5fff, M111Write);
 	SetWriteHandler(0x7000, 0x7fff, M111Write);
 
