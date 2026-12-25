@@ -43,7 +43,8 @@ struct Bandai {
 enum { BARCODE_MOST = 32 + 3 + 6 * 7 + 5 + 6 * 7 + 3 + 32 };
 
 static bool is24c01(const struct NES* nes) {
-	return nes->cart.mapper == 159;
+	// Mapper 16's EEPROM is the 24C02, unless the header gives it the 24C01's 128 bytes
+	return nes->cart.mapper == 159 || (nes->cart.mapper == 16 && nes->cart.nes2 && nes->cart.header[10] >> 4 == 1);
 }
 
 // A Datach game whose header gives it 128 bytes of battery memory has the 24C01 in its cartridge
