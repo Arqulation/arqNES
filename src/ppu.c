@@ -772,6 +772,17 @@ static void dataMachineHalf(struct NES* nes) {
 	}
 }
 
+// A 2C02 that starts rendering with OAMADDR at 8 or more copies the 8 bytes of that row over sprites 0
+// and 1, a side effect of OAM's refresh. Games that start their sprite DMA elsewhere each frame, to
+// share out the flicker, get their sprite 0 this way. Dendy PPUs do it too; the 2C07 and the RGB PPUs
+// keep OAMADDR's row where it is. Called on the pre-render line's dot 1.
+void ppuCopyOamRow(struct NES* nes) {
+	struct Ppu* ppu = &nes->ppu;
+	if (ppu->oamAddr >= 8 && rendering(ppu) && nes->region != REGION_PAL && !nes->cart.vs && !nes->cart.playchoice) {
+		memmove(ppu->oam, &ppu->oam[ppu->oamAddr & 0xF8], 8);
+	}
+}
+
 void ppuStep(struct NES* nes) {
 	struct Ppu* ppu = &nes->ppu;
 	int vbl = vblankLine(nes);
@@ -824,6 +835,7 @@ void ppuStep(struct NES* nes) {
 		ppu->hit = false;
 		ppu->overflow = false;
 		ppu->hitDelayed = false;
+		ppuCopyOamRow(nes);
 	}
 
 	ppu->vsetLatch1 = !ppu->vset;

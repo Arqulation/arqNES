@@ -412,7 +412,11 @@ static inline void drawPixel(struct NES* nes, int x) {
 // shifters, the fetch, the shift, and every eighth dot the next tile into the shifters
 static inline void renderDot(struct NES* nes, int dot, bool visible, bool pre) {
 	struct Ppu* ppu = &nes->ppu;
-	if (dot >= 1 && dot <= 256) {
+	// Dot 0 does nothing here, and leaves OAMADDR for the pre-render line's dot 1 (ppuCopyOamRow)
+	if (!dot) {
+		return;
+	}
+	if (dot <= 256) {
 		if (visible) {
 			drawPixel(nes, dot - 1);
 		}
@@ -1095,6 +1099,7 @@ static inline void step(struct NES* nes) {
 			ppu->hit = false;
 			ppu->pendingHit = false;
 			ppu->overflow = ppu->overflowDelayed = false;
+			ppuCopyOamRow(nes);
 		}
 	} else if (line == vblankLine(nes) && dot == 1) {
 		if (!ppu->read2002) {
