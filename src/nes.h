@@ -629,8 +629,9 @@ bool cartLoad(struct NES*, const uint8_t* data, size_t size);
 void cartFree(struct NES*);
 
 // nes.c
-// Console RAM at power-on: all $FF; runs of two $00 bytes and two $FF; all $00
-enum PowerRam { POWER_RAM_FF, POWER_RAM_RUNS, POWER_RAM_00 };
+// Console RAM at power-on: $00 but for one $FF in every 256 bytes; all $FF; runs of two $00 bytes and
+// two $FF; all $00
+enum PowerRam { POWER_RAM_MOSTLY_00, POWER_RAM_FF, POWER_RAM_RUNS, POWER_RAM_00 };
 // The output filters: the NES's 90 Hz high-pass and 14 kHz low-pass, or the Famicom's 37 Hz high-pass
 enum ConsoleSound { CONSOLE_SOUND_NES, CONSOLE_SOUND_FAMICOM };
 

@@ -194,6 +194,7 @@ static struct OptionChoice overclockChoices[] = {
 };
 
 static struct OptionChoice powerRamChoices[] = {
+	{ "Mostly $00", POWER_RAM_MOSTLY_00 },
 	{ "All $FF", POWER_RAM_FF },
 	{ "Runs of $00 and $FF", POWER_RAM_RUNS },
 	{ "All $00", POWER_RAM_00 },
@@ -383,8 +384,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		{ NULL, NULL } }, "Off" },
 	{ "arq_nes_power_ram", "Power-On RAM", NULL,
 		"What the console's RAM holds when it's switched on. Real consoles differ, and a few games only "
-		"start with one of these. Takes effect when a game is loaded.",
-		NULL, "system", { { "All $FF", NULL }, { "Runs of $00 and $FF", NULL }, { "All $00", NULL }, { NULL, NULL } }, "All $FF" },
+		"start with some of these; Mostly $00 suits all that are known. Takes effect when a game is loaded.",
+		NULL, "system", { { "Mostly $00", NULL }, { "All $FF", NULL }, { "Runs of $00 and $FF", NULL }, { "All $00", NULL }, { NULL, NULL } }, "Mostly $00" },
 	{ "arq_nes_vs_ppu", "PPU", NULL, "The board's PPU, which sets its colors. Auto follows an NES 2.0 header, or the RP2C03.",
 		NULL, "system_vs", { { "Auto", NULL }, { "RP2C03", NULL }, { "RP2C04-0001", NULL }, { "RP2C04-0002", NULL }, { "RP2C04-0003", NULL },
 		{ "RP2C04-0004", NULL }, { "RC2C05-01", NULL }, { "RC2C05-02", NULL }, { "RC2C05-03", NULL }, { "RC2C05-04", NULL },
@@ -3316,7 +3317,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	nesInit(&sub);
 	sub.exactPpu = nes.exactPpu;
 	sub.dotPpu = nes.dotPpu;
-	nes.powerRam = sub.powerRam = optionChoice(environ_cb, "arq_nes_power_ram", powerRamChoices, 3, POWER_RAM_FF);
+	nes.powerRam = sub.powerRam = optionChoice(environ_cb, "arq_nes_power_ram", powerRamChoices, 4, POWER_RAM_MOSTLY_00);
 	sub.audioOut = subAudio;
 	sub.audioCapacity = sizeof(subAudio) / sizeof(subAudio[0]);
 	memset(subPicture, 0, sizeof(subPicture));
