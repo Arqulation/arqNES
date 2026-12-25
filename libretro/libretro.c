@@ -803,8 +803,6 @@ static bool loadCustomPalette(void) {
 	return false;
 }
 
-// The NTSC signal's levels decoded to RGB (Bisqwit's method), or a palette's colors, with the
-// emphasis bits dimming the other two channels (red and green swapped on PAL and Dendy)
 static const uint16_t vsPalettes[5][64] = {
 #include "vs-palettes.inc"
 };
@@ -845,13 +843,44 @@ static void vtPalette(void) {
 	}
 }
 
-static void buildPalette(int which) {
+// A color's signal, 12 half-clocks of it, decoded to RGB (Bisqwit's method). Each emphasis bit (red,
+// green, blue) attenuates the half its own color isn't in; one attenuator serves all three, so bits
+// that overlap dim no further. The blacks in columns $E and $F have no signal to dim.
+static void decodeSignal(int entry, int emphasis, float rgb[3]) {
 	static const float low[4] = { 0.350f, 0.518f, 0.962f, 1.550f };
 	static const float high[4] = { 1.094f, 1.506f, 1.962f, 1.962f };
+	static const int phases[3] = { 12, 4, 8 };
 	const float black = 0.518f, white = 1.962f, hue = 4.25f, saturation = 1.15f;
+	int color = entry & 15, level = (entry >> 4) & 3;
+	float y = 0, i = 0, q = 0;
+	for (int p = 0; p < 12 && color < 14; p++) {
+		bool on = (color + p) % 12 < 6, dimmed = false;
+		for (int c = 0; c < 3; c++) {
+			dimmed |= (emphasis & (1 << c)) && (phases[c] + p) % 12 < 6;
+		}
+		float v = color == 0 ? high[level] : color == 13 ? low[level] : on ? high[level] : low[level];
+		v = ((dimmed ? v * 0.816328f : v) - black) / (white - black);
+		y += v / 12;
+		i += v * cosf(3.14159265f * (p + hue) / 6) / 12;
+		q += v * sinf(3.14159265f * (p + hue) / 6) / 12;
+	}
+	i *= saturation;
+	q *= saturation;
+	rgb[0] = y + 0.946882f * i + 0.623557f * q;
+	rgb[1] = y - 0.274788f * i - 0.635691f * q;
+	rgb[2] = y - 1.108545f * i + 1.709007f * q;
+}
+
+// The NTSC signal decoded, or a palette's colors, dimmed as much as the signal's light gray is
+static void buildPalette(int which) {
 	for (int entry = 0; entry < 512; entry++) {
-		int color = entry & 15, level = (entry >> 4) & 3;
+		int color = entry & 15;
 		float rgb[3] = { 0, 0, 0 };
+		// PAL and Dendy PPUs have the red and green bits the other way round
+		int emphasis = entry >> 6;
+		if (nes.region != REGION_NTSC) {
+			emphasis = (emphasis & 4) | (emphasis & 1) << 1 | (emphasis & 2) >> 1;
+		}
 		const uint32_t* table = which > PALETTE_NTSC && which < PALETTE_CUSTOM ? palettes[which - 1].rgb : NULL;
 		if (which == PALETTE_CUSTOM && customColors) {
 			table = customPalette;
@@ -868,32 +897,16 @@ static void buildPalette(int which) {
 			rgb[0] = (c >> 16) / 255.0f;
 			rgb[1] = ((c >> 8) & 0xFF) / 255.0f;
 			rgb[2] = (c & 0xFF) / 255.0f;
-		} else if (color < 14) {
-			float y = 0, i = 0, q = 0;
-			for (int p = 0; p < 12; p++) {
-				bool on = (color + p) % 12 < 6;
-				float v = color == 0 ? high[level] : color == 13 ? low[level] : on ? high[level] : low[level];
-				v = (v - black) / (white - black);
-				y += v / 12;
-				i += v * cosf(3.14159265f * (p + hue) / 6) / 12;
-				q += v * sinf(3.14159265f * (p + hue) / 6) / 12;
-			}
-			i *= saturation;
-			q *= saturation;
-			rgb[0] = y + 0.946882f * i + 0.623557f * q;
-			rgb[1] = y - 0.274788f * i - 0.635691f * q;
-			rgb[2] = y - 1.108545f * i + 1.709007f * q;
-		}
-		int emphasis = nes.cart.vs ? 0 : entry >> 6;
-		if (nes.region != REGION_NTSC) {
-			emphasis = (emphasis & 4) | (emphasis & 1) << 1 | (emphasis & 2) >> 1;
-		}
-		if (emphasis && !(table == customPalette && customColors == 512)) {
-			for (int c = 0; c < 3; c++) {
-				if (!(emphasis & (1 << c))) {
-					rgb[c] *= 0.816f;
+			if (emphasis && color < 14 && !(table == customPalette && customColors == 512)) {
+				float gray[3], dimmed[3];
+				decodeSignal(0x10, 0, gray);
+				decodeSignal(0x10, emphasis, dimmed);
+				for (int i = 0; i < 3; i++) {
+					rgb[i] *= fminf(dimmed[i] / gray[i], 1);
 				}
 			}
+		} else {
+			decodeSignal(entry & 0x3F, emphasis, rgb);
 		}
 		int r = (int) (31 * fminf(fmaxf(rgb[0], 0), 1) + 0.5f);
 		int g = (int) (63 * fminf(fmaxf(rgb[1], 0), 1) + 0.5f);
