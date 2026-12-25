@@ -132,6 +132,12 @@ static void fixNes2Header(struct Cart* cart, uint32_t crc) {
 		cart->mapper = 4;
 		cart->submapper = 0;
 	}
+	// Two games on MMC3 with 1 MB of PRG, under the header of the FK23C: they start by picking its PRG mode
+	// 7, which that board doesn't have
+	if ((crc == 0xc326a098 || crc == 0x80ca9faf) && cart->mapper == 176) {
+		cart->mapper = 4;
+		cart->submapper = 0;
+	}
 }
 
 // Dumps made for emulators. Three translations for Nanjing's board have the 32 KB banks its wiring swaps
