@@ -511,6 +511,7 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 	if (cart->vramSize) {
 		cart->vram = calloc(1, cart->vramSize);
 	}
+	cart->wramStated = cart->battery || (cart->nes2 && cart->wramSize);
 	if (cart->wramSize < 0x2000 && !nes2) {
 		cart->wramSize = 0x2000;
 	}

@@ -412,6 +412,8 @@ struct Cart {
 	int diskSides;
 	uint32_t batterySize;
 	bool battery;
+	// The header says there is work RAM: an NES 2.0 one gives its size, an older one only a battery
+	bool wramStated;
 	int mapper, submapper;
 	// An NES 2.0 header, or sizes and submapper from the list of fixed headers
 	bool nes2;

@@ -20,6 +20,7 @@
 
 #include "mapinc.h"
 #include "asic_vrc2and4.h"
+#include "cartram.h"
 
 static uint8_t nt[4];
 static uint8_t prg;
@@ -65,5 +66,6 @@ static void power (void) {
 void Mapper559_Init (CartInfo *info) {
 	VRC4_init(info, sync, 0x400, 0x800, 1, getPRGBank, NULL, NULL, NULL, externalSelect);
 	info->Power =power;
+	WRAM_init(info, 0);
 	AddExState(stateRegs, ~0, 0, 0);
 }

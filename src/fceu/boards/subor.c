@@ -19,6 +19,7 @@
  */
 
 #include "mapinc.h"
+#include "cartram.h"
 
 static uint8_t is167, regs[4];
 
@@ -54,6 +55,7 @@ static void Sync(void) {
 				setprg16(0xC000, 0x07);
 		}
 	}
+	if (WRAMSize) setprg8r(0x10, 0x6000, 0);
 	setchr8(0);
 	setmirror(regs[0] & 0x01? MI_H: MI_V);
 }
@@ -66,7 +68,8 @@ static DECLFW(M166Write) {
 static void M166Power(void) {
 	regs[0] = regs[1] = regs[2] = regs[3] = 0;
 	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
+	SetReadHandler(WRAMSize ? 0x6000 : 0x8000, 0xFFFF, CartBR);
+	if (WRAMSize) SetWriteHandler(0x6000, 0x7FFF, CartBW);
 	SetWriteHandler(0x8000, 0xFFFF, M166Write);
 }
 
@@ -77,6 +80,7 @@ static void StateRestore(int version) {
 void Mapper166_Init(CartInfo *info) {
 	is167 = 0;
 	info->Power = M166Power;
+	WRAM_init(info, 0);
 	GameStateRestore = StateRestore;
 	AddExState(&StateRegs, ~0, 0, 0);
 }
@@ -84,6 +88,7 @@ void Mapper166_Init(CartInfo *info) {
 void Mapper167_Init(CartInfo *info) {
 	is167 = 1;
 	info->Power = M166Power;
+	WRAM_init(info, 0);
 	GameStateRestore = StateRestore;
 	AddExState(&StateRegs, ~0, 0, 0);
 }

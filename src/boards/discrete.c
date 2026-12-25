@@ -670,7 +670,8 @@ static void discreteReset(struct NES* nes, bool hard) {
 	}
 	nesMapPrg(nes, 0x8000, 0x8000, 0);
 	chr8(nes, 0);
-	if (b->flags & WRAM || b->from < 0x8000) {
+	// Any of these may be built with work RAM at $6000, which only the header tells
+	if (b->flags & WRAM || b->from < 0x8000 || nes->cart.wramStated) {
 		wram8(nes);
 	}
 	// Multicarts start on their menu, in the last bank where it's 16 KB
