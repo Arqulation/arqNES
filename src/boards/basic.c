@@ -18,6 +18,20 @@ static void nromReset(struct NES* nes, bool hard) {
 
 const struct Board boardNrom = { .name = "NROM", .reset = nromReset };
 
+// NROM-368: 46 KB at $4800-$FFFF. The image has 48 KB, whose first 2 KB nothing reaches
+static uint8_t nrom368Read(struct NES* nes, uint16_t address) {
+	return address >= 0x4800 ? nes->cart.prg[address - 0x4000] : nes->cpu.openBus;
+}
+
+static void nrom368Reset(struct NES* nes, bool hard) {
+	for (int page = 5; page < 16; page++) {
+		nesMapPrg(nes, page << 12, 0x1000, page - 4);
+	}
+	nes->readHooks |= 1 << 4;
+}
+
+const struct Board boardNrom368 = { .name = "NROM-368", .reset = nrom368Reset, .read = nrom368Read };
+
 // UxROM (2): 16 KB at $8000, the last bank fixed at $C000
 struct Latch {
 	uint8_t value;

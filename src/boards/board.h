@@ -69,6 +69,7 @@ static inline uint8_t jumperSetting(const struct NES* nes) {
 
 // basic.c
 BOARD(boardNrom);
+BOARD(boardNrom368);
 BOARD(boardUxrom);
 BOARD(boardCnrom);
 BOARD(boardAxrom);
