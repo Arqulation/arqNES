@@ -408,7 +408,7 @@ static inline void emitSample(struct NES* nes, int32_t left, int32_t right, bool
 	}
 }
 
-static inline int clockRateOf(const struct NES* nes) {
+int clockRateOf(const struct NES* nes) {
 	return nes->region == REGION_NTSC ? 1789773 : (nes->region == REGION_PAL ? 1662607 : 1773448);
 }
 

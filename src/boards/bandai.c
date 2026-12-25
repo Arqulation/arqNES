@@ -294,20 +294,9 @@ bool datachSwipe(struct NES* nes, const char* text) {
 	if (nes->board != &boardBandai || nes->cart.mapper != 157) {
 		return false;
 	}
-	int digits[13], length = 0;
-	for (; *text && length < 13; text++) {
-		if (*text >= '0' && *text <= '9') {
-			digits[length++] = *text - '0';
-		}
-	}
-	if (length == 12 || length == 7) {
-		int sum = 0;
-		for (int i = 0; i < length; i++) {
-			sum += digits[i] * ((i & 1) == (length == 12) ? 3 : 1);
-		}
-		digits[length++] = (10 - sum % 10) % 10;
-	}
-	if (length != 13 && length != 8) {
+	uint8_t digits[13];
+	int const length = barcodeDigits(text, digits);
+	if (!length) {
 		return false;
 	}
 	struct Barcode* c = &BD->barcode;

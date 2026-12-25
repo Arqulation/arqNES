@@ -181,6 +181,10 @@ enum { ASPECT_TV, ASPECT_PAR, ASPECT_SQUARE };
 #define DEVICE_ID_ZAPPER RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, 0)
 #define DEVICE_ID_PADDLE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_MOUSE, 0)
 #define DEVICE_ID_MOUSE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_MOUSE, 1)
+#define DEVICE_ID_SUBOR_MOUSE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_MOUSE, 2)
+#define DEVICE_ID_U_FORCE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)
+#define DEVICE_ID_RACERMATE RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1)
+#define DEVICE_ID_PIANO RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_KEYBOARD, 0)
 #define DEVICE_ID_POWER_PAD RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)
 #define DEVICE_ID_PAD RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
 
@@ -244,6 +248,7 @@ static struct OptionChoice expansionChoices[] = {
 	{ "Mahjong Panel", EXPANSION_MAHJONG },
 	{ "Drawing Tablet", EXPANSION_TABLET },
 	{ "Motorcycle", EXPANSION_BIKE },
+	{ "Barcode Battler", EXPANSION_BARCODE },
 };
 
 enum { AIM_LIGHT_GUN, AIM_MOUSE, AIM_STICK, AIM_STICK_PAN };
@@ -513,7 +518,7 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		NULL, "input", { { "Auto", NULL }, { "None", NULL }, { "Paddle", NULL }, { "Power Pad", NULL },
 		{ "Keyboard", NULL }, { "Subor Keyboard", NULL }, { "Hyper Shot", NULL }, { "Punching Bag", NULL },
 		{ "Party Tap", NULL }, { "Pachinko Dial", NULL }, { "Mahjong Panel", NULL }, { "Drawing Tablet", NULL },
-		{ "Motorcycle", NULL }, { NULL, NULL } }, "Auto" },
+		{ "Motorcycle", NULL }, { "Barcode Battler", NULL }, { NULL, NULL } }, "Auto" },
 	{ "arq_nes_turbo_period", "Turbo Button Period", NULL,
 		"Frames per press while a turbo button is held: X for A, Y for B.",
 		NULL, "input", { { NULL, NULL } }, "4" },
@@ -1027,13 +1032,18 @@ void retro_set_environment(retro_environment_t cb) {
 		{ "Paddle", DEVICE_ID_PADDLE },
 		{ "Power Pad", DEVICE_ID_POWER_PAD },
 		{ "Mouse", DEVICE_ID_MOUSE },
+		{ "Subor Mouse", DEVICE_ID_SUBOR_MOUSE },
+		{ "RacerMate Bike", DEVICE_ID_RACERMATE },
 		{ "None", RETRO_DEVICE_NONE },
+		// These two only work in the first port
+		{ "U-Force", DEVICE_ID_U_FORCE },
+		{ "Miracle Piano", DEVICE_ID_PIANO },
 	};
 	static const struct retro_controller_description pads[] = {
 		{ "Controller", RETRO_DEVICE_JOYPAD },
 	};
 	static const struct retro_controller_info info[] = {
-		{ ports, 7 }, { ports, 7 }, { pads, 1 }, { pads, 1 }, { NULL, 0 },
+		{ ports, 11 }, { ports, 9 }, { pads, 1 }, { pads, 1 }, { NULL, 0 },
 	};
 	cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*) info);
 	optionsGive(cb, &options);
@@ -1102,7 +1112,8 @@ static bool portChosen[2];
 
 // What's plugged into a port: the frontend's choice, or with Auto (RetroArch's default) or until it
 // makes one (the standalone app never does), what an NES 2.0 header names: a Zapper (a VS. System's in
-// the first; the Bandai Hyper Shot is one in the second), two, a Power Pad, a Taito paddle or a mouse.
+// the first; the Bandai Hyper Shot is one in the second), two, a Power Pad, a Taito paddle, a mouse or
+// what one game was sold with.
 static uint8_t portType(unsigned port) {
 	if (portChosen[port] || !loaded || !nes.cart.nes2) {
 		return portDevice[port];
@@ -1115,7 +1126,12 @@ static uint8_t portType(unsigned port) {
 	case 0x0B:
 	case 0x0C: return port ? DEVICE_POWER_PAD : DEVICE_PAD;
 	case 0x0F: return port ? DEVICE_PADDLE : DEVICE_PAD;
+	case 0x19: return port ? DEVICE_PAD : DEVICE_PIANO;
+	case 0x28: return port ? DEVICE_PAD : DEVICE_SUBOR_MOUSE;
 	case 0x29: return port ? DEVICE_PAD : DEVICE_MOUSE;
+	case 0x2C: return port ? DEVICE_PAD : DEVICE_RACERMATE;
+	case 0x2D: return port ? DEVICE_PAD : DEVICE_U_FORCE;
+	case 0x36: return port ? DEVICE_SUBOR_MOUSE : DEVICE_PAD;
 	case 0x48: return port ? DEVICE_MOUSE : DEVICE_PAD;
 	default: return portDevice[port];
 	}
@@ -1229,6 +1245,10 @@ void retro_set_controller_port_device(unsigned port, unsigned device) {
 		case DEVICE_ID_PADDLE: portDevice[port] = DEVICE_PADDLE; break;
 		case DEVICE_ID_POWER_PAD: portDevice[port] = DEVICE_POWER_PAD; break;
 		case DEVICE_ID_MOUSE: portDevice[port] = DEVICE_MOUSE; break;
+		case DEVICE_ID_SUBOR_MOUSE: portDevice[port] = DEVICE_SUBOR_MOUSE; break;
+		case DEVICE_ID_RACERMATE: portDevice[port] = DEVICE_RACERMATE; break;
+		case DEVICE_ID_U_FORCE: portDevice[port] = port ? DEVICE_PAD : DEVICE_U_FORCE; break;
+		case DEVICE_ID_PIANO: portDevice[port] = port ? DEVICE_PAD : DEVICE_PIANO; break;
 		case RETRO_DEVICE_NONE: portDevice[port] = DEVICE_NONE; break;
 		default: portDevice[port] = DEVICE_PAD; break;
 		}
@@ -1307,7 +1327,7 @@ static void giveDescriptors(void) {
 		}
 	}
 	descriptors[count++] = (struct retro_input_descriptor) { 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Microphone" };
-	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Disk System: Swap Disk; VS. System: Service; Cabinets: Coin or Game Select; Datach: Swipe Barcode" };
+	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Disk System: Swap Disk; VS. System: Service; Cabinets: Coin or Game Select; Datach, Barcode Battler: Swipe Barcode" };
 	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Zapper Aim X" };
 	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Zapper Aim Y" };
 	descriptors[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Zapper Trigger" };
@@ -1351,7 +1371,8 @@ static void readInputOptions(void) {
 			in->vsDip |= optionChoice(environ_cb, key, onOffChoices, 2, 0) << i;
 		}
 	}
-	expansion = optionChoice(environ_cb, "arq_nes_expansion", expansionChoices, 5, AUTO);
+	expansion = optionChoice(environ_cb, "arq_nes_expansion", expansionChoices,
+		sizeof(expansionChoices) / sizeof(expansionChoices[0]), AUTO);
 }
 
 static bool extraButtons;
@@ -1679,6 +1700,122 @@ static void readMouse(unsigned port) {
 	nes.input.powerPad = buttons | (pad & 3);
 }
 
+// The U-Force's sensors, as near as they read while their button's held: the left column from the top on
+// L, Up, Left and Down, the right on R, A and B, the topmost on X or L2 and the bottom one, which is the
+// same as A's to the game, on R2
+static void readUForce(void) {
+	static const unsigned ids[8] = { RETRO_DEVICE_ID_JOYPAD_DOWN, RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_A,
+		RETRO_DEVICE_ID_JOYPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_R,
+		RETRO_DEVICE_ID_JOYPAD_X };
+	struct UForce* u = INPUT_STORE(&nes, UForce);
+	uint16_t const buttons = held(0, ids, 8);
+	for (int i = 0; i < 8; i++) {
+		int near = buttons >> i & 1 ? 30 : 0;
+		if (i == 2 || i == 7) {
+			int const pull = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON,
+				i == 2 ? RETRO_DEVICE_ID_JOYPAD_R2 : RETRO_DEVICE_ID_JOYPAD_L2) * 30 / 0x7FFF;
+			near = pull > near ? pull : near;
+		}
+		u->sensors[i] = (uint8_t) near;
+	}
+	u->buttons = (readPad(0) & 0x04) >> 1 | (readPad(0) & 0x08) >> 3;
+}
+
+// The trainer's bike: R2 or A pedals, up to 30 mph, and it coasts when let go. The power is what that
+// speed takes on a flat road, about, and the pulse follows it. Its panel's buttons are Start (F1),
+// Select (F2, the display), Y (F3, set), B (reset), Up and Down.
+static void readRacermate(unsigned port) {
+	struct Racermate* r = INPUT_STORE(&nes, Racermate) + port;
+	uint8_t const pad = readPad(port);
+	int pull = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_R2);
+	if ((pad & 1) || (!pull && input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2))) {
+		pull = 0x7FFF;
+	}
+	int const wanted = pull * 1500 / 0x7FFF, speed = r->speed > 1500 ? 1500 : r->speed;
+	r->speed = (uint16_t) (speed + (wanted > speed + 4 ? 5 : wanted < speed - 2 ? -3 : wanted - speed));
+	int const mph = r->speed / 50;
+	int const watts = pull ? mph * 5 / 2 + mph * mph * mph / 87 : 0;
+	r->power = (uint16_t) (watts * 4 / 3);
+	r->pulse = (uint8_t) (70 + mph * 3);
+	bool const set = input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y);
+	r->buttons = (uint8_t) ((pad & 2) >> 1 | (pad & 8) >> 2 | set << 2 | (pad & 0x10) >> 1 | (pad & 4) << 2 | (pad & 0x20));
+}
+
+// The piano: a MIDI keyboard plugged into the frontend, or two rows of octaves on the computer's (Z is
+// the C below middle C, Q middle C), with space its pedal and F1 to F8 its panel. What the game has it
+// play goes to the frontend's MIDI output. The game's controller is in port 2.
+static uint8_t midiVelocity[PIANO_KEYS];
+static bool midiPedal;
+
+static void readPiano(void) {
+	static const uint16_t computer[29] = { RETROK_z, RETROK_s, RETROK_x, RETROK_d, RETROK_c, RETROK_v, RETROK_g, RETROK_b,
+		RETROK_h, RETROK_n, RETROK_j, RETROK_m, RETROK_q, RETROK_2, RETROK_w, RETROK_3, RETROK_e, RETROK_r, RETROK_5,
+		RETROK_t, RETROK_6, RETROK_y, RETROK_7, RETROK_u, RETROK_i, RETROK_9, RETROK_o, RETROK_0, RETROK_p };
+	struct retro_midi_interface midi;
+	memset(&midi, 0, sizeof(midi));
+	if (environ_cb(RETRO_ENVIRONMENT_GET_MIDI_INTERFACE, &midi) && midi.input_enabled && midi.input_enabled()) {
+		static uint8_t message[3];
+		static int length;
+		uint8_t byte;
+		while (midi.read(&byte)) {
+			if (byte >= 0xF8) {
+				continue;
+			}
+			if (byte & 0x80) {
+				message[0] = byte;
+				length = 1;
+				continue;
+			}
+			if (!length) {
+				continue;
+			}
+			message[length++] = byte;
+			if (length < 3) {
+				continue;
+			}
+			// The next one may leave out its status byte
+			length = 1;
+			int const key = message[1] - PIANO_LOWEST, kind = message[0] >> 4;
+			if ((kind == 8 || kind == 9) && key >= 0 && key < PIANO_KEYS) {
+				midiVelocity[key] = kind == 9 ? message[2] : 0;
+			} else if (kind == 11 && message[1] == 0x40) {
+				midiPedal = message[2] >= 0x40;
+			}
+		}
+	}
+	uint8_t velocity[PIANO_KEYS], panel = 0;
+	memcpy(velocity, midiVelocity, sizeof(velocity));
+	for (int i = 0; i < 29; i++) {
+		if (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, computer[i])) {
+			velocity[48 - PIANO_LOWEST + i] = 0x50;
+		}
+	}
+	for (int i = 0; i < 8; i++) {
+		panel |= (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_F1 + i) != 0) << i;
+	}
+	pianoPlay(&nes, velocity, midiPedal || input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_SPACE), panel);
+	nes.pads[1] |= readPad(0);
+	const uint8_t* unused;
+	pianoSent(&unused);
+}
+
+// What the game sent the piano this frame, unless it's one the player won't hear (run-ahead)
+static void playPiano(void) {
+	const uint8_t* bytes;
+	int const count = pianoSent(&bytes);
+	int av = RETRO_AV_ENABLE_AUDIO;
+	struct retro_midi_interface midi;
+	memset(&midi, 0, sizeof(midi));
+	if (!count || (environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av) && !(av & RETRO_AV_ENABLE_AUDIO))
+		|| !environ_cb(RETRO_ENVIRONMENT_GET_MIDI_INTERFACE, &midi) || !midi.output_enabled || !midi.output_enabled()) {
+		return;
+	}
+	for (int i = 0; i < count; i++) {
+		midi.write(bytes[i], 0);
+	}
+	midi.flush();
+}
+
 // The pachinko dial: R2 or the right stick turned right, sprung back when let go, or where the mouse
 // leaves it. At rest it reads 3, fully turned about 115 (NESdev Wiki).
 static void readDial(void) {
@@ -1781,12 +1918,22 @@ static void readDevices(void) {
 		case 0x15: port = EXPANSION_MAHJONG; break;
 		case 0x16: port = EXPANSION_PARTY_TAP; break;
 		case 0x17: port = EXPANSION_TABLET; break;
+		case 0x18: port = EXPANSION_BARCODE; break;
 		case 0x1B: port = EXPANSION_BIKE; break;
 		case 0x23: port = EXPANSION_KEYBOARD; break;
 		case 0x26:
 		case 0x27:
-		case 0x28: port = EXPANSION_SUBOR_KEYBOARD; break;
+		case 0x28:
+		case 0x36: port = EXPANSION_SUBOR_KEYBOARD; break;
 		}
+	}
+	// The port's device and a Barcode Battler keep their state in the same place
+	if (port == EXPANSION_BARCODE && (in->device[0] > DEVICE_SUBOR_MOUSE || in->device[1] > DEVICE_SUBOR_MOUSE)) {
+		port = EXPANSION_NONE;
+	}
+	// Two different ones in the ports: the first stays
+	if (in->device[0] > DEVICE_SUBOR_MOUSE && in->device[1] > DEVICE_SUBOR_MOUSE && in->device[0] != in->device[1]) {
+		in->device[1] = DEVICE_PAD;
 	}
 	in->fourScore = players == 1;
 	// The Bandai Hyper Shot is a pad on the line a third player's is, and a Zapper
@@ -1922,8 +2069,28 @@ static void readDevices(void) {
 	if (in->expansion == EXPANSION_MAT) {
 		in->powerPad = readMat(0);
 	}
-	if (in->device[0] == DEVICE_MOUSE || in->device[1] == DEVICE_MOUSE) {
-		readMouse(in->device[0] == DEVICE_MOUSE ? 0 : 1);
+	for (unsigned port = 0; port < 2; port++) {
+		if (in->device[port] == DEVICE_MOUSE || in->device[port] == DEVICE_SUBOR_MOUSE) {
+			readMouse(port);
+			break;
+		}
+	}
+	// The devices kept in the keyboard's place start from nothing as they're plugged in
+	static uint8_t stored;
+	uint8_t const store = !inputUsesStore(&nes) ? 0 : in->expansion == EXPANSION_BARCODE ? 1 : in->device[0] > DEVICE_SUBOR_MOUSE ? in->device[0] : in->device[1];
+	if (store != stored) {
+		stored = store;
+		memset(nes.keys, 0, sizeof(nes.keys));
+	}
+	if (in->device[0] == DEVICE_U_FORCE) {
+		readUForce();
+	} else if (in->device[0] == DEVICE_PIANO) {
+		readPiano();
+	}
+	for (unsigned port = 0; port < 2; port++) {
+		if (in->device[port] == DEVICE_RACERMATE) {
+			readRacermate(port);
+		}
 	}
 	switch (in->expansion) {
 	case EXPANSION_HYPER_SHOT:
@@ -2035,7 +2202,7 @@ static void runNsf(void) {
 	}
 }
 
-// L3: in a Disk System game, the disk swap; on the Datach's reader, a swipe of the next code from
+// L3: in a Disk System game, the disk swap; on the Datach's reader or a Barcode Battler, a swipe of the next code from
 // datach.txt in the system folder, one to a line, or any valid one, as games take a product's barcode
 static unsigned barcodeLine;
 static bool lastSwipe;
@@ -2047,7 +2214,8 @@ static void swipeBarcode(void) {
 	if (pressed && nes.cart.diskSides) {
 		swapDisk();
 	}
-	if (!pressed || nes.cart.mapper != 157) {
+	bool const battler = nes.input.expansion == EXPANSION_BARCODE;
+	if (!pressed || (nes.cart.mapper != 157 && !battler)) {
 		return;
 	}
 	char code[32] = "";
@@ -2089,7 +2257,7 @@ static void swipeBarcode(void) {
 	}
 	char text[80];
 	code[strcspn(code, "\r\n")] = 0;
-	snprintf(text, sizeof(text), datachSwipe(&nes, code) ? "Barcode %s swiped" : "%s isn't an EAN-13 or EAN-8 barcode", code);
+	snprintf(text, sizeof(text), (battler ? barcodeSend(&nes, code) : datachSwipe(&nes, code)) ? "Barcode %s swiped" : "%s isn't an EAN-13 or EAN-8 barcode", code);
 	struct retro_message message = { text, 180 };
 	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 }
@@ -2162,10 +2330,14 @@ static void checkNetplay(void) {
 	netplaySeen |= environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context) && context == RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
 }
 
-// R2 held fast-forwards at the frontend's maximum run speed, outside netplay
+// R2 held fast-forwards at the frontend's maximum run speed, outside netplay and with a device plugged in
+// that has R2 as its throttle, dial or sensor
 static void readFastForward(void) {
 	static bool held;
-	bool now = !netplaySeen && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2) != 0;
+	const struct InputConfig* in = &nes.input;
+	bool const taken = in->device[0] == DEVICE_U_FORCE || in->device[0] == DEVICE_RACERMATE || in->device[1] == DEVICE_RACERMATE
+		|| in->expansion == EXPANSION_PACHINKO || in->expansion == EXPANSION_BIKE;
+	bool now = !netplaySeen && !taken && input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2) != 0;
 	if (now == held) {
 		return;
 	}
@@ -2188,7 +2360,9 @@ void retro_run(void) {
 		runNsf();
 		return;
 	}
-	if (nes.board == &boardYuxing || nes.input.expansion == EXPANSION_KEYBOARD
+	if (inputUsesStore(&nes)) {
+		// No keyboard with these
+	} else if (nes.board == &boardYuxing || nes.input.expansion == EXPANSION_KEYBOARD
 		|| nes.input.expansion == EXPANSION_SUBOR_KEYBOARD || nes.input.expansion == EXPANSION_MAHJONG
 		|| nes.input.expansion == EXPANSION_VT_MAHJONG || nes.input.expansion == EXPANSION_VT_KEYPAD) {
 		memset(nes.keys, 0, sizeof(nes.keys));
@@ -2215,6 +2389,9 @@ void retro_run(void) {
 		nesRunFrame(&nes);
 	}
 	nes.skipPixels = false;
+	if (nes.input.device[0] == DEVICE_PIANO) {
+		playPiano();
+	}
 	checkOptions();
 	checkLcd();
 	int left, top, width, height;

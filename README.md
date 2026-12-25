@@ -84,10 +84,10 @@ Up to 1.5, armNES also ran Watara Supervision and Gamate games. They're now in
 | X, Y | Turbo A, turbo B, once every Turbo Button Period |
 | R | Zapper trigger, when it aims with the right stick |
 | L | Zapper trigger off the screen, when it aims with the right stick |
-| R2 | Fast-forward while held |
+| R2 | Fast-forward while held, unless a device below uses it |
 | L2 | Zapper fine aim: the further it's pulled, the slower the crosshair moves |
 | R3 | Zapper: centers the crosshair; with Zapper Motion, how the device is held becomes the middle |
-| L3 | On Disk System games, takes the disk out, then puts the next side in; VS. System service button; on the other arcade cabinets, a coin or the display's Game Select; on controller 2, the Famicom's microphone; on Datach games, a barcode swipe |
+| L3 | On Disk System games, takes the disk out, then puts the next side in; VS. System service button; on the other arcade cabinets, a coin or the display's Game Select; on controller 2, the Famicom's microphone; on Datach games and with a Barcode Battler, a barcode swipe (the codes in `datach.txt` in the system folder, one to a line, or random ones) |
 | Left stick | The D-pad too, unless Left Stick as D-Pad is off |
 
 Plug in a Zapper, Taito paddle or Power Pad through the frontend's controller port types. With
@@ -108,8 +108,16 @@ Famicom keyboard, and the devices that came with single games:
 | Pachinko Dial | R2, the right stick pushed right, or the mouse |
 | Drawing Tablet | A touch, the mouse with its button, or the D-pad with Y is the stylus; A or the right mouse button is the bar, which draws |
 | Motorcycle | Left and Right steer, A or R2 is the throttle (R with A for turbo), B brakes, L changes gear, Down lifts the wheel |
+| Barcode Battler | L3 swipes a barcode |
 
-A Mouse can go in either controller port: your mouse, or the D-pad or right stick with A and B.
+A Mouse or Subor Mouse can go in either controller port: your mouse, or the D-pad or right stick with A
+and B. The ports also take:
+
+| Device | Controls |
+| --- | --- |
+| RacerMate Bike | R2 or A pedals; Start is F1, Select F2 (display), Y F3 (set), B reset, Up and Down + and - |
+| U-Force (port 1) | A hand at each sensor: L, Up, Left and Down the left column, R, A and B the right, X or L2 the top one, R2 the bottom one |
+| Miracle Piano (port 1) | A MIDI keyboard set as the frontend's MIDI input, or your computer's: Z to M and Q to P two octaves and more, space the pedal, F1 to F8 the piano's buttons. The piano's own sound goes to the frontend's MIDI output. Controller 1 stands in for the game's controller in port 2 |
 
 ## Options
 
@@ -151,7 +159,7 @@ only with Layer Selection or Channel Selection on.
 | | Allow Opposing Directions | Off, On |
 | | Left Stick as D-Pad | On, Off |
 | | 4 Players | Auto (from an NES 2.0 header), Off, Four Score, Famicom adapter |
-| | Famicom Expansion Port | Auto (from an NES 2.0 header), None, Paddle, Power Pad, Keyboard, Subor Keyboard, Hyper Shot, Punching Bag, Party Tap, Pachinko Dial, Mahjong Panel, Drawing Tablet, Motorcycle |
+| | Famicom Expansion Port | Auto (from an NES 2.0 header), None, Paddle, Power Pad, Keyboard, Subor Keyboard, Hyper Shot, Punching Bag, Party Tap, Pachinko Dial, Mahjong Panel, Drawing Tablet, Motorcycle, Barcode Battler |
 | Zapper | Zapper Input | Right stick (moves), Right stick (points), Light gun, Mouse; touch always aims and fires |
 | | Zapper Sensitivity | 100%, 25% to 300% |
 | | Zapper Stick Invert | Off, Horizontal, Vertical, Both |

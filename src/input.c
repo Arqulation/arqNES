@@ -5,6 +5,9 @@
 
 #include "libretro.h"
 
+#include <stddef.h>
+#include <string.h>
+
 // What's plugged in besides standard controllers: a Four Score or Famicom 4-player adapter, the Zapper,
 // the paddle, the Power Pad, and on the Famicom's expansion port the paddle, the Famicom's Power
 // Pad, the keyboards and the devices single games came with; and the microphone on the Famicom's second pad. apu.c shifts out the standard pads'
@@ -103,6 +106,241 @@ static uint32_t mouseReport(const struct InputState* st, uint8_t sensitivity, ui
 	return report;
 }
 
+// The Subor mouse (NESdev Wiki): left, right, whether there's more to read than the directions, which
+// report as a pad's D-pad, then how far across and down
+static uint32_t suborMouseReport(struct InputState* st, uint16_t buttons) {
+	int const x = (int16_t) st->knob[0], y = (int16_t) st->knob[1];
+	uint32_t const across = (uint32_t) (x < 0 ? -x : x) & 0x7F, down = (uint32_t) (y < 0 ? -y : y) & 0x7F;
+	// One of the cartridges only takes a button with the third bit set
+	bool const more = across > 1 || down > 1 || (buttons & 3);
+	uint32_t const first = (buttons & 1) << 7 | (buttons & 2) << 5 | (uint32_t) more << 5
+		| (y < 0) << 3 | (y > 0) << 2 | (x < 0) << 1 | (x > 0);
+	return first << 24 | across << 16 | down << 8;
+}
+
+_Static_assert(offsetof(struct NES, keys) % 4 == 0, "the devices' structures lie in it");
+_Static_assert(sizeof(struct UForce) <= 64 && 2 * sizeof(struct Racermate) <= 64 && sizeof(struct BarcodeBattler) <= 64
+	&& sizeof(struct Piano) <= 64, "NES.keys is too small for them");
+
+bool inputUsesStore(const struct NES* nes) {
+	const struct InputConfig* in = &nes->input;
+	for (int port = 0; port < 2; port++) {
+		if (in->device[port] >= DEVICE_U_FORCE && in->device[port] <= DEVICE_PIANO) {
+			return true;
+		}
+	}
+	return in->expansion == EXPANSION_BARCODE;
+}
+
+// The U-Force (nocash's Everynes): a strobe brings its next byte, first whether it has scanned its
+// sensors since they were last read, with Select and Start, then if so the eight of them. It scans
+// about 10 times a second. Bits read 0 for one.
+static void uForceStrobe(struct NES* nes, int port) {
+	struct UForce* u = INPUT_STORE(nes, UForce);
+	uint32_t const now = (uint32_t) nes->cpu.cycles;
+	// Left half read, it starts over
+	if (now - u->strobed > 5000) {
+		u->step = 0;
+	}
+	u->strobed = now;
+	uint8_t byte;
+	if (!u->step || u->step > 8) {
+		bool const ready = now - u->scanned >= (uint32_t) clockRateOf(nes) / 10;
+		byte = (uint8_t) ((ready ? 0 : 0xFC) | (u->buttons & 3));
+		if (ready) {
+			u->scanned = now;
+		}
+		u->step = ready;
+	} else {
+		uint8_t const near = u->sensors[u->step - 1] & 0x1F;
+		// The value, its low bit again, and whether there's something there
+		byte = (uint8_t) ~(near << 3 | (near & 1) << 2 | (near ? 2 : 0));
+		u->step++;
+	}
+	nes->inputState.hori[port] = (uint32_t) byte << 24;
+}
+
+// The RacerMate trainer's bike (nocash's Everynes): each read of its port passes it OUT0 and brings a
+// bit, 24 after a frame's first and 24 more the next frame, which half told by the bit it's passed
+// first. Every other bit is the next one's inverse; the rest are the buttons, then a 12-bit value and
+// which one it is.
+static uint8_t racermateRead(struct NES* nes, int port) {
+	struct Racermate* r = INPUT_STORE(nes, Racermate) + port;
+	uint32_t const now = (uint32_t) nes->cpu.cycles;
+	bool const first = now - r->clocked > 3000;
+	r->clocked = now;
+	if (first) {
+		r->count = 0;
+		r->half = nes->inputState.lastWrite >> port & 1;
+		if (!r->half) {
+			// Speed, power and pulse in turn
+			r->index = (uint8_t) (r->index % 3 + 1);
+			uint16_t const value = (r->index == 1 ? r->speed : r->index == 2 ? r->power : r->pulse) & 0xFFF;
+			// Bit 7 makes the first byte's parity odd, which the game's later versions check
+			uint8_t parity = r->buttons & 0x3F;
+			parity ^= parity >> 4;
+			parity ^= parity >> 2;
+			parity ^= parity >> 1;
+			r->packet[0] = (uint8_t) ((r->buttons & 0x3F) | (~parity & 1) << 7);
+			r->packet[1] = (uint8_t) value;
+			r->packet[2] = (uint8_t) (value >> 8 | r->index << 4);
+		}
+		return 0;
+	}
+	if (r->count >= 24) {
+		return 0;
+	}
+	int const at = (r->half & 1) * 24 + r->count++;
+	uint8_t const bit = r->packet[at >> 4] >> (at >> 1 & 7) & 1;
+	return at & 1 ? bit : !bit;
+}
+
+int barcodeDigits(const char* text, uint8_t digits[13]) {
+	int length = 0;
+	for (; *text && length < 13; text++) {
+		if (*text >= '0' && *text <= '9') {
+			digits[length++] = (uint8_t) (*text - '0');
+		}
+	}
+	if (length == 12 || length == 7) {
+		int sum = 0;
+		for (int i = 0; i < length; i++) {
+			sum += digits[i] * ((i & 1) == (length == 12) ? 3 : 1);
+		}
+		digits[length++] = (uint8_t) ((10 - sum % 10) % 10);
+	}
+	return length == 13 || length == 8 ? length : 0;
+}
+
+// The Barcode Battler (NESdev Wiki): a scanned code as 20 characters at 1200 baud, 8N1, EAN-8 after
+// spaces and the maker's name last
+bool barcodeSend(struct NES* nes, const char* text) {
+	uint8_t digits[13];
+	int const length = barcodeDigits(text, digits);
+	if (nes->input.expansion != EXPANSION_BARCODE || !length) {
+		return false;
+	}
+	struct BarcodeBattler* b = INPUT_STORE(nes, BarcodeBattler);
+	memcpy(b->text, "             EPOCH\r\n", sizeof(b->text));
+	for (int i = 0; i < length; i++) {
+		b->text[13 - length + i] = '0' + digits[i];
+	}
+	b->start = (uint32_t) nes->cpu.cycles;
+	b->sending = true;
+	return true;
+}
+
+// Its line as it's read: 1 for the start bit and zeros
+static bool barcodeLine(struct NES* nes) {
+	struct BarcodeBattler* b = INPUT_STORE(nes, BarcodeBattler);
+	if (!b->sending) {
+		return false;
+	}
+	uint64_t const at = (uint64_t) ((uint32_t) nes->cpu.cycles - b->start) * 1200 / (uint32_t) clockRateOf(nes);
+	if (at >= sizeof(b->text) * 10) {
+		b->sending = false;
+		return false;
+	}
+	int const bit = (int) (at % 10);
+	return bit == 0 || (bit < 9 && !(b->text[at / 10] >> (bit - 1) & 1));
+}
+
+// The Miracle Piano (NESdev Wiki, nocash's Everynes): OUT0 up briefly asks for a byte of MIDI, up for
+// longer sends one, a bit each time $4016 is read
+enum { PIANO_IDLE, PIANO_SEND, PIANO_DONE };
+static uint8_t sentBytes[256];
+static int sentCount;
+
+int pianoSent(const uint8_t** bytes) {
+	int const count = sentCount;
+	*bytes = sentBytes;
+	sentCount = 0;
+	return count;
+}
+
+static void pianoQueue(struct Piano* p, const uint8_t* bytes, int count) {
+	// A message that doesn't fit is lost whole
+	if (p->count + count > (int) sizeof(p->queue)) {
+		return;
+	}
+	for (int i = 0; i < count; i++) {
+		p->queue[(p->first + p->count++) % sizeof(p->queue)] = bytes[i];
+	}
+}
+
+void pianoPlay(struct NES* nes, const uint8_t velocity[PIANO_KEYS], bool pedal, uint8_t panel) {
+	struct Piano* p = INPUT_STORE(nes, Piano);
+	for (int i = 0; i < PIANO_KEYS; i++) {
+		if (!velocity[i] != !(p->held[i >> 3] >> (i & 7) & 1)) {
+			p->held[i >> 3] ^= 1 << (i & 7);
+			pianoQueue(p, (uint8_t[]) { 0x90, (uint8_t) (PIANO_LOWEST + i), velocity[i] }, 3);
+		}
+	}
+	if (pedal != p->pedal) {
+		p->pedal = pedal;
+		pianoQueue(p, (uint8_t[]) { 0xB0, 0x40, pedal ? 0x7F : 0 }, 3);
+	}
+	for (int i = 0; i < 8; i++) {
+		if ((p->panel ^ panel) >> i & 1) {
+			pianoQueue(p, (uint8_t[]) { 0xF0, 0, 0, 0x42, 1, 1, (uint8_t) (i | (panel >> i & 1) << 3), 0xF7 }, 8);
+		}
+	}
+	p->panel = panel;
+}
+
+static void pianoReceived(struct Piano* p, uint8_t byte) {
+	static const uint8_t ask[7] = { 0xF0, 0, 0, 0x42, 1, 4, 0xF7 };
+	if (sentCount < (int) sizeof(sentBytes)) {
+		sentBytes[sentCount++] = byte;
+	}
+	p->matched = p->matched < 7 && byte == ask[p->matched] ? p->matched + 1 : byte == ask[0];
+	if (p->matched == 7) {
+		// Its firmware's version, 1.0 the oldest it can be
+		p->matched = 0;
+		pianoQueue(p, (uint8_t[]) { 0xF0, 0, 0, 0x42, 1, 5, 1, 0, 0xF7 }, 9);
+	}
+}
+
+static void pianoWrite(struct NES* nes, bool was, bool now) {
+	struct Piano* p = INPUT_STORE(nes, Piano);
+	uint32_t const elapsed = (uint32_t) nes->cpu.cycles - p->strobed;
+	if (p->mode == PIANO_SEND) {
+		return;
+	}
+	if (!was) {
+		p->mode = PIANO_IDLE;
+		p->strobed = (uint32_t) nes->cpu.cycles;
+	} else if (p->mode == PIANO_IDLE && elapsed >= 40) {
+		p->mode = PIANO_SEND;
+		p->bits = 0;
+	} else if (!now) {
+		// The first bit says whether a byte follows, inverted. The quicker strobe a pad is read with is none
+		// of the piano's.
+		uint32_t report = 0;
+		if (p->mode == PIANO_IDLE && elapsed >= 9 && p->count) {
+			report = 1u << 31 | (uint32_t) (uint8_t) ~p->queue[p->first % sizeof(p->queue)] << 23;
+			p->first = (p->first + 1) % sizeof(p->queue);
+			p->count--;
+		}
+		nes->inputState.hori[0] = report;
+	}
+}
+
+static uint8_t pianoRead(struct NES* nes) {
+	struct Piano* p = INPUT_STORE(nes, Piano);
+	if (p->mode == PIANO_SEND) {
+		p->data = (uint8_t) (p->data << 1 | (nes->inputState.lastWrite & 1));
+		if (++p->bits >= 8) {
+			p->mode = PIANO_DONE;
+			pianoReceived(p, p->data);
+		}
+		return 0;
+	}
+	uint8_t const bit = nes->inputState.hori[0] >> 31;
+	nes->inputState.hori[0] <<= 1;
+	return bit;
+}
+
 // The Famicom mahjong controller's rows, the last button read in bit 0 (NESdev Wiki): I to N, A to H, or
 // Select, Start and the calls; row 0 is the first two together
 static uint8_t mahjongRow(const struct NES* nes, int row) {
@@ -131,7 +369,7 @@ void inputLatch(struct NES* nes) {
 	for (int port = 0; port < 2; port++) {
 		// Players 3 and 4 on D1, as Famicom adapters give them. The tablet is read with the strobe high, so
 		// its report stays.
-		if (in->expansion != EXPANSION_TABLET) {
+		if (in->expansion != EXPANSION_TABLET && in->device[port] != DEVICE_U_FORCE && in->device[port] != DEVICE_PIANO) {
 			st->hori[port] = (uint32_t) padBits(in->pads[port]) << 24 | 0xFFFFFF;
 		}
 		if (in->device[port] == DEVICE_PADDLE) {
@@ -151,6 +389,10 @@ void inputLatch(struct NES* nes) {
 		}
 		if (in->device[port] == DEVICE_MOUSE) {
 			st->hori[port] = mouseReport(st, st->powerLow[port], in->powerPad);
+			st->vtHigh = 1;
+		}
+		if (in->device[port] == DEVICE_SUBOR_MOUSE) {
+			st->hori[port] = suborMouseReport(st, in->powerPad);
 			st->vtHigh = 1;
 		}
 	}
@@ -331,7 +573,7 @@ static uint8_t suborKeys(const struct NES* nes) {
 	return bits;
 }
 
-// Bits 1-4 of a $4016 ($4017) read (bit 0 too for a mouse and the VT pinball and mahjong panel, read whole); a
+// Bits 1-4 of a $4016 ($4017) read (bit 0 too for the ports' other serial devices and the VT pinball and mahjong panel, read whole); a
 // read also clocks the devices with serial reports
 uint8_t inputBits(struct NES* nes, int port) {
 	const struct InputConfig* in = &nes->input;
@@ -365,6 +607,22 @@ uint8_t inputBits(struct NES* nes, int port) {
 		}
 		bits |= st->hori[port] >> 31;
 		st->hori[port] = st->hori[port] << 1 | 1;
+		break;
+	case DEVICE_SUBOR_MOUSE:
+		if (!nes->apu.strobe && st->vtHigh) {
+			st->vtHigh = 0;
+			st->knob[0] = st->knob[1] = 0;
+		}
+		// Falls through
+	case DEVICE_U_FORCE:
+		bits |= st->hori[port] >> 31;
+		st->hori[port] <<= 1;
+		break;
+	case DEVICE_RACERMATE:
+		bits |= racermateRead(nes, port);
+		break;
+	case DEVICE_PIANO:
+		bits |= port ? 0 : pianoRead(nes);
 		break;
 	}
 	switch (in->expansion) {
@@ -473,6 +731,11 @@ uint8_t inputBits(struct NES* nes, int port) {
 			st->powerHigh[1] >>= 1;
 		}
 		break;
+	case EXPANSION_BARCODE:
+		if (port) {
+			bits |= barcodeLine(nes) << 2;
+		}
+		break;
 	case EXPANSION_VT_SENSOR:
 		if (port) {
 			bits |= inputNoise(nes) & 0x18;
@@ -558,6 +821,14 @@ void inputWrite(struct NES* nes, uint8_t value) {
 			st->hori[1] = (x & 0xFF) << 10 | (y & 0xFF) << 2 | in->zapperTrigger << 1 | in->paddleButton;
 		} else if ((value & 2) && !(st->lastWrite & 2)) {
 			st->hori[1] <<= 1;
+		}
+	}
+	if (nes->input.device[0] == DEVICE_PIANO) {
+		pianoWrite(nes, st->lastWrite & 1, value & 1);
+	}
+	for (int port = 0; port < 2; port++) {
+		if (nes->input.device[port] == DEVICE_U_FORCE && (st->lastWrite & 1) && !(value & 1)) {
+			uForceStrobe(nes, port);
 		}
 	}
 	// The mahjong panel: bit 0 high selects its first row, bit 1 falling the next

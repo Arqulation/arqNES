@@ -437,13 +437,14 @@ struct Cart {
 enum { MAX_CHEATS = 128 };
 
 // Controller ports and the Famicom expansion port (input.c)
-enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE, DEVICE_MOUSE };
+enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE, DEVICE_MOUSE, DEVICE_SUBOR_MOUSE, DEVICE_U_FORCE,
+	DEVICE_RACERMATE, DEVICE_PIANO };
 // The VT sets' own controls come in as expansions: wireless sensors, pinball, a mahjong panel, motion
 // sensors on the chip's extra inputs
 enum { EXPANSION_NONE, EXPANSION_HORI, EXPANSION_PADDLE, EXPANSION_MAT, EXPANSION_KEYBOARD, EXPANSION_VT_SENSOR,
 	EXPANSION_VT_PINBALL, EXPANSION_VT_MAHJONG, EXPANSION_VT_MOTION, EXPANSION_VT_BUTTONS, EXPANSION_VT_SWITCHES,
 	EXPANSION_VT_KEYPAD, EXPANSION_VT_DRAWING, EXPANSION_SUBOR_KEYBOARD, EXPANSION_HYPER_SHOT, EXPANSION_PUNCHING_BAG,
-	EXPANSION_PARTY_TAP, EXPANSION_PACHINKO, EXPANSION_MAHJONG, EXPANSION_TABLET, EXPANSION_BIKE };
+	EXPANSION_PARTY_TAP, EXPANSION_PACHINKO, EXPANSION_MAHJONG, EXPANSION_TABLET, EXPANSION_BIKE, EXPANSION_BARCODE };
 
 // What the frontend plugged in and holds: players 3 and 4 (pads), the Zapper's aim (-1 off the
 // screen), the paddle's button, the Power Pad's 12 buttons. The Famicom's other devices hold theirs in
@@ -727,6 +728,8 @@ static inline bool nesOverclockHold(struct NES* nes, int line) {
 // input.c
 uint32_t inputReport(struct NES*, int port);
 void inputLatch(struct NES*);
+// The CPU's clock in Hz (apu.c)
+int clockRateOf(const struct NES*);
 uint8_t inputBits(struct NES*, int port);
 // The CPU RAM byte at address ($0000-$1FFF)
 static inline uint8_t* nesRam(struct NES* nes, uint16_t address) {
@@ -746,6 +749,43 @@ uint8_t inputNoise(struct NES*);
 uint8_t inputExtraPins(struct NES*, int port);
 uint8_t vsProtectionRead(struct NES*, uint16_t address);
 void inputWrite(struct NES*, uint8_t value);
+
+// The devices that keep more than InputState has room for keep it in NES.keys, which is a keyboard's
+// otherwise: one with these is never plugged in with a keyboard.
+struct UForce {
+	uint32_t scanned, strobed; // CPU cycles
+	// How near a hand is to each sensor, 0-30, in the order they're reported; Start and Select in bits 0-1
+	uint8_t sensors[8], buttons;
+	uint8_t step;
+};
+struct Racermate {
+	uint32_t clocked;
+	uint16_t speed, power; // 1/50 mph, and 3/4 W
+	uint8_t pulse, buttons;
+	uint8_t count, half, index, packet[3];
+};
+struct BarcodeBattler {
+	uint32_t start;
+	uint8_t text[20];
+	uint8_t sending;
+};
+enum { PIANO_KEYS = 49, PIANO_LOWEST = 36 };
+struct Piano {
+	uint32_t strobed;
+	uint8_t mode, bits, data, matched;
+	uint8_t first, count, pedal, panel;
+	uint8_t held[7];
+	uint8_t queue[32];
+};
+#define INPUT_STORE(nes, type) ((struct type*) (void*) (nes)->keys)
+bool inputUsesStore(const struct NES*);
+// The digits of an EAN-13 or EAN-8 barcode, its check digit added if it's left out; 0 if it's neither
+int barcodeDigits(const char* text, uint8_t digits[13]);
+bool barcodeSend(struct NES*, const char* text);
+// The piano's keys by velocity (0 up), its pedal and the 8 buttons on its panel; and the MIDI bytes the
+// game has sent it since the last call
+void pianoPlay(struct NES*, const uint8_t velocity[PIANO_KEYS], bool pedal, uint8_t panel);
+int pianoSent(const uint8_t** bytes);
 
 // cheat.c
 void nesCheatClear(struct NES*);
