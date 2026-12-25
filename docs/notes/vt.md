@@ -56,7 +56,10 @@ taken from either.
   lines 224-239 counted, for a second split. MAME stops it at a latch write and at line 224.
 - $410B bit 7 clocks it from PPU A12 (0) or horizontal sync (1). arqNES counts either at dot 0 of lines
   1-240, with rendering off too (the IRQ then stays off), and tells the CPU how long the IRQ stays
-  quiet, so a game waiting mid-frame takes it on its line. An MMC3 would also count the line before the
+  quiet, so a game waiting mid-frame takes it on its line. Once it has run out with rendering off, it
+  raises no IRQ until $4101-$4104 is written again. That is inferred: one menu starts its games with the
+  timer on, and one of them never masks IRQs and has no handler, while other games break if the IRQ
+  comes with rendering off. MAME raises it as soon as rendering is on. An MMC3 would also count the line before the
   picture; V.R. Technology's own demo splits cleanly without it, and some VT09 menus with it.
 
 ## VT03 graphics

@@ -14,7 +14,8 @@ struct OneBus {
 	// $2010-$201F
 	uint8_t r20[16];
 	int16_t timer;
-	bool running, irqOn;
+	uint8_t running;  // 1: counts, 2: ran out with rendering off and nothing written to it since
+	bool irqOn;
 	// $4034, the palette ($3F00-$3F7F colours' low bytes, $3F80-$3FFF their high ones), and where the
 	// line being drawn started
 	uint8_t dma;
@@ -1030,10 +1031,11 @@ static void nametableWrite(struct NES* nes, uint16_t v, uint8_t value) {
 static void timerWrite(struct NES* nes, int reg, uint8_t value) {
 	struct OneBus* s = OB;
 	s->r41[reg] = value;
+	s->running = s->running != 0;
 	switch (reg) {
 	case 2:
 		s->timer = s->r41[1];
-		s->running = true;
+		s->running = 1;
 		break;
 	case 3:
 		s->irqOn = false;
@@ -1775,7 +1777,7 @@ static uint8_t onebusRegisterRead(struct NES* nes, uint16_t address) {
 // The timer counts at dot 0 of lines 1-240, as each of lines 0-239 ends; past 0 it starts over from $4101
 static int onebusIrqQuietDots(struct NES* nes) {
 	struct OneBus* s = OB;
-	if (!s->running || !s->irqOn || (nes->cpu.irqLine & IRQ_MAPPER)) {
+	if (s->running != 1 || !s->irqOn || (nes->cpu.irqLine & IRQ_MAPPER)) {
 		return 1 << 20;
 	}
 	int const line = nes->ppu.scanline, dot = nes->ppu.dot;
@@ -1809,8 +1811,12 @@ static void onebusScanline(struct NES* nes, int line) {
 	}
 	if (s->running && line >= 1 && line <= 0xF0) {
 		s->timer = (int16_t) ((s->timer < 0 ? s->r41[1] : s->timer) - 1);
-		if (s->timer < 0 && s->irqOn && shown) {
-			nesSetIrq(nes, IRQ_MAPPER, true);
+		if (s->timer < 0 && s->irqOn) {
+			if (!shown) {
+				s->running = 2;
+			} else if (s->running == 1) {
+				nesSetIrq(nes, IRQ_MAPPER, true);
+			}
 		}
 	}
 	if (line > 0 && s->lineAt == line - 1) {
@@ -1893,7 +1899,7 @@ static void onebusReset(struct NES* nes, bool hard) {
 
 static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	(void) extra;
-	static const struct StateBool bools[] = { STATE_BOOL(struct OneBus, running), STATE_BOOL(struct OneBus, irqOn),
+	static const struct StateBool bools[] = { STATE_BOOL(struct OneBus, irqOn),
 		STATE_BOOL(struct OneBus, sound.running), STATE_BOOL(struct OneBus, sound.irq), STATE_BOOL(struct OneBus, sound.jammed),
 		STATE_BOOL(struct OneBus, sound.idle), STATE_BOOL(struct OneBus, sound.marked), STATE_BOOL(struct OneBus, sound.wrote),
 		STATE_BOOL(struct OneBus, chrSwap), STATE_BOOL(struct OneBus, chip.answering), STATE_BOOL(struct OneBus, chip.out),
