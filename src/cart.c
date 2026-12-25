@@ -124,6 +124,16 @@ static int knownJumper(uint32_t crc) {
 	return -1;
 }
 
+// NES 2.0 headers known to name the wrong board
+static void fixNes2Header(struct Cart* cart, uint32_t crc) {
+	// A hack on MMC3, under the header of the multicart board it doesn't start on; its author's other
+	// header says MMC3
+	if (crc == 0x5df2d028 && cart->mapper == 268) {
+		cart->mapper = 4;
+		cart->submapper = 0;
+	}
+}
+
 static uint32_t ramSize(int shift) {
 	return shift ? 64u << shift : 0;
 }
@@ -429,7 +439,9 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		return false;
 	}
 	uint32_t crc = dumpCrc(cart, data + offset, size > offset ? size - offset : 0);
-	if (!nes2) {
+	if (nes2) {
+		fixNes2Header(cart, crc);
+	} else {
 		fixHeader(cart, crc);
 	}
 	cart->jumper = knownJumper(crc);
