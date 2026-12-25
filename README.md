@@ -114,6 +114,7 @@ only with Layer Selection or Channel Selection on.
 | | PPU Accuracy (applies when a game is loaded) | Fast, Balanced, Exact |
 | | Overclock | Off, 2x, 3x or 4x between frames, 2x or 3x after the picture |
 | | Power-On RAM (applies when a game is loaded) | Mostly $00, All $FF, Runs of $00 and $FF, All $00 (real consoles differ; a few games only start with some of these) |
+| | Emulator Compatibility (applies when a game is loaded) | Auto, Off, On (for translations and hacks made to run on emulators; Auto knows the games that need it) |
 | | Disk System Fast Loading | Off, On (up to 16 times as fast while the drive reads or writes) |
 | | Game Genie (restarts the console) | Off, On (the Game Genie from the system folder, between the console and the game) |
 | | Game on Top (restarts the console) | With a Pro Action Replay or Game Genie loaded as the game: None, or a game from the same folder (most recently played first, up to 126) |

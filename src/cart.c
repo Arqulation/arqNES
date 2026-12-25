@@ -134,6 +134,18 @@ static void fixNes2Header(struct Cart* cart, uint32_t crc) {
 	}
 }
 
+// Dumps made for emulators. Three translations for Nanjing's board have the 32 KB banks its wiring swaps
+// already swapped, as emulators without that wiring need; their headers match the originals'
+static bool madeForEmulators(uint32_t crc) {
+	static const uint32_t dumps[] = { 0x4303ce52, 0x49f417f1, 0x63c41f82 };
+	for (size_t i = 0; i < sizeof(dumps) / sizeof(dumps[0]); i++) {
+		if (dumps[i] == crc) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static uint32_t ramSize(int shift) {
 	return shift ? 64u << shift : 0;
 }
@@ -445,6 +457,7 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		fixHeader(cart, crc);
 	}
 	cart->jumper = knownJumper(crc);
+	cart->emulatorMade = madeForEmulators(crc);
 	// The CPU maps PRG in 4 KB pages and the PPU CHR in 1 KB ones, and reads and writes anywhere in a
 	// page: a NES 2.0 size that isn't whole pages (an exponent-multiplier size, or CHR RAM of 64 to 512
 	// bytes) gets its last page whole, padded as a short image is

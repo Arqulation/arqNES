@@ -15,6 +15,7 @@ typedef struct {
 	int iNES2;
 	int mapper;
 	int submapper;
+	int emulatorRules; // arqNES: the game was made for emulators
 	int mirror;
 	int battery;
 	int PRGRomSize;

@@ -1201,6 +1201,7 @@ static void power(struct NES* n) {
 	info.iNES2 = cart->nes2;
 	info.mapper = cart->mapper;
 	info.submapper = cart->submapper;
+	info.emulatorRules = nesEmulatorRules(n);
 	info.mirror = cart->mirroring == MIRROR_FOUR ? 2 : cart->mirroring == MIRROR_VERTICAL;
 	info.battery = cart->battery;
 	info.region = cart->region == REGION_PAL ? 1 : cart->region == REGION_DENDY ? 3 : 0;

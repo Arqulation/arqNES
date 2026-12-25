@@ -25,6 +25,7 @@
 static uint8_t *WRAM;
 static uint32_t WRAMSIZE;
 static uint8_t reg[4];
+static uint8_t swapped; /* arqNES: the dump's banks are in the order the swap below gives */
 static SFORMAT StateRegs[] =
 {
         { reg, 4, "REGS" },
@@ -58,7 +59,7 @@ static DECLFW(writeReg)
 {
    uint8_t index = A >>8 &3;
 
-   if (reg[3] &0x01 && index <= (ROM_size == 64? 1: 2))
+   if (reg[3] &0x01 && !swapped && index <= (ROM_size == 64? 1: 2))
       V = V &~3 | V >>1 &1 | V <<1 &2;
 
    if (A &1)
@@ -100,6 +101,7 @@ static void StateRestore(int version)
 
 void Mapper163_Init (CartInfo *info)
 {
+   swapped = info->emulatorRules != 0;
    info->Power   = power;
    info->Reset   = reset;
    info->Close   = close;

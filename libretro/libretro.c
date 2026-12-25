@@ -200,6 +200,12 @@ static struct OptionChoice powerRamChoices[] = {
 	{ "All $00", POWER_RAM_00 },
 };
 
+static struct OptionChoice emulatorRulesChoices[] = {
+	{ "Auto", EMULATOR_RULES_AUTO },
+	{ "Off", EMULATOR_RULES_OFF },
+	{ "On", EMULATOR_RULES_ON },
+};
+
 // Turbo: frames per press and release
 enum { TURBO_FEWEST = 2, TURBO_MOST = 120 };
 
@@ -386,6 +392,11 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"What the console's RAM holds when it's switched on. Real consoles differ, and a few games only "
 		"start with some of these; Mostly $00 suits all that are known. Takes effect when a game is loaded.",
 		NULL, "system", { { "Mostly $00", NULL }, { "All $FF", NULL }, { "Runs of $00 and $FF", NULL }, { "All $00", NULL }, { NULL, NULL } }, "Mostly $00" },
+	{ "arq_nes_emulator_rules", "Emulator Compatibility", NULL,
+		"For translations and hacks made to run on emulators, which a real cartridge wouldn't start: "
+		"power-on RAM is all $00, and a Nanjing board's banks aren't swapped. Auto turns it on for the games known to "
+		"need it. Takes effect when a game is loaded.",
+		NULL, "system", { { "Auto", NULL }, { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Auto" },
 	{ "arq_nes_vs_ppu", "PPU", NULL, "The board's PPU, which sets its colors. Auto follows an NES 2.0 header, or the RP2C03.",
 		NULL, "system_vs", { { "Auto", NULL }, { "RP2C03", NULL }, { "RP2C04-0001", NULL }, { "RP2C04-0002", NULL }, { "RP2C04-0003", NULL },
 		{ "RP2C04-0004", NULL }, { "RC2C05-01", NULL }, { "RC2C05-02", NULL }, { "RC2C05-03", NULL }, { "RC2C05-04", NULL },
@@ -3318,6 +3329,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	sub.exactPpu = nes.exactPpu;
 	sub.dotPpu = nes.dotPpu;
 	nes.powerRam = sub.powerRam = optionChoice(environ_cb, "arq_nes_power_ram", powerRamChoices, 4, POWER_RAM_MOSTLY_00);
+	nes.emulatorRules = sub.emulatorRules = optionChoice(environ_cb, "arq_nes_emulator_rules", emulatorRulesChoices, 3, EMULATOR_RULES_AUTO);
 	sub.audioOut = subAudio;
 	sub.audioCapacity = sizeof(subAudio) / sizeof(subAudio[0]);
 	memset(subPicture, 0, sizeof(subPicture));

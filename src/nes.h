@@ -414,6 +414,8 @@ struct Cart {
 	bool battery;
 	// The header says there is work RAM: an NES 2.0 one gives its size, an older one only a battery
 	bool wramStated;
+	// A dump known to be made for emulators, whose header can't say so
+	bool emulatorMade;
 	int mapper, submapper;
 	// An NES 2.0 header, or sizes and submapper from the list of fixed headers
 	bool nes2;
@@ -580,6 +582,9 @@ struct NES {
 	int overclockTicks, overclockRepeat;
 	bool overclockHolding;
 	bool noSpriteLimit;
+	// Emulators' rules rather than a cartridge's, for games made to run on those (enum EmulatorRules), the
+	// frontend's setting
+	uint8_t emulatorRules;
 
 	RUN_POINTER(uint16_t* frameBuffer, frameBufferSlot);
 	bool frameDone;
@@ -632,6 +637,9 @@ void cartFree(struct NES*);
 // Console RAM at power-on: $00 but for one $FF in every 256 bytes; all $FF; runs of two $00 bytes and
 // two $FF; all $00
 enum PowerRam { POWER_RAM_MOSTLY_00, POWER_RAM_FF, POWER_RAM_RUNS, POWER_RAM_00 };
+// Emulators' rules for the dumps known to need them; never; always
+enum EmulatorRules { EMULATOR_RULES_AUTO, EMULATOR_RULES_OFF, EMULATOR_RULES_ON };
+bool nesEmulatorRules(const struct NES*);
 // The output filters: the NES's 90 Hz high-pass and 14 kHz low-pass, or the Famicom's 37 Hz high-pass
 enum ConsoleSound { CONSOLE_SOUND_NES, CONSOLE_SOUND_FAMICOM };
 
