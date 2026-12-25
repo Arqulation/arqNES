@@ -71,6 +71,10 @@ static const struct HeaderFix headerFixes[] = {
 	{ 0xeb190367,   19, 5,       DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, NOEXTRA },
 	// Namco's 1987 film tie-in, a side-scrolling action game: no expansion sound
 	{ 0xca69751b,   19, 2,       DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, NOEXTRA },
+	// Two translations of a Namco 175 game, headed as a Namco 163 (the original's header, and a newer
+	// one of the first translation, say 210.1)
+	{ 0x1696354c,  210, 1,       DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, NOEXTRA },
+	{ 0xd3f8b587,  210, 1,       DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, NOEXTRA },
 #include "fceu/ines-correct.h"
 };
 #undef PAL
@@ -340,9 +344,10 @@ bool cartLoad(struct NES* nes, const uint8_t* data, size_t size) {
 		}
 		cart->vs = (h[7] & 3) == 1;
 		cart->playchoice = (h[7] & 3) == 2;
-		// Byte 13 is the VS. PPU and hardware, or an extended console's type
-		cart->vsPpu = (h[7] & 3) == 3 ? 0 : h[13] & 15;
-		cart->vsHardware = (h[7] & 3) == 3 ? 0 : h[13] >> 4;
+		// Byte 13 is a VS. System's PPU and hardware, or an extended console's type; a PlayChoice's means
+		// nothing
+		cart->vsPpu = cart->vs ? h[13] & 15 : 0;
+		cart->vsHardware = cart->vs ? h[13] >> 4 : 0;
 		switch (h[12] & 3) {
 		case 1:
 			cart->region = REGION_PAL;
