@@ -590,6 +590,9 @@ struct NES {
 	// Emulators' rules rather than a cartridge's, for games made to run on those (enum EmulatorRules), the
 	// frontend's setting
 	uint8_t emulatorRules;
+	// The Disk System's sides are the player's to change, as on the console; otherwise the drive changes
+	// them itself. The frontend's setting.
+	bool diskByHand;
 
 	RUN_POINTER(uint16_t* frameBuffer, frameBufferSlot);
 	bool frameDone;

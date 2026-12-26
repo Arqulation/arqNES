@@ -398,6 +398,10 @@ static bool waitForSide(struct NES* nes) {
 	struct Fds* f = FD;
 	uint32_t const now = (uint32_t) nes->cpu.cycles, second = (uint32_t) clockRateOf(nes);
 	bool const bios = nes->cpu.pc >= 0xE000;
+	// By hand, only a change already under way is finished
+	if (nes->diskByHand && !f->changing && !f->bounce) {
+		return true;
+	}
 	if (f->side < 0) {
 		bool const load = bios && !f->biosWaits;
 		if (f->changing && (load || now - f->waitStart > second)) {
@@ -533,7 +537,7 @@ static void fdsWrite(struct NES* nes, uint16_t address, uint8_t value) {
 		updateIrq(nes);
 		break;
 	case 0x4025:
-		if (nes->cart.diskSides > 1 && inCheckDiskHeader(nes)) {
+		if (nes->cart.diskSides > 1 && !nes->diskByHand && inCheckDiskHeader(nes)) {
 			autoInsert(nes);
 		}
 		if (value & ~f->control & 1) {
@@ -716,6 +720,8 @@ void fdsInsert(struct NES* nes, int side) {
 		nesBoardSync(nes);
 		changeSide(nes, side);
 		FD->changing = false;
+		// The drive's switch bounces, as in waitForSide()
+		FD->bounce = side >= 0;
 		FD->changes = FD->returns = 0;
 	}
 }

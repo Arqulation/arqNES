@@ -27,8 +27,8 @@ desktops.
   menu or language get the Cart Jumper option.
 - Famicom Disk System games (`.fds`), with `disksys.rom` in the frontend's system folder. The core
   changes sides by itself, taking the disk out and putting the next side in for a game that waits for
-  that. For a game it misses, L3 takes the disk out and then puts the next side in, as does the frontend's
-  disc menu.
+  that. For a game it misses, or with Disk Side Changes on Manual, L3 takes the disk out and then puts the next
+  side in, as does the frontend's disc menu.
 - VS. System and PlayChoice-10 arcade games, from MAME's `.zip` or `.7z` sets (a clone finds its
   parent beside it), with each board's PPU colors, protection chips, coins and DIP switches. A
   DualSystem's two boards run together, their screens side by side. The arqNES app opens these sets.
@@ -125,7 +125,7 @@ it, then restart the game. The ports also take:
 ## Options
 
 The menu shows only the options that do something for the game loaded: the VS. System category only
-for arcade games (the multigame cabinets and hotel boxes show just their DIP switches), Disk System Fast Loading only for disks, Cart Jumper only for carts that have one,
+for arcade games (the multigame cabinets and hotel boxes show just their DIP switches), Disk System Fast Loading only for disks, Disk Side Changes only for those with more than one side, Cart Jumper only for carts that have one,
 the cart sound options only for carts with their own sound chip (and each voice's only for its chip),
 the Zapper options only with a
 Zapper plugged in (the motion ones only with Zapper Motion on), and the layer and channel switches
@@ -139,6 +139,7 @@ only with Layer Selection or Channel Selection on.
 | | Power-On RAM (applies when a game is loaded) | Mostly $00, All $FF, Runs of $00 and $FF, All $00 (real consoles differ; a few games only start with some of these) |
 | | Emulator Compatibility (applies when a game is loaded) | Auto, Off, On (for translations and hacks made to run on emulators; Auto knows the games that need it) |
 | | Disk System Fast Loading | Off, On (up to 16 times as fast while the drive reads or writes) |
+| | Disk Side Changes | Auto (turns the disk over when the game asks), Manual (L3, as on the console) |
 | | Game Genie (restarts the console) | Off, On (the Game Genie from the system folder, between the console and the game) |
 | | Game on Top (restarts the console) | With a Pro Action Replay or Game Genie loaded as the game: None, or a game from the same folder (most recently played first, up to 126) |
 | | Cheat Code 1 to 5 (restarts the console) | With the Game Genie option, or a cheat cartridge and a game on top: None, or one of RetroArch's cheats for the game that fits the cartridge (up to 126), kept for each game |

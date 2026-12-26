@@ -565,6 +565,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_nes_fds_fast", "Disk System Fast Loading", NULL,
 		"Runs up to 16 times as fast while the disk drive reads or writes, without its sound.",
 		NULL, "media", { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+	{ "arq_nes_fds_sides", "Disk Side Changes", NULL,
+		"Auto turns the disk over when the game asks for the other side. Manual leaves it to you, as on the "
+		"console: L3 takes the disk out, and L3 again puts the next side in. L3 works on Auto too.",
+		NULL, "media", { { "Auto", NULL }, { "Manual", NULL }, { NULL, NULL } }, "Auto" },
 	{ "arq_nes_game_genie", "Game Genie", NULL,
 		"Plugs in the Game Genie, so its code screen comes before the game. Needs [BIOS] Game Genie (USA, "
 		"Europe) (Unl).unh or gamegenie.nes in the system (BIOS) folder. Cheat Code 1-3 list RetroArch's "
@@ -1169,6 +1173,7 @@ static bool showOptions(void) {
 	bool const channels = optionIs(environ_cb, "arq_nes_channel_selection", "On");
 	struct { const char* key; bool show; } const shown[] = {
 		{ "arq_nes_fds_fast", !loaded || nes.cart.disk },
+		{ "arq_nes_fds_sides", !loaded || nes.cart.diskSides > 1 },
 		{ "arq_nes_game_genie", !loaded || genieOver || genieOverFits() },
 		{ "arq_nes_par_game", !loaded || parLoaded },
 		{ "arq_nes_cart_code_1", !loaded || ((parLoaded || genieOver) && *parTop) },
@@ -1361,6 +1366,7 @@ static void readInputOptions(void) {
 	motionSpeed = optionChoice(environ_cb, "arq_nes_motion_sensitivity", sensitivityChoices, 7, 100);
 	motionWhole = optionIs(environ_cb, "arq_nes_motion_range", "Whole screen");
 	fdsFast = optionChoice(environ_cb, "arq_nes_fds_fast", onOffChoices, 2, 0);
+	nes.diskByHand = optionIs(environ_cb, "arq_nes_fds_sides", "Manual");
 	vsSwap = optionChoice(environ_cb, "arq_nes_vs_swap", autoOnOffChoices, 3, AUTO);
 	for (int board = 0; board < 2; board++) {
 		struct InputConfig* in = board ? &sub.input : &nes.input;
