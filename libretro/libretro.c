@@ -1896,10 +1896,28 @@ static void drawTileMark(int scale) {
 	}
 }
 
+// Auto, for a header that names a mouse in the first port: the controller until the frontend's mouse moves
+// or clicks, and again once a button's pressed. Such games take either, and some ask for Start. In the
+// state (vtCount, whether the mouse was used last), as rewind and netplay run frames again.
+static bool mouseLast(void) {
+	struct InputState* st = &nes.inputState;
+	if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) || input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y)
+		|| input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT)
+		|| input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT)) {
+		st->vtCount = 1;
+	} else if (st->vtCount && readPad(0)) {
+		st->vtCount = 0;
+	}
+	return st->vtCount;
+}
+
 static void readDevices(void) {
 	struct InputConfig* in = &nes.input;
 	crossShown = false;
 	in->device[0] = portType(0);
+	if (!portChosen[0] && (in->device[0] == DEVICE_MOUSE || in->device[0] == DEVICE_SUBOR_MOUSE) && !mouseLast()) {
+		in->device[0] = DEVICE_PAD;
+	}
 	in->device[1] = portType(1);
 	// Auto: what an NES 2.0 header's default expansion device names
 	uint8_t named = nes.cart.nes2 ? nes.cart.header[15] & 0x7F : 0;

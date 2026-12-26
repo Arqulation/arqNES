@@ -112,7 +112,9 @@ Famicom keyboard, and the devices that came with single games:
 | Barcode Battler | L3 swipes a barcode |
 
 A Mouse or Subor Mouse can go in either controller port: your mouse, or the D-pad or right stick with A
-and B. The ports also take:
+and B. On Auto, a game made for a mouse in the first port has the controller there until you move or click
+your mouse, and gets it back when you press a button. Some look for a mouse only as they start: move
+it, then restart the game. The ports also take:
 
 | Device | Controls |
 | --- | --- |
