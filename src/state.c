@@ -355,14 +355,15 @@ static bool machineChecked(struct NES* s) {
 	// What the PPU, the APU and the board are owed, and the overclock's lines: each is caught up or
 	// counted down in one go, so one far out of the machine's range (a few frames at most) would stall
 	// the run or overflow. The master clocks are as far from overflowing their sums (2^62 clocks is
-	// millennia).
+	// millennia). A Dendy's first dot starts just before power-on, so its clock may be below 0 by less than
+	// a dot.
 	uint64_t const far = (uint64_t) 1 << 62;
 	if (!within(s->ppuLag, -256, 1 << 22) || !within(s->ppuQuietTicks, -(1 << 22), 1 << 22) ||
 		!within(s->mapperQuietTicks, -(1 << 22), 1 << 30) || !within(s->quietBudget, -(1 << 16), 1 << 16) ||
 		!within(s->apuPending, 0, 1 << 20) || !within(s->apuQuiet, -(1 << 20), 1 << 20) ||
 		!within(s->overclockTicks, 0, 1 << 22) || !within(s->overclockRepeat, 0, 1 << 10) || s->masterClock >= far ||
-		s->slotTick >= far || s->ppuTick >= far || s->ppu.dotTick >= far || s->cpu.cycles >= far || s->apu.cycles >= far ||
-		s->audioCycle >= far || (s->audioCycle < s->apu.cycles && s->apu.cycles - s->audioCycle > 1 << 22)) {
+		s->slotTick >= far || s->ppuTick >= far || s->ppu.dotTick + (uint64_t) s->ppuPeriod >= far ||
+		s->cpu.cycles >= far || s->apu.cycles >= far || s->audioCycle >= far || (s->audioCycle < s->apu.cycles && s->apu.cycles - s->audioCycle > 1 << 22)) {
 		return false;
 	}
 	// What picks from a table or shifts, to the bits the hardware has
