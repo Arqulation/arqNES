@@ -203,6 +203,29 @@ static bool isOld(const struct NES* nes, const uint8_t* data) {
 		old32(data + 12) == nes->cart.prgCrc;
 }
 
+// Some one-chip NES (mapper 256) cartridges had no CHR RAM up to 1.8 and have 8 KB now: a state of one
+// comes without it, and gets it blank. to is the machine, converted.
+static size_t addedChrRam(const struct NES* nes, uint8_t* to) {
+	const struct Cart* const now = &nes->cart;
+	struct Cart was;
+	memcpy(&was, to + offsetof(struct NES, cart), sizeof(was));
+	uint8_t hadRam;
+	memcpy(&hadRam, to + offsetof(struct NES, cart.chrRam), 1);
+	if (now->mapper != 256 || was.mapper != 256 || was.vramSize || (hadRam && was.chrSize)) {
+		return 0;
+	}
+	if (now->chrRam && !was.chrSize) {
+		PUT(cart.chrRam, true);
+		PUT(cart.chrSize, now->chrSize);
+		return now->chrSize;
+	}
+	if (!now->chrRam && now->vramSize) {
+		PUT(cart.vramSize, now->vramSize);
+		return now->vramSize;
+	}
+	return 0;
+}
+
 uint8_t* nesStateUpgrade(const struct NES* nes, const void* data, size_t* size) {
 	// A DualSystem's two boards' states come one after the other, each of its full size. Whatever follows
 	// the machine in a state is as it was.
@@ -216,7 +239,8 @@ uint8_t* nesStateUpgrade(const struct NES* nes, const void* data, size_t* size) 
 	}
 	size_t left = *size;
 	size_t const grown = left - count * OLD_NES + count * sizeof(struct NES);
-	uint8_t* const image = calloc(1, grown);
+	size_t const chrRam = nes->cart.chrRam ? nes->cart.chrSize : nes->cart.vramSize;
+	uint8_t* const image = calloc(1, grown + chrRam);
 	if (!image) {
 		return NULL;
 	}
@@ -228,13 +252,27 @@ uint8_t* nesStateUpgrade(const struct NES* nes, const void* data, size_t* size) 
 		to += HEADER + sizeof(struct NES);
 		from += HEADER + OLD_NES;
 		left -= HEADER + OLD_NES;
+		size_t const added = nes->dual ? 0 : addedChrRam(nes, to - sizeof(struct NES));
+		if (added) {
+			// It goes after the pages' tags and the work RAM
+			size_t const before = TAGS + (nes->cart.wramSize ? nes->cart.wramSize : 0x2000);
+			if (left < before) {
+				free(image);
+				return NULL;
+			}
+			memcpy(to, from, before);
+			to += before + added;
+			from += before;
+			left -= before;
+			*size += added;
+		}
 		size_t const rest = i + 1 < count ? after : left;
 		memcpy(to, from, rest);
 		to += rest;
 		from += rest;
 		left -= rest;
 	}
-	*size = grown;
+	*size += count * (sizeof(struct NES) - OLD_NES);
 	return image;
 }
 
