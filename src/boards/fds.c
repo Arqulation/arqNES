@@ -32,6 +32,10 @@ struct Fds {
 	int32_t delay;
 	uint16_t crc;
 	struct FdsSound sound;
+	// Changing sides for a game that waits for the disk to come out (waitForSide())
+	uint32_t waitStart, waitRead, padAt, stillStart, lookedAt, looks;
+	bool changing, noSuchSide, bounce, biosWaits;
+	uint8_t changes, returns, before;
 };
 
 #define FD STATE(Fds)
@@ -340,17 +344,100 @@ static void autoInsert(struct NES* nes) {
 		id[i] = a < 0x2000 ? nes->ram[a & 0x7FF] : page ? page[a & 0xFFF] : 0xFF;
 	}
 	want = id;
+	f->noSuchSide = false;
 	if (f->side >= 0 && headerMatches(nes, f->side, want)) {
 		return;
 	}
 	for (int side = 0; side < nes->cart.diskSides; side++) {
 		if (headerMatches(nes, side, want)) {
+			// Back to the side it had before a change: the disk it's after isn't here
+			f->returns = f->changes && side == f->before ? f->returns + (f->returns < 2) : 0;
 			f->side = side;
 			f->endOfHead = true;
 			f->scanning = false;
+			f->changing = false;
 			return;
 		}
 	}
+	f->noSuchSide = true;
+}
+
+static void changeSide(struct NES* nes, int side) {
+	FD->side = side;
+	FD->endOfHead = true;
+	FD->scanning = false;
+	nes->boardQuiet = 0;
+}
+
+// A game reading the controllers (their strobe)
+static void fdsOut(struct NES* nes, uint8_t value) {
+	if (value & 1) {
+		FD->padAt = (uint32_t) nes->cpu.cycles;
+	}
+}
+
+// The background as it stands: the nametables and the scroll
+static uint32_t background(const struct NES* nes) {
+	uint32_t h = (uint32_t) nes->ppu.t << 3 | nes->ppu.fineX;
+	for (size_t i = 0; i < sizeof(nes->ppu.ntRam); i++) {
+		h = (h ^ nes->ppu.ntRam[i]) * 16777619;
+	}
+	return h;
+}
+
+// Many games check a header only once they've seen the disk taken out, which is up to the player. One
+// that asks for the drive's status frame after frame for a second, with the motor off and the controllers
+// not read, is waiting for that: the disk comes out, and the next side goes in a second later. If that's
+// another side than the game's after, autoInsert() turns to it. A game still waiting sees it again every
+// 5 seconds, its message perhaps only now finished. Some ask as they're played, and pause with the disk
+// out, so one that reads the controllers must leave the background still for 3 seconds (then 5), and sees
+// it three times a load at most. From the second time the drive's switch bounces as the disk goes in: one
+// game only takes it when it goes in between two of its reads. A load the game starts with the disk out
+// finds it in. Not when the side it wants isn't here. False as the switch bounces.
+static bool waitForSide(struct NES* nes) {
+	struct Fds* f = FD;
+	uint32_t const now = (uint32_t) nes->cpu.cycles, second = (uint32_t) clockRateOf(nes);
+	bool const bios = nes->cpu.pc >= 0xE000;
+	if (f->side < 0) {
+		bool const load = bios && !f->biosWaits;
+		if (f->changing && (load || now - f->waitStart > second)) {
+			changeSide(nes, (f->before + 1) % nes->cart.diskSides);
+			f->changing = false;
+			f->bounce = f->changes > 1 && !load;
+			f->waitStart = f->waitRead = now;
+		}
+		return true;
+	}
+	if (f->bounce) {
+		f->bounce = false;
+		f->waitRead = now;
+		return false;
+	}
+	if ((f->control & 1) || f->noSuchSide || f->returns >= 2 || now - f->waitRead > second / 20) {
+		f->waitStart = f->stillStart = now;
+	}
+	f->waitRead = now;
+	if (now - f->lookedAt > second / 70) {
+		uint32_t const looks = background(nes);
+		f->lookedAt = now;
+		if (looks != f->looks) {
+			f->looks = looks;
+			f->stillStart = now;
+		}
+	}
+	bool const still = now - f->stillStart > (f->changes ? 5 : 3) * second && f->changes < 3;
+	if (now - f->waitStart > (f->changes ? 5 : 1) * second && (now - f->padAt > second || still)) {
+		// A game that waits on takes the side it was given first
+		if (!f->changes) {
+			f->before = (uint8_t) f->side;
+		}
+		changeSide(nes, -1);
+		f->changing = true;
+		f->changes += f->changes < 3;
+		f->biosWaits = bios;
+		f->waitStart = now;
+	}
+	return true;
 }
 
 static uint8_t fdsRead(struct NES* nes, uint16_t address) {
@@ -376,7 +463,8 @@ static uint8_t fdsRead(struct NES* nes, uint16_t address) {
 			updateIrq(nes);
 			return f->readData;
 		case 0x4032: {
-			bool inserted = f->side >= 0;
+			bool const steady = nes->cart.diskSides < 2 || waitForSide(nes);
+			bool inserted = steady && f->side >= 0;
 			bool ready = inserted && f->scanning;
 			return (open & 0xF8) | !inserted | !ready << 1 | !inserted << 2;
 		}
@@ -447,6 +535,9 @@ static void fdsWrite(struct NES* nes, uint16_t address, uint8_t value) {
 	case 0x4025:
 		if (nes->cart.diskSides > 1 && inCheckDiskHeader(nes)) {
 			autoInsert(nes);
+		}
+		if (value & ~f->control & 1) {
+			f->changes = 0;
 		}
 		f->control = value;
 		f->diskIrq = false;
@@ -589,7 +680,8 @@ static bool fdsLoaded(struct NES* nes, const uint8_t* extra) {
 		STATE_BOOL(struct Fds, timerRepeat), STATE_BOOL(struct Fds, timerEnabled), STATE_BOOL(struct Fds, timerIrq),
 		STATE_BOOL(struct Fds, diskIrq), STATE_BOOL(struct Fds, diskEnabled), STATE_BOOL(struct Fds, soundEnabled),
 		STATE_BOOL(struct Fds, transferred), STATE_BOOL(struct Fds, endOfHead), STATE_BOOL(struct Fds, scanning),
-		STATE_BOOL(struct Fds, gapEnded),
+		STATE_BOOL(struct Fds, gapEnded), STATE_BOOL(struct Fds, changing), STATE_BOOL(struct Fds, noSuchSide),
+		STATE_BOOL(struct Fds, bounce), STATE_BOOL(struct Fds, biosWaits),
 	};
 	stateBools(f, bools, sizeof(bools) / sizeof(bools[0]));
 	if (f->side < -1 || f->side >= nes->cart.diskSides) {
@@ -607,6 +699,7 @@ static bool fdsLoaded(struct NES* nes, const uint8_t* extra) {
 const struct Board boardFds = {
 	.name = "FDS", .reset = fdsReset, .write = fdsWrite, .read = fdsRead, .cpuCycles = fdsCycles, .cpuQuiet = fdsQuiet, .audioSum = fdsAudioSum,
 	.sync = fdsSync, .loaded = fdsLoaded, .stateSize = sizeof(struct Fds), .saveExtra = fdsSaveExtra, .loadExtra = fdsLoadExtra,
+	.out = fdsOut,
 };
 
 int fdsSide(struct NES* nes) {
@@ -621,10 +714,9 @@ bool fdsBusy(struct NES* nes) {
 void fdsInsert(struct NES* nes, int side) {
 	if (nes->board == &boardFds && side < nes->cart.diskSides) {
 		nesBoardSync(nes);
-		FD->side = side;
-		FD->endOfHead = true;
-		FD->scanning = false;
-		nes->boardQuiet = 0;
+		changeSide(nes, side);
+		FD->changing = false;
+		FD->changes = FD->returns = 0;
 	}
 }
 

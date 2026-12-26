@@ -26,8 +26,9 @@ desktops.
   including unlicensed boards and multicarts. Carts with solder pads or DIP switches that pick their
   menu or language get the Cart Jumper option.
 - Famicom Disk System games (`.fds`), with `disksys.rom` in the frontend's system folder. The core
-  turns to the side the BIOS asks for; L3 takes the disk out and puts the next side in, as does the
-  frontend's disc menu.
+  changes sides by itself, taking the disk out and putting the next side in for a game that waits for
+  that. For a game it misses, L3 takes the disk out and then puts the next side in, as does the frontend's
+  disc menu.
 - VS. System and PlayChoice-10 arcade games, from MAME's `.zip` or `.7z` sets (a clone finds its
   parent beside it), with each board's PPU colors, protection chips, coins and DIP switches. A
   DualSystem's two boards run together, their screens side by side. The arqNES app opens these sets.
