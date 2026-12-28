@@ -1,0 +1,77 @@
+# Builds for libretro's build bot (git.libretro.com), which RetroArch's core downloader serves: the core, and
+# the arcade core. GitHub's builds are in .github/workflows.
+
+.core-defs:
+  variables:
+    CORENAME: arq_nes
+    # zlib from the arqulators submodule, not the build machine's
+    CORE_ARGS: -DARQULATORS_STATIC_ZLIB=ON
+    # Android 7, as in our other cores: the shared file code needs funopen64
+    API_LEVEL: 24
+    # The arqulators submodule
+    GIT_SUBMODULE_STRATEGY: recursive
+
+.arcade-defs:
+  extends: .core-defs
+  variables:
+    CORENAME: arq_nes_arcade
+
+include:
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/linux-cmake.yml'
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/android-cmake.yml'
+
+stages:
+  - build-prepare
+  - build-shared
+
+libretro-build-linux-x64:
+  extends:
+    - .libretro-linux-cmake-x86_64
+    - .core-defs
+
+libretro-build-linux-aarch64:
+  extends:
+    - .libretro-linux-cmake-aarch64
+    - .core-defs
+
+android-arm64-v8a:
+  extends:
+    - .libretro-android-cmake-arm64-v8a
+    - .core-defs
+
+android-armeabi-v7a:
+  extends:
+    - .libretro-android-cmake-armeabi-v7a
+    - .core-defs
+
+android-x86_64:
+  extends:
+    - .libretro-android-cmake-x86_64
+    - .core-defs
+
+libretro-build-linux-x64-arcade:
+  extends:
+    - .libretro-linux-cmake-x86_64
+    - .arcade-defs
+
+libretro-build-linux-aarch64-arcade:
+  extends:
+    - .libretro-linux-cmake-aarch64
+    - .arcade-defs
+
+android-arm64-v8a-arcade:
+  extends:
+    - .libretro-android-cmake-arm64-v8a
+    - .arcade-defs
+
+android-armeabi-v7a-arcade:
+  extends:
+    - .libretro-android-cmake-armeabi-v7a
+    - .arcade-defs
+
+android-x86_64-arcade:
+  extends:
+    - .libretro-android-cmake-x86_64
+    - .arcade-defs
