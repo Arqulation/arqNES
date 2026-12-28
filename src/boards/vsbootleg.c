@@ -99,6 +99,7 @@ static bool bootlegSound(struct NES* nes, uint16_t address, uint8_t value) {
 		// Nothing there, nor at $4014 the sprite DMA; the controllers' ports are the console's
 		return address != 0x4016;
 	}
+	nesBoardSync(nes);
 	on = nes;
 	board = STATE(Bootleg);
 	board->address = address & 0x0F;
@@ -112,40 +113,79 @@ static bool bootlegSound(struct NES* nes, uint16_t address, uint8_t value) {
 	return true;
 }
 
-static void bootlegCycle(struct NES* nes) {
-	struct Bootleg* b = STATE(Bootleg);
-	b->clock += 2000000;
-	while (b->clock >= 1789773) {
-		b->clock -= 1789773;
-		if (++b->spare > 0) {
-			on = nes;
-			board = b;
-			bootlegStep();
-		}
-		// The first chip on 2 MHz and the second on 4 MHz, 16 clocks a step
-		if (!(++b->steps & 7)) {
-			bootlegPsgClock(&b->psg[1], b->volume[1]);
-			if (!(b->steps & 15)) {
-				bootlegPsgClock(&b->psg[0], b->volume[0]);
-			}
-		}
-	}
-}
-
-static int bootlegAudio(struct NES* nes) {
+static int32_t bootlegLevel(const struct Bootleg* b) {
 	// 2 dB a step; a channel at its loudest is as loud as the console's pulse at its loudest
 	static const uint16_t levels[16] = { 5950, 4726, 3754, 2982, 2369, 1882, 1495, 1187, 943, 749, 595, 473, 375, 298, 237, 0 };
-	const struct Bootleg* b = STATE(Bootleg);
-	int sum = 0;
+	int32_t sum = 0;
 	for (int i = 0; i < 8; i++) {
 		sum += levels[b->volume[i >> 2][i & 3] & 15];
 	}
 	return sum;
 }
 
+// The Z80 and the sound chips through cycles CPU cycles, from one thing the board's clock does to the next
+static void bootlegCycles(struct NES* nes, int cycles) {
+	enum { CPU_HZ = 1789773, BOARD_HZ = 2000000 };
+	struct Bootleg* b = STATE(Bootleg);
+	on = nes;
+	board = b;
+	cartLevelsStart(nes, cycles);
+	uint64_t const start = b->clock, end = start + (uint64_t) cycles * BOARD_HZ;
+	int const clocks = (int) (end / CPU_HZ);
+	int32_t level = bootlegLevel(b);
+	int put = 0;
+	for (int clock = 0; clock < clocks;) {
+		// To the Z80's next instruction or the chips' next step
+		int const z80At = 1 - b->spare, chipsAt = 8 - (b->steps & 7);
+		int n = z80At < chipsAt ? z80At : chipsAt;
+		if (n > clocks - clock) {
+			n = clocks - clock;
+		}
+		clock += n;
+		b->spare += n;
+		b->steps = (uint8_t) (b->steps + n);
+		if (b->spare > 0) {
+			bootlegStep();
+		}
+		// The first chip on 2 MHz and the second on 4 MHz, 16 clocks a step
+		if (n == chipsAt) {
+			bootlegPsgClock(&b->psg[1], b->volume[1]);
+			if (!(b->steps & 15)) {
+				bootlegPsgClock(&b->psg[0], b->volume[0]);
+			}
+			int32_t const now = bootlegLevel(b);
+			if (now != level) {
+				// Heard from the CPU cycle this clock is in
+				int const before = (int) (((uint64_t) clock * CPU_HZ - start + BOARD_HZ - 1) / BOARD_HZ) - 1;
+				if (before > put) {
+					cartLevelsPut(nes, level, before - put);
+					put = before;
+				}
+				level = now;
+			}
+		}
+	}
+	b->clock = (uint32_t) (end - (uint64_t) clocks * CPU_HZ);
+	if (cycles > put) {
+		cartLevelsPut(nes, level, cycles - put);
+	}
+}
+
+// It never raises the 6502's IRQ
+static int bootlegQuiet(struct NES* nes) {
+	(void) nes;
+	return 0xFFFF;
+}
+
+static int32_t bootlegAudioSum(struct NES* nes, uint64_t first, uint64_t last, float sides[2]) {
+	(void) nes;
+	return cartLevelsSum(first, last, sides);
+}
+
 // The IRQ follows bit 6 of the line to come, unless that bit was set on the line the data was last read
 static void bootlegLine(struct NES* nes, int line) {
 	struct Bootleg* b = STATE(Bootleg);
+	nesBoardSync(nes);
 	b->line = (uint8_t) line;
 	if (!(b->latchedLine & 0x40)) {
 		b->irq = (line + 1) & 0x40;
@@ -194,7 +234,7 @@ static bool bootlegLoaded(struct NES* nes, const uint8_t* extra) {
 }
 
 const struct Board boardVsBootleg = {
-	.name = "VS. System bootleg (Z80 sound)", .blankLines = 24, .reset = bootlegReset, .soundWrite = bootlegSound, .cpuCycle = bootlegCycle,
-	.audio = bootlegAudio, .scanline = bootlegLine, .scanlineBlank = true, .ppuRead = bootlegPpuRead, .sync = bootlegSync,
+	.name = "VS. System bootleg (Z80 sound)", .blankLines = 24, .reset = bootlegReset, .soundWrite = bootlegSound, .cpuCycles = bootlegCycles,
+	.cpuQuiet = bootlegQuiet, .audioSum = bootlegAudioSum, .scanline = bootlegLine, .scanlineBlank = true, .ppuRead = bootlegPpuRead, .sync = bootlegSync,
 	.loaded = bootlegLoaded, .stateSize = sizeof(struct Bootleg),
 };
