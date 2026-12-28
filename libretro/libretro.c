@@ -1088,7 +1088,7 @@ unsigned retro_api_version(void) {
 
 void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
-	info->library_version = "1.8";
+	info->library_version = "1.9";
 	info->need_fullpath = false;
 #ifdef ARQ_NES_ARCADE
 	// The arcade build takes archives unopened, so MAME's sets (and their parents') open here
