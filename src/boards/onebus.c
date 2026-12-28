@@ -1935,7 +1935,8 @@ static bool onebusLoaded(struct NES* nes, const uint8_t* extra) {
 	OB->text.address &= 0x7F;
 	for (int i = 0; i < 2; i++) {
 		OB->pcm[i].address &= 0x1FFFFFFF;
-		OB->pcm[i].wait = OB->pcm[i].wait ? OB->pcm[i].wait : 1;
+		// Only for a voice that plays: a state loaded saves back the same, as netplay's checks need
+		OB->pcm[i].wait = OB->pcm[i].playing && !OB->pcm[i].wait ? 1 : OB->pcm[i].wait;
 		OB->adpcm[i].level = OB->adpcm[i].level > 2047 ? 2047 : OB->adpcm[i].level < -2048 ? -2048 : OB->adpcm[i].level;
 		OB->adpcm[i].step = OB->adpcm[i].step <= ADPCM_LAST ? OB->adpcm[i].step : ADPCM_LAST;
 	}
