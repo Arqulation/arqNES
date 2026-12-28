@@ -482,6 +482,6 @@ static bool rainbowLoaded(struct NES* nes, const uint8_t* extra) {
 
 const struct Board boardRainbow = {
 	.name = "Rainbow", .reset = rainbowReset, .write = rainbowWrite, .read = rainbowRead, .ppuRead = rainbowPpuRead,
-	.cpuCycle = rainbowCycle, .scanline = rainbowScanline, .audio = rainbowAudio, .sync = rainbowSync, .loaded = rainbowLoaded,
+	.cpuCycle = rainbowCycle, .scanline = rainbowScanline, .irqQuietDots = lineQuietDots, .audio = rainbowAudio, .sync = rainbowSync, .loaded = rainbowLoaded,
 	.stateSize = sizeof(struct Rainbow),
 };

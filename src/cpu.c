@@ -321,6 +321,10 @@ static __attribute__((noinline)) void endCycleStepped(struct NES* nes) {
 	int const irqAt = irqClock(nes);
 	if (from < irqAt) {
 		passClocks(nes, irqAt - nes->cpuClock);
+		// The board's cycle comes after the PPU's clocks up to here, where they could reach it
+		if (nes->ppuLag >= nes->mapperQuietTicks) {
+			ppuCatchUp(nes);
+		}
 		chipCycle(nes);
 		sampleIrq(nes);
 	}

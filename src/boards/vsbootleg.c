@@ -99,6 +99,8 @@ static bool bootlegSound(struct NES* nes, uint16_t address, uint8_t value) {
 		// Nothing there, nor at $4014 the sprite DMA; the controllers' ports are the console's
 		return address != 0x4016;
 	}
+	// The line and the Z80 as they are at this write
+	nesPpuSync(nes);
 	nesBoardSync(nes);
 	on = nes;
 	board = STATE(Bootleg);
@@ -235,6 +237,6 @@ static bool bootlegLoaded(struct NES* nes, const uint8_t* extra) {
 
 const struct Board boardVsBootleg = {
 	.name = "VS. System bootleg (Z80 sound)", .blankLines = 24, .reset = bootlegReset, .soundWrite = bootlegSound, .cpuCycles = bootlegCycles,
-	.cpuQuiet = bootlegQuiet, .audioSum = bootlegAudioSum, .scanline = bootlegLine, .scanlineBlank = true, .ppuRead = bootlegPpuRead, .sync = bootlegSync,
+	.cpuQuiet = bootlegQuiet, .audioSum = bootlegAudioSum, .scanline = bootlegLine, .irqQuietDots = lineQuietDots, .scanlineBlank = true, .ppuRead = bootlegPpuRead, .sync = bootlegSync,
 	.loaded = bootlegLoaded, .stateSize = sizeof(struct Bootleg),
 };

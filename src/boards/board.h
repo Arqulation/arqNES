@@ -327,4 +327,12 @@ BOARD(boardFceuCycle);
 BOARD(boardFceuBatch);
 const struct Board* fceuFind(int mapper);
 
+// Board.irqQuietDots for a board that acts on each line's start (Board.scanline): the PPU can be behind the
+// CPU no further than the next one
+static inline int lineQuietDots(struct NES* nes) {
+	int const line = nes->ppu.scanline, last = nes->region == REGION_NTSC ? 261 : 311;
+	int const quiet = 341 - nes->ppu.dot + (line >= 240 ? (last - line) * 341 : 0) - 2;
+	return quiet > 0 ? quiet : 0;
+}
+
 #endif
