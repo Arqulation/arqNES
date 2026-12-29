@@ -2990,15 +2990,6 @@ static bool regionsShare(const char* a, const char* b) {
 	return false;
 }
 
-static int hexDigits(const char* s, size_t length) {
-	for (size_t i = 0; i < length; i++) {
-		if (!isxdigit((unsigned char) s[i])) {
-			return -1;
-		}
-	}
-	return (int) length;
-}
-
 // A cheat's codes as the cartridge takes them; the count, or -1 if one doesn't fit or there are too many
 static int cartCodesOf(const char* text, struct Cheat* out) {
 	int count = 0;
@@ -3006,20 +2997,7 @@ static int cartCodesOf(const char* text, struct Cheat* out) {
 		size_t const length = strcspn(text, "+ ");
 		if (length) {
 			struct Cheat c;
-			bool ok = false;
-			if (!parIsGenie && hexDigits(text, length) == 8 && !strncmp(text, "00", 2)) {
-				unsigned address, value;
-				sscanf(text + 2, "%4x%2x", &address, &value);
-				c = (struct Cheat) { (uint16_t) address, (uint8_t) value, -1 };
-				ok = true;
-			} else if (!parIsGenie && hexDigits(text, length) == 4) {
-				unsigned address, value;
-				sscanf(text, "%2x%2x", &address, &value);
-				c = (struct Cheat) { (uint16_t) address, (uint8_t) value, -1 };
-				ok = true;
-			} else if (nesCheatParse(text, length, &c)) {
-				ok = parIsGenie ? c.address >= 0x8000 : c.address < 0x8000 && c.compare < 0;
-			}
+			bool const ok = nesCheatParse(text, length, &c) && (parIsGenie ? c.address >= 0x8000 : c.address < 0x8000 && c.compare < 0);
 			if (!ok || count >= cartSlots()) {
 				return -1;
 			}

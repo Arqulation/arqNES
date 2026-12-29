@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// Cheats: Game Genie codes and raw ones. Codes at $8000 and up change what the CPU reads there (when
+// Cheats: Game Genie codes, raw ones and Pro Action Replay ones. Codes at $8000 and up change what the CPU reads there (when
 // the ROM holds the compare value, for codes that have one); codes below hold a RAM byte at a value,
 // set again every frame.
 
@@ -57,8 +57,30 @@ static bool parseRaw(const char* code, size_t length, struct Cheat* cheat) {
 	return true;
 }
 
+// The Pro Action Replay's: 00AAAAVV in hex, a RAM address and its value. Lists often leave zeros off the front.
+static bool parseActionReplay(const char* code, size_t length, struct Cheat* cheat) {
+	if (length < 4 || length > 8) {
+		return false;
+	}
+	uint32_t digits = 0;
+	for (size_t i = 0; i < length; i++) {
+		int const c = toupper((unsigned char) code[i]);
+		if (!isxdigit(c)) {
+			return false;
+		}
+		digits = digits << 4 | (uint32_t) (c <= '9' ? c - '0' : c - 'A' + 10);
+	}
+	if (digits >> 8 >= 0x8000) {
+		return false;
+	}
+	cheat->address = (uint16_t) (digits >> 8);
+	cheat->value = (uint8_t) digits;
+	cheat->compare = -1;
+	return true;
+}
+
 bool nesCheatParse(const char* code, size_t length, struct Cheat* cheat) {
-	return parseGenie(code, length, cheat) || parseRaw(code, length, cheat);
+	return parseGenie(code, length, cheat) || parseRaw(code, length, cheat) || parseActionReplay(code, length, cheat);
 }
 
 void nesCheatClear(struct NES* nes) {
@@ -75,7 +97,7 @@ bool nesCheatAdd(struct NES* nes, const char* codes) {
 		size_t length = strcspn(codes, "+ ,;\t\r\n");
 		struct Cheat cheat;
 		if (length) {
-			if ((parseGenie(codes, length, &cheat) || parseRaw(codes, length, &cheat)) && nes->cheatCount < MAX_CHEATS) {
+			if (nesCheatParse(codes, length, &cheat) && nes->cheatCount < MAX_CHEATS) {
 				nes->cheats[nes->cheatCount++] = cheat;
 				if (cheat.address >= 0x8000) {
 					nes->cheatPages |= 1 << (cheat.address >> 12);
