@@ -33,6 +33,10 @@ from array import array
 # read from $4017 only, so that a pad there (0x05: arqNES swaps the pads) starts and plays them and one
 # on $4016 only starts them
 SEEN = {'rbibb': 0x05, 'rbibba': 0x05}
+# A set MAME has as a UniSystem whose program is a DualSystem's, the same on both boards (its chips are
+# labelled for either): each tells by $4016's bit 7 which it's on, and waits at the start for the other's
+# word in the RAM they share
+BOTH_BOARDS = {'hogalleyi'}
 
 # MAME's PlayChoice-10 boards: mapper, mirroring ('h', 'v', '4', '1' for one screen), KB of CHR RAM and
 # of PRG RAM
@@ -168,6 +172,9 @@ def vs_sets(path):
             # A DualSystem: the second board's 32 KB and CHR after the first's
             prg += region(regions['sub'])[-0x8000:]
             chr_ += region(regions['gfx2'])
+        if name in BOTH_BOARDS:
+            prg += prg
+            chr_ += chr_
         if init == 'bnglngby':
             # The protection's 8 KB, mirrored to 16 KB, for a second board to run
             user = region(regions['user1'])
@@ -178,7 +185,7 @@ def vs_sets(path):
             prg = prg[:0x2000] + prg[0x4000:] + prg[0x2000:0x4000]
         inputs = chain(includes, game['inputs'])
         device = SEEN.get(name, 0x07 if 'vsnes_zapper' in inputs else 0x04)
-        hardware = 4 if 'iceclmbj' in inputs else VS_HARDWARE.get(init, 0)
+        hardware = 4 if 'iceclmbj' in inputs else VS_HARDWARE.get('vsdual' if name in BOTH_BOARDS else init, 0)
         ppu = VS_MACHINES[game['machine']]
         if ppu is None:
             ppu = palette

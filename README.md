@@ -31,7 +31,8 @@ desktops.
   side in, as does the frontend's disc menu.
 - VS. System and PlayChoice-10 arcade games, from MAME's `.zip` or `.7z` sets (a clone finds its
   parent beside it), with each board's PPU colors, protection chips, coins and DIP switches. A
-  DualSystem's two boards run together, their screens side by side. The arqNES app opens these sets.
+  DualSystem's two boards run together, their screens side by side (one with light guns has the aim go
+  across both). The arqNES app opens these sets.
   In RetroArch, use the `arq_nes_arcade` core for them (see Building).
 - MAME's other NES-based arcade sets, the same way: the multigame cabinets, the FamicomBox and
   FamicomStation, the store display units and the bootleg boards. L3 drops a coin, or presses a store

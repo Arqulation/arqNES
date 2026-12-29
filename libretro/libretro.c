@@ -1533,9 +1533,15 @@ static int panStep(int push, int speed) {
 	return push < 0 ? -step : step;
 }
 
+// The screens side by side in the picture, which the aim goes across: a DualSystem's two, or one
+static int aimScreens(void) {
+	return nes.dual && screens == SCREENS_BOTH && nes.cart.vsHardware != 6 ? 2 : 1;
+}
+
 // Aim from the mouse, the stick or the device's motion: false for the light gun
 static bool aimCrosshair(unsigned port, bool* trigger, bool* away) {
-	int left = cropHorizontal << 8, right = (NES_WIDTH - 1 - cropHorizontal) << 8;
+	int const width = NES_WIDTH - 2 * cropHorizontal;
+	int left = cropHorizontal << 8, right = (cropHorizontal + aimScreens() * width - 1) << 8;
 	int top = cropVertical << 8, bottom = (NES_HEIGHT - 1 - cropVertical) << 8;
 	int fine = fineAim(), speed = zapperSpeed * fine;
 	switch (zapperAim) {
@@ -1591,7 +1597,7 @@ static bool aimCrosshair(unsigned port, bool* trigger, bool* away) {
 		return false;
 	}
 	if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3)) {
-		crossX = (left + right) / 2;
+		crossX = left + (width - 1) * 128;
 		crossY = (top + bottom) / 2;
 	}
 	crossX = crossX < left ? left : crossX > right ? right : crossX;
@@ -1599,16 +1605,17 @@ static bool aimCrosshair(unsigned port, bool* trigger, bool* away) {
 	return true;
 }
 
-// The crosshair, each of its pixels the inverse of the picture's under it (as melonDS draws its cursor)
-static void drawCrosshair(int scale) {
-	int cx = crossX >> 8, cy = crossY >> 8;
+// The crosshair, each of its pixels the inverse of the picture's under it (as melonDS draws its cursor),
+// on a picture of that size, from left and top of the console's
+static void drawCrosshair(int width, int height, int left, int top, int scale) {
+	int cx = (crossX >> 8) - left, cy = (crossY >> 8) - top;
 	for (int d = -4; d <= 4; d++) {
 		int points[2][2] = { { cx + d, cy }, { cx, cy + d } };
 		for (int i = d ? 0 : 1; i < 2; i++) {
 			int x = points[i][0], y = points[i][1];
-			if (x >= 0 && x < NES_WIDTH && y >= 0 && y < NES_HEIGHT) {
+			if (x >= 0 && x < width && y >= 0 && y < height) {
 				for (int s = 0; s < scale; s++) {
-					video[(y * NES_WIDTH + x) * scale + s] ^= 0xFFFF;
+					video[(y * width + x) * scale + s] ^= 0xFFFF;
 				}
 			}
 		}
@@ -2017,7 +2024,7 @@ static void readDevices(void) {
 			uint8_t pad = readPad(port + 2);
 			bool held = pad & 0x04;
 			coinFrames[port + 2] = held ? coinFrames[port + 2] + 1 : 0;
-			sub.input.device[port] = DEVICE_PAD;
+			sub.input.device[port] = !port && in->device[0] == DEVICE_ZAPPER ? DEVICE_ZAPPER : DEVICE_PAD;
 			sub.input.vsCoin[port] = held && coinFrames[port + 2] <= 4;
 			sub.pads[port] = (pad & ~0x0C) | (pad & 0x08) >> 1;
 			sub.input.vsService = input_state_cb(2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3);
@@ -2059,7 +2066,8 @@ static void readDevices(void) {
 				touchFrames = 30;
 				in->zapperTrigger = true;
 			}
-			int width = NES_WIDTH - 2 * cropHorizontal, height = NES_HEIGHT - 2 * cropVertical;
+			int const one = NES_WIDTH - 2 * cropHorizontal;
+			int width = aimScreens() * one, height = NES_HEIGHT - 2 * cropVertical;
 			if (touchFrames) {
 				touchFrames--;
 				crossShown = false;
@@ -2071,6 +2079,20 @@ static void readDevices(void) {
 			} else {
 				in->zapperX = away ? -1 : (int16_t) (cropHorizontal + (x + 0x7FFF) * width / 0xFFFF);
 				in->zapperY = away ? -1 : (int16_t) (cropVertical + (y + 0x7FFF) * height / 0xFFFF);
+			}
+			if (nes.dual) {
+				// Each board has its gun, and the aim is that of the board whose screen it's on
+				bool const beside = width > one && (crossShown ? crossX >> 8 : in->zapperX) >= cropHorizontal + one;
+				struct InputConfig* const other = &sub.input;
+				other->zapperX = other->zapperY = -1;
+				other->zapperTrigger = false;
+				if (beside || (screens == SCREENS_SECOND && nes.cart.vsHardware != 6)) {
+					other->zapperX = away ? -1 : (int16_t) (in->zapperX - (beside ? one : 0));
+					other->zapperY = in->zapperY;
+					other->zapperTrigger = in->zapperTrigger;
+					in->zapperX = in->zapperY = -1;
+					in->zapperTrigger = false;
+				}
 			}
 			break;
 		}
@@ -2332,6 +2354,9 @@ static void runDual(void) {
 				width * sizeof(uint16_t));
 		}
 	}
+	if (crossShown) {
+		drawCrosshair(width / scale * count, height, cropHorizontal, cropVertical, scale);
+	}
 	video_cb(video, width * count, height, width * count * sizeof(uint16_t));
 	size_t samples = nes.audioCount < sub.audioCount ? nes.audioCount : sub.audioCount;
 	for (size_t i = 0; i < samples; i++) {
@@ -2433,7 +2458,7 @@ void retro_run(void) {
 		convertPicture(video, nes.frameBuffer, NES_WIDTH * NES_HEIGHT);
 	}
 	if (crossShown) {
-		drawCrosshair(scale);
+		drawCrosshair(NES_WIDTH, NES_HEIGHT, 0, 0, scale);
 	}
 	// A handheld's text LCD, shown while R is held
 	const char* text = nes.board->text ? nes.board->text(&nes) : NULL;
