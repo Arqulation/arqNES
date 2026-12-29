@@ -112,6 +112,9 @@ Famicom keyboard, and the devices that came with single games:
 | Motorcycle | Left and Right steer, A or R2 is the throttle (R with A for turbo), B brakes, L changes gear, Down lifts the wheel |
 | Barcode Battler | L3 swipes a barcode |
 
+Some learning computer cartridges start their typing programs when they find a keyboard, as Auto gives
+them, and a game for the controller when they don't: set the port to None for that.
+
 A Mouse or Subor Mouse can go in either controller port: your mouse, or the D-pad or right stick with A
 and B. On Auto, a game made for a mouse in the first port has the controller there until you move or click
 your mouse, and gets it back when you press a button. Some look for a mouse only as they start: move
