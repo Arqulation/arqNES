@@ -9,6 +9,7 @@
 #include "genie.h"
 #include "composite.h"
 #include "options.h"
+#include "stickdpad.h"
 #include "migrate.h"
 #include "arcade.h"
 
@@ -1406,10 +1407,9 @@ static uint8_t readPad(unsigned port) {
 			pad |= 0x02;
 		}
 	}
+	// (libretro numbers the four directions as the pad's bits are)
 	if (leftStickDpad) {
-		int x = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
-		int y = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
-		pad |= (y < -0x4000 ? 0x10 : 0) | (y > 0x4000 ? 0x20 : 0) | (x < -0x4000 ? 0x40 : 0) | (x > 0x4000 ? 0x80 : 0);
+		pad |= (uint8_t) stickDpadHeld(input_state_cb, port);
 	}
 	// A pad can't press opposite directions at once
 	if (!allowOpposing) {
