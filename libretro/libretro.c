@@ -837,10 +837,6 @@ static bool loadCustomPalette(void) {
 	return false;
 }
 
-static const uint16_t vsPalettes[5][64] = {
-#include "vs-palettes.inc"
-};
-
 // A VT03's 12-bit colours: phase (hue), luma and chroma nibbles decoded as NewRisingSun's measurements
 // of the chip have it, including the wrap-around of luma and chroma combinations past the signal's range
 static void vtPalette(void) {

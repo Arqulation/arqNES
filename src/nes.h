@@ -791,6 +791,9 @@ bool barcodeSend(struct NES*, const char* text);
 void pianoPlay(struct NES*, const uint8_t velocity[PIANO_KEYS], bool pedal, uint8_t panel);
 int pianoSent(const uint8_t** bytes);
 
+// input.c: the RGB PPUs' colors (vs-palettes.inc)
+extern const uint16_t vsPalettes[5][64];
+
 // cheat.c
 void nesCheatClear(struct NES*);
 bool nesCheatAdd(struct NES*, const char* codes);

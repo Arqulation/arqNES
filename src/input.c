@@ -432,6 +432,22 @@ static int lightLines(uint8_t color) {
 	return level >= 2 ? 24 : level == 1 ? 19 : 0;
 }
 
+const uint16_t vsPalettes[5][64] = {
+#include "vs-palettes.inc"
+};
+
+// The same for a color an RP2C04 shows, which has the RGB PPU's colors in another order and some of its
+// own: by how bright it is, as bright as those above
+static int lightLinesOf(const struct NES* nes, uint8_t color) {
+	int const ppu = nes->cart.vsPpu;
+	if (!nes->cart.vs || ppu < 2 || ppu > 5) {
+		return lightLines(color);
+	}
+	uint16_t const c = vsPalettes[ppu - 1][color];
+	int const luma = 299 * (c >> 6 & 7) + 587 * (c >> 3 & 7) + 114 * (c & 7);
+	return luma >= 6900 ? 26 : luma >= 2890 ? 24 : luma >= 1970 ? 19 : 0;
+}
+
 // The Zapper's photodiode: light while the beam is within that many lines past a pixel near the aim
 // (it sees nothing off the screen)
 static bool zapperLight(struct NES* nes) {
@@ -452,7 +468,7 @@ static bool zapperLight(struct NES* nes) {
 			if (px < 0 || px > 255 || py < 0 || py > 239 || py > line || (py == line && px + 5 > dot)) {
 				continue;
 			}
-			if (line - py < lightLines(nes->frameBuffer[py * NES_WIDTH + px] & 0x3F)) {
+			if (line - py < lightLinesOf(nes, nes->frameBuffer[py * NES_WIDTH + px] & 0x3F)) {
 				return true;
 			}
 		}
