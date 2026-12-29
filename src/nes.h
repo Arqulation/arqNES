@@ -538,6 +538,9 @@ struct NES {
 	bool exactPpu;
 	// The fast PPU dot by dot, its sprites found and fetched as the hardware does (PPU Accuracy: Balanced)
 	bool dotPpu;
+	// Which of the master clock's four ticks the PPU starts on when an NTSC console is switched on, the
+	// frontend's setting: real ones start on any of them
+	uint8_t powerClock;
 
 	// $4020-$FFFF in 4 KB pages
 	RUN_POINTER(uint8_t* prgPages[16], prgPagesSlot[16]);

@@ -191,6 +191,7 @@ bool nesSaveState(struct NES* nes, void* data, size_t size) {
 	LEAVE_OUT(powerRam);
 	LEAVE_OUT(emulatorRules);
 	LEAVE_OUT(diskByHand);
+	LEAVE_OUT(powerClock);
 	LEAVE_OUT(consoleSound);
 	LEAVE_OUT(cheatPages);
 	LEAVE_OUT(overclockLines);
@@ -434,6 +435,7 @@ static bool stateChecked(struct NES* nes, const uint8_t* in, size_t size, const 
 	s->powerRam = nes->powerRam;
 	s->emulatorRules = nes->emulatorRules;
 	s->diskByHand = nes->diskByHand;
+	s->powerClock = nes->powerClock;
 	s->consoleSound = nes->consoleSound;
 	memcpy(s->cheats, nes->cheats, sizeof(s->cheats));
 	s->cheatCount = nes->cheatCount;

@@ -142,6 +142,7 @@ only with Layer Selection or Channel Selection on.
 | | Overclock | Off, 2x, 3x or 4x between frames, 2x or 3x after the picture |
 | | Power-On RAM (applies when a game is loaded) | Mostly $00, All $FF, Runs of $00 and $FF, All $00 (real consoles differ; a few games only start with some of these) |
 | | Emulator Compatibility (applies when a game is loaded) | Auto, Off, On (for translations and hacks made to run on emulators; Auto knows the games that need it) |
+| | Power-On Alignment (applies when a game is loaded) | Standard, Alternate (how the PPU's clock lines up with the CPU's on an NTSC console; clears a line that a few games draw wrong now and then, but can bring one out in others) |
 | | Disk System Fast Loading | Off, On (up to 16 times as fast while the drive reads or writes) |
 | | Disk Side Changes | Auto (turns the disk over when the game asks), Manual (L3, as on the console) |
 | | Game Genie (restarts the console) | Off, On (the Game Genie from the system folder, between the console and the game) |

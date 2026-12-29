@@ -595,6 +595,12 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"The cart's solder pads or DIP switches, which pick its menu, games, language or timing. Auto uses "
 		"the setting known for the dump. Changing it restarts the console.",
 		NULL, "media", { { "Auto", NULL }, { "0", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { "6", NULL }, { "7", NULL }, { "8", NULL }, { "9", NULL }, { "10", NULL }, { "11", NULL }, { "12", NULL }, { "13", NULL }, { "14", NULL }, { "15", NULL }, { "16", NULL }, { "17", NULL }, { "18", NULL }, { "19", NULL }, { "20", NULL }, { "21", NULL }, { "22", NULL }, { "23", NULL }, { NULL, NULL } }, "Auto" },
+	{ "arq_nes_power_alignment", "Power-On Alignment", NULL,
+		"How the PPU's clock lines up with the CPU's when an NTSC console is switched on, which differs from one "
+		"power-on to the next. With Standard a few games now and then draw one line wrong, as they do on a console; "
+		"Alternate clears it in some of them, and can bring it out in others. Takes effect when a game is loaded; a state keeps the "
+		"alignment it was saved with. In netplay, both sides need the same.",
+		NULL, "advanced", { { "Standard", NULL }, { "Alternate", NULL }, { NULL, NULL } }, "Standard" },
 	{ "arq_nes_layer_selection", "Layer Selection", NULL,
 		"Shows switches below that hide the background or sprites, to see one on its own: for ripping "
 		"graphics or a closer look. Only the picture changes; the game plays on the same, so netplay, "
@@ -655,7 +661,7 @@ static struct retro_core_option_v2_category categories[] = {
 	{ "input", "Input", "Extra players, the expansion port, turbo and the D-pad." },
 	{ "input_guns", "Input: Light Guns and Mice", "How the Zapper aims: the stick, a light gun, the mouse or the device's motion. Shown when a Zapper is plugged in." },
 	{ "media", "Media and Saves", "The Disk System's loading, cheat cartridges, and a cart's jumpers." },
-	{ "advanced", "Advanced", "Switches to hide picture layers and mute sound channels, for ripping graphics and music." },
+	{ "advanced", "Advanced", "How the console's clocks line up at power-on, and switches to hide picture layers and mute sound channels, for ripping graphics and music." },
 	{ NULL, NULL, NULL },
 };
 
@@ -3683,6 +3689,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	sub.exactPpu = nes.exactPpu;
 	sub.dotPpu = nes.dotPpu;
 	nes.powerRam = sub.powerRam = optionChoice(environ_cb, "arq_nes_power_ram", powerRamChoices, 4, POWER_RAM_MOSTLY_00);
+	nes.powerClock = sub.powerClock = optionIs(environ_cb, "arq_nes_power_alignment", "Alternate") ? 2 : 0;
 	nes.emulatorRules = sub.emulatorRules = optionChoice(environ_cb, "arq_nes_emulator_rules", emulatorRulesChoices, 3, EMULATOR_RULES_AUTO);
 	sub.audioOut = subAudio;
 	sub.audioCapacity = sizeof(subAudio) / sizeof(subAudio[0]);

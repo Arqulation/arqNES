@@ -229,7 +229,7 @@ static void resetMachine(struct NES* nes, bool hard, bool keepBoardSave) {
 	if (hard) {
 		nes->cpuClock = 0;
 		// A Dendy powers on at any of five CPU/PPU alignments; this one keeps $2002 reads off the dot edge
-		nes->ppuClock = nes->region == REGION_DENDY ? 1 : 0;
+		nes->ppuClock = nes->region == REGION_DENDY ? 1 : nes->region == REGION_NTSC ? nes->powerClock : 0;
 		nes->ppuCpuClock = 0;
 		nes->ppuLag = 0;
 		nes->ppuQuietTicks = 0;
