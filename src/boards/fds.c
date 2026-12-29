@@ -35,7 +35,7 @@ struct Fds {
 	// Changing sides for a game that waits for the disk to come out (waitForSide())
 	uint32_t waitStart, waitRead, padAt, stillStart, lookedAt, looks;
 	bool changing, noSuchSide, bounce, biosWaits;
-	uint8_t changes, returns, before;
+	uint8_t changes, returns, before, asks;
 };
 
 #define FD STATE(Fds)
@@ -390,10 +390,11 @@ static uint32_t background(const struct NES* nes) {
 // not read, is waiting for that: the disk comes out, and the next side goes in a second later. If that's
 // another side than the game's after, autoInsert() turns to it. A game still waiting sees it again every
 // 5 seconds, its message perhaps only now finished. Some ask as they're played, and pause with the disk
-// out, so one that reads the controllers must leave the background still for 3 seconds (then 5), and sees
-// it three times a load at most. From the second time the drive's switch bounces as the disk goes in: one
-// game only takes it when it goes in between two of its reads. A load the game starts with the disk out
-// finds it in. Not when the side it wants isn't here. False as the switch bounces.
+// out, so one that reads the controllers must leave the background still for 3 seconds (then 5), or do
+// nothing but ask, over and over, for as long, and sees it three times a load at most. From the second
+// time the drive's switch bounces as the disk goes in: one game only takes it when it goes in between two
+// of its reads. A load the game starts with the disk out finds it in. Not when the side it wants isn't
+// here. False as the switch bounces.
 static bool waitForSide(struct NES* nes) {
 	struct Fds* f = FD;
 	uint32_t const now = (uint32_t) nes->cpu.cycles, second = (uint32_t) clockRateOf(nes);
@@ -421,12 +422,15 @@ static bool waitForSide(struct NES* nes) {
 		f->waitStart = f->stillStart = now;
 	}
 	f->waitRead = now;
+	f->asks += f->asks < 255;
 	if (now - f->lookedAt > second / 70) {
 		uint32_t const looks = background(nes);
 		f->lookedAt = now;
+		// The asks beyond 32 each time this looks, up to 255: only an unbroken run of them adds up
+		f->asks = f->asks > 32 ? f->asks - 32 : 0;
 		if (looks != f->looks) {
 			f->looks = looks;
-			f->stillStart = now;
+			f->stillStart = f->asks > 128 ? f->stillStart : now;
 		}
 	}
 	bool const still = now - f->stillStart > (f->changes ? 5 : 3) * second && f->changes < 3;
