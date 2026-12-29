@@ -313,7 +313,7 @@ static void m268Prg(struct NES* nes, uint16_t address, int bank) {
 	default:
 		maskGnrom = (e[3] & 0x10) ? ((e[1] & 2) ? 3 : 1) : 0;
 		offset = (e[3] & 0x000E) | (e[0] << 4 & 0x0070) | (e[1] << 3 & 0x0080) | (e[1] << 6 & 0x0300) |
-			(e[0] << 6 & 0x0C00) | (~e[1] << 12 & 0x1000);
+			(e[0] << 6 & 0x0C00) | ((~e[1] & 1) << 12);
 		break;
 	}
 	offset &= ~(maskMmc3 | maskGnrom);

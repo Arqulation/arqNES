@@ -49,7 +49,7 @@ void flashrom_write (uint32_t fullAddress, uint8_t V) {
 				flashrom_timeOut =flashrom_sectorSize;
 			   } else
 			   if (V ==0x10 && compare ==flashrom_magicAddr1) {
-				for (i =0; i<=PRGsize[0]; i++) PRGptr[0][i] =0xFF;
+				for (i =0; i <PRGsize[0]; i++) PRGptr[0][i] =0xFF;
 				flashrom_timeOut =PRGsize[0];
 			   } else
 			   if (V ==0xF0) flashrom_state =0;

@@ -20,7 +20,8 @@
 
 #include "mapinc.h"
 
-static uint8_t preg[2], creg[8], mirr;
+// preg is four bytes long in a save state, of which the board uses two
+static uint8_t preg[4], creg[8], mirr;
 
 static uint8_t *WRAM = NULL;
 static uint32_t WRAMSIZE;

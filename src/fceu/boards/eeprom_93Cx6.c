@@ -51,6 +51,10 @@ uint8_t eeprom_93Cx6_read (void) {
    return eeprom_93Cx6_output;
 }
 
+// A byte of the word addressed. The 93C56 takes as many address bits as the 93C66, twice its size, and
+// ignores the top one
+#define wordAt(byte) eeprom_93Cx6_storage[(eeprom_93Cx6_address <<1 |(byte)) &(eeprom_93Cx6_capacity -1)]
+
 void eeprom_93Cx6_write (uint8_t CS, uint8_t CLK, uint8_t DAT) {
 	if (!CS && eeprom_93Cx6_state <= STATE_ADDRESS)
 		eeprom_93Cx6_state =STATE_STANDBY;
@@ -107,8 +111,8 @@ void eeprom_93Cx6_write (uint8_t CS, uint8_t CLK, uint8_t DAT) {
 				case OPCODE_ERASE:
 					if (eeprom_93Cx6_writeEnabled) {
 						if (eeprom_93Cx6_wordSize ==16) {
-							eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |0] = 0xFF;
-							eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |1] = 0xFF;
+							wordAt(0) = 0xFF;
+							wordAt(1) = 0xFF;
 						} else
 							eeprom_93Cx6_storage[eeprom_93Cx6_address] = 0xFF;
 					}
@@ -116,7 +120,7 @@ void eeprom_93Cx6_write (uint8_t CS, uint8_t CLK, uint8_t DAT) {
 					break;
 				case OPCODE_READ:
 					if (eeprom_93Cx6_wordSize ==16) {
-						eeprom_93Cx6_data = eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |0] | eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |1] <<8;
+						eeprom_93Cx6_data = wordAt(0) | wordAt(1) <<8;
 						eeprom_93Cx6_address++;
 					} else
 						eeprom_93Cx6_data = eeprom_93Cx6_storage[eeprom_93Cx6_address++];
@@ -126,8 +130,8 @@ void eeprom_93Cx6_write (uint8_t CS, uint8_t CLK, uint8_t DAT) {
 		if (eeprom_93Cx6_state ==STATE_DATA) {
 			if (eeprom_93Cx6_opcode ==OPCODE_WRITE) {
 				if (eeprom_93Cx6_wordSize ==16) {
-					eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |0] = eeprom_93Cx6_data &0xFF;
-					eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |1] = eeprom_93Cx6_data >>8;
+					wordAt(0) = eeprom_93Cx6_data &0xFF;
+					wordAt(1) = eeprom_93Cx6_data >>8;
 					eeprom_93Cx6_address++;
 				} else
 					eeprom_93Cx6_storage[eeprom_93Cx6_address++] = eeprom_93Cx6_data;
@@ -135,8 +139,8 @@ void eeprom_93Cx6_write (uint8_t CS, uint8_t CLK, uint8_t DAT) {
 			} else
 			if (eeprom_93Cx6_opcode ==OPCODE_WRITEALL) {
 				if (eeprom_93Cx6_wordSize ==16) {
-					eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |0] = eeprom_93Cx6_data &0xFF;
-					eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |1] = eeprom_93Cx6_data >>8;
+					wordAt(0) = eeprom_93Cx6_data &0xFF;
+					wordAt(1) = eeprom_93Cx6_data >>8;
 					eeprom_93Cx6_address++;
 				} else
 					eeprom_93Cx6_storage[eeprom_93Cx6_address++] = eeprom_93Cx6_data;
@@ -145,7 +149,7 @@ void eeprom_93Cx6_write (uint8_t CS, uint8_t CLK, uint8_t DAT) {
 			if (eeprom_93Cx6_opcode ==OPCODE_READ) {
 				if (eeprom_93Cx6_address <eeprom_93Cx6_capacity) {
 					if (eeprom_93Cx6_wordSize ==16)
-						eeprom_93Cx6_data = eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |0] | eeprom_93Cx6_storage[eeprom_93Cx6_address <<1 |1] <<8;
+						eeprom_93Cx6_data = wordAt(0) | wordAt(1) <<8;
 					else
 						eeprom_93Cx6_data = eeprom_93Cx6_storage[eeprom_93Cx6_address];
 				}
