@@ -295,7 +295,7 @@ static void spriteFetchBus(struct NES* nes, int dot) {
 
 // The background fetches of a tile's eight dots: name table, attribute, then the two pattern
 // planes, the last of which loads the shifters and moves to the next tile
-static inline void fetchTile(struct NES* nes, int dot) {
+static inline __attribute__((always_inline)) void fetchTile(struct NES* nes, int dot) {
 	struct Ppu* ppu = &nes->ppu;
 	bool watch = nes->watchPpuBus;
 	switch (dot & 7) {
