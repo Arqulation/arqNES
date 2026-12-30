@@ -10,7 +10,11 @@
 
 // Cheats: Game Genie codes, raw ones and Pro Action Replay ones. Codes at $8000 and up change what the CPU reads there (when
 // the ROM holds the compare value, for codes that have one); codes below hold a RAM byte at a value,
-// set again every frame.
+// set again every frame. The codes that are on, the main console's alone; and for each address from
+// $8000, its first code's number and from each code the next one's for the same address, in the order
+// given (numbers from 1; 0 for none), so that a read looks only at its own.
+static struct Cheat cheats[MAX_CHEATS];
+static uint16_t firstAt[0x8000], nextAt[MAX_CHEATS];
 
 static int genieDigit(char c) {
 	static const char letters[] = "APZLGITYEOXUKSVN";
@@ -86,11 +90,13 @@ bool nesCheatParse(const char* code, size_t length, struct Cheat* cheat) {
 void nesCheatClear(struct NES* nes) {
 	nes->cheatCount = 0;
 	nes->cheatPages = 0;
+	memset(firstAt, 0, sizeof(firstAt));
 	// A Game Genie's codes stay
 	genieCheatPages(nes);
 }
 
-// One or more codes, joined by '+', spaces or commas; false if any can't be read
+// One or more codes, joined by '+', spaces or commas; false if any can't be read or there's no more room
+// (cheatCount is MAX_CHEATS then)
 bool nesCheatAdd(struct NES* nes, const char* codes) {
 	bool ok = true;
 	while (*codes) {
@@ -98,9 +104,15 @@ bool nesCheatAdd(struct NES* nes, const char* codes) {
 		struct Cheat cheat;
 		if (length) {
 			if (nesCheatParse(codes, length, &cheat) && nes->cheatCount < MAX_CHEATS) {
-				nes->cheats[nes->cheatCount++] = cheat;
+				cheats[nes->cheatCount++] = cheat;
 				if (cheat.address >= 0x8000) {
 					nes->cheatPages |= 1 << (cheat.address >> 12);
+					uint16_t* at = &firstAt[cheat.address & 0x7FFF];
+					while (*at) {
+						at = &nextAt[*at - 1];
+					}
+					*at = (uint16_t) nes->cheatCount;
+					nextAt[nes->cheatCount - 1] = 0;
 				}
 			} else {
 				ok = false;
@@ -113,9 +125,10 @@ bool nesCheatAdd(struct NES* nes, const char* codes) {
 }
 
 uint8_t nesCheatRead(const struct NES* nes, uint16_t address, uint8_t value) {
-	for (int i = 0; i < nes->cheatCount; i++) {
-		const struct Cheat* c = &nes->cheats[i];
-		if (c->address == address && (c->compare < 0 || c->compare == value)) {
+	(void) nes;
+	for (int i = address >= 0x8000 ? firstAt[address & 0x7FFF] : 0; i; i = nextAt[i - 1]) {
+		const struct Cheat* c = &cheats[i - 1];
+		if (c->compare < 0 || c->compare == value) {
 			return c->value;
 		}
 	}
@@ -124,7 +137,7 @@ uint8_t nesCheatRead(const struct NES* nes, uint16_t address, uint8_t value) {
 
 void nesCheatFrame(struct NES* nes) {
 	for (int i = 0; i < nes->cheatCount; i++) {
-		const struct Cheat* c = &nes->cheats[i];
+		const struct Cheat* c = &cheats[i];
 		if (c->address < 0x2000) {
 			*nesRam(nes, c->address) = c->value;
 		} else if (c->address < 0x8000 && c->address >= 0x4020) {

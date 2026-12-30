@@ -434,7 +434,8 @@ struct Cart {
 	uint8_t extraNt[0x800];
 };
 
-enum { MAX_CHEATS = 128 };
+// The most cheat codes on at once: the largest public list for a game has about 1,800
+enum { MAX_CHEATS = 8192 };
 
 // Controller ports and the Famicom expansion port (input.c)
 enum { DEVICE_PAD, DEVICE_ZAPPER, DEVICE_PADDLE, DEVICE_POWER_PAD, DEVICE_NONE, DEVICE_MOUSE, DEVICE_SUBOR_MOUSE, DEVICE_U_FORCE,
@@ -617,8 +618,9 @@ struct NES {
 	} audioChanges[8192];
 	int32_t hpPrev, hpOut, lpOut;
 
-	// Cheats from the frontend
-	struct Cheat cheats[MAX_CHEATS];
+	// Cheats from the frontend: how many of cheat.c's codes are on. (The codes were once here: their room
+	// stays, for the save states' layout)
+	uint8_t cheatsWereHere[768];
 	int cheatCount;
 	struct InputConfig input;
 	struct InputState inputState;

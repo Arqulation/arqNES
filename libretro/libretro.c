@@ -3063,12 +3063,14 @@ static void cartReadCht(const char* path) {
 	if (!f) {
 		return;
 	}
-	static char names[256][96];
+	// A cheat's name comes before its code
+	char name[96] = "";
+	int named = -1;
 	char line[1024];
 	while (fgets(line, sizeof(line), f) && cartCheatCount < CART_CHEATS) {
 		int index = -1, used = 0;
 		char field[16] = "";
-		if (sscanf(line, " cheat%d_%15[a-z] =%n", &index, field, &used) < 2 || index < 0 || index >= 256) {
+		if (sscanf(line, " cheat%d_%15[a-z] =%n", &index, field, &used) < 2 || index < 0) {
 			continue;
 		}
 		char* open = strchr(line, '"');
@@ -3079,7 +3081,8 @@ static void cartReadCht(const char* path) {
 		*close = '\0';
 		if (!strcmp(field, "desc")) {
 			cartUnescape(open + 1);
-			snprintf(names[index], sizeof(names[index]), "%s", open + 1);
+			snprintf(name, sizeof(name), "%s", open + 1);
+			named = index;
 			continue;
 		}
 		if (strcmp(field, "code")) {
@@ -3096,10 +3099,9 @@ static void cartReadCht(const char* path) {
 		}
 		if (!known) {
 			snprintf(c->code, sizeof(c->code), "%s", open + 1);
-			snprintf(c->name, sizeof(c->name), "%s", *names[index] ? names[index] : open + 1);
+			snprintf(c->name, sizeof(c->name), "%s", named == index && *name ? name : open + 1);
 			cartCheatCount++;
 		}
-		names[index][0] = '\0';
 	}
 	fclose(f);
 }
@@ -3867,7 +3869,9 @@ void retro_cheat_reset(void) {
 void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 	(void) index;
 	if (enabled && code && !nesCheatAdd(&nes, code)) {
-		struct retro_message message = { "arqNES: a cheat code wasn't understood", 180 };
+		static char full[80];
+		snprintf(full, sizeof(full), "arqNES: too many cheats are on (it takes %d codes)", MAX_CHEATS);
+		struct retro_message message = { nes.cheatCount == MAX_CHEATS ? full : "arqNES: a cheat code wasn't understood", 180 };
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 	}
 }

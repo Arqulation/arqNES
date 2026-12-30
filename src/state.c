@@ -211,7 +211,7 @@ bool nesSaveState(struct NES* nes, void* data, size_t size) {
 	LEAVE_OUT(lpOut);
 	LEAVE_OUT(audioCapacity);
 	LEAVE_OUT(sampleRate);
-	LEAVE_OUT(cheats);
+	LEAVE_OUT(cheatsWereHere);
 	LEAVE_OUT(cheatCount);
 	LEAVE_OUT(vsSub);
 #undef LEAVE_OUT
@@ -437,7 +437,6 @@ static bool stateChecked(struct NES* nes, const uint8_t* in, size_t size, const 
 	s->diskByHand = nes->diskByHand;
 	s->powerClock = nes->powerClock;
 	s->consoleSound = nes->consoleSound;
-	memcpy(s->cheats, nes->cheats, sizeof(s->cheats));
 	s->cheatCount = nes->cheatCount;
 	s->input = nes->input;
 	s->cheatPages = nes->cheatPages;
