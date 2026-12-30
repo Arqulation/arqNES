@@ -278,7 +278,7 @@ void nesRunFrame(struct NES* nes) {
 	nes->frameDone = false;
 	nes->audioCount = 0;
 	while (!nes->frameDone) {
-		cpuStep(nes);
+		cpuRun(nes);
 		// The frame ends on the instruction during which VBL starts; while quiet cycles are left the
 		// PPU can't have got that far
 		if (nes->quietBudget <= 0) {
