@@ -110,7 +110,7 @@ target_link_libraries(oldstates arq_nes)
 # The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
 # games in a .zip or .7z (arqulators-archive)
 
-add_library(arq_nes_libretro SHARED libretro/libretro.c libretro/composite.c)
+add_library(arq_nes_libretro SHARED libretro/libretro.c libretro/composite.c libretro/keypages.c)
 if(ANDROID)
 	set_target_properties(arq_nes_libretro PROPERTIES OUTPUT_NAME arq_nes_libretro_android)
 endif()
@@ -125,7 +125,7 @@ endif()
 
 # arq_nes_arcade, the same core for RetroArch's arcade folders: it takes .zip and .7z unopened, so MAME's
 # VS. System and PlayChoice-10 sets load (arq_nes leaves archives to RetroArch, for achievements)
-add_library(arq_nes_arcade_libretro SHARED libretro/libretro.c libretro/composite.c)
+add_library(arq_nes_arcade_libretro SHARED libretro/libretro.c libretro/composite.c libretro/keypages.c)
 target_compile_definitions(arq_nes_arcade_libretro PRIVATE ARQ_NES_ARCADE)
 if(ANDROID)
 	set_target_properties(arq_nes_arcade_libretro PROPERTIES OUTPUT_NAME arq_nes_arcade_libretro_android)
@@ -143,7 +143,7 @@ endif()
 option(ARQ_NES_APP "Build arq_nes, the standalone SDL2 app" OFF)
 if(ARQ_NES_APP)
 	arqulators_app(arq_nes-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
-		SOURCES libretro/libretro.c libretro/composite.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
+		SOURCES libretro/libretro.c libretro/composite.c libretro/keypages.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
 		LIBS arq_nes arqulators-libretro)
 endif()
 

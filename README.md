@@ -41,7 +41,7 @@ desktops.
 - MAME's V.R. Technology VT02, VT03, VT09 and VT369 plug-and-play sets, the same way. The pinball's
   plunger is Down (hold, then let go) and its flippers B or Left and A or Right. The mahjong panel is
   on the keyboard with Game Focus on: tiles A-N on their letters, Kan left Ctrl, Pon left Alt, Chi
-  Space, Reach left Shift, Ron Z; Start and Select stay on the controller. Or the controller plays it
+  Space, Reach left Shift, Ron Z; Start and Select stay on the controller. L3 opens it on the screen. Or the controller plays it
   all: Left and Right mark a tile, A plays it, B is Pon, Y Chi, X Kan, L Reach and R Ron. A drawing
   pad's pen is the mouse (its button presses the tip), a touch, or the D-pad with Y held to draw; hold
   R to see that handheld's text display. RetroArch's netplay carries only the controller's controls.
@@ -103,7 +103,7 @@ Famicom keyboard, and the devices that came with single games:
 
 | Device | Controls |
 | --- | --- |
-| Subor Keyboard, Mahjong Panel | Your keyboard, with Game Focus on (the panel's calls are Ctrl, Alt, Space, Shift and Z) |
+| Subor Keyboard, Mahjong Panel | Your keyboard, with Game Focus on (the panel's calls are Ctrl, Alt, Space, Shift and Z), or the on-screen one |
 | Hyper Shot | B runs and A jumps, on controllers 1 and 2 |
 | Punching Bag | B and A jab, L and R hook, Up is a straight, Down the body, Left and Right move |
 | Party Tap | B, A and R on controllers 1 and 2, or keys 1 to 6 |
@@ -111,6 +111,14 @@ Famicom keyboard, and the devices that came with single games:
 | Drawing Tablet | A touch, the mouse with its button, or the D-pad with Y is the stylus; A or the right mouse button is the bar, which draws |
 | Motorcycle | Left and Right steer, A or R2 is the throttle (R with A for turbo), B brakes, L changes gear, Down lifts the wheel |
 | Barcode Battler | L3 swipes a barcode |
+
+With no keyboard at hand, L3 opens the game's own on the screen: the Famicom's, the Subor's, a learning
+computer's or the mahjong panel (R3 in a Disk System game, where L3 changes the disk). Each stick moves over
+half of it and L2 and R2 type, or the D-pad and A do. Y holds a key down, for Shift and the like, X deletes,
+Start enters, and L and R change pages. Without sticks, set Two-Thumb Typing to Buttons: the D-pad moves over
+the left half, A, B, X and Y over the right, and L and R type. On a touch screen, touch the keys. The game
+doesn't see controller 1 while it's open, and L3 closes it again. While Shift is held, the keys show what they
+type with it; on the Famicom's, YEN is the yen sign.
 
 Some learning computer cartridges start their typing programs when they find a keyboard, as Auto gives
 them, and a game for the controller when they don't: set the port to None for that.
@@ -131,7 +139,7 @@ it, then restart the game. The ports also take:
 The menu shows only the options that do something for the game loaded: the VS. System category only
 for arcade games (the multigame cabinets and hotel boxes show just their DIP switches), Disk System Fast Loading only for disks, Disk Side Changes only for those with more than one side, Cart Jumper only for carts that have one,
 the cart sound options only for carts with their own sound chip (and each voice's only for its chip),
-the Zapper options only with a
+the on-screen keyboard's only with a keyboard or mahjong panel, the Zapper options only with a
 Zapper plugged in (the motion ones only with Zapper Motion on), and the layer and channel switches
 only with Layer Selection or Channel Selection on.
 
@@ -164,7 +172,9 @@ only with Layer Selection or Channel Selection on.
 | | Each voice of the cart's sound chip: VRC6 Pulse 1, 2 and Sawtooth; VRC7 FM 1 to 6; Sunsoft 5B Square A, B and C; Namco 163 Wave 1 to 8; MMC5 Pulse 1, 2 and PCM (Samples) | Volume and Position as above, on top of Cart Sound Volume |
 | | Channel Selection | Off, On (shows the switches below; Off plays everything) |
 | | Pulse 1, Pulse 2, Triangle, Noise, DMC (Samples), Cart Sound, and each voice of the cart's sound chip | On, Off (a channel keeps its volume for when it's back on) |
-| Input | Turbo Button Period | 4 frames, Off, 2 to 120 frames |
+| Input | On-Screen Keyboard | On, Off |
+| | Two-Thumb Typing | Sticks, Buttons |
+| | Turbo Button Period | 4 frames, Off, 2 to 120 frames |
 | | Allow Opposing Directions | Off, On |
 | | Left Stick as D-Pad | On, Off |
 | | 4 Players | Auto (from an NES 2.0 header), Off, Four Score, Famicom adapter |
