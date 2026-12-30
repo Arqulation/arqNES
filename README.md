@@ -382,8 +382,10 @@ the sprites not on the line.
 
 **Quiet cycles.** The CPU knows how many cycles can pass before the PPU, the APU or the board could
 change anything it sees, and runs that many with only its memory accesses, counting their time when
-the budget runs out. A loop that does nothing but wait on `$2002` skips its passes to the moment the
-flag can change. An MMC3's IRQ counter is bounded by where its A12 line can next rise.
+the budget runs out. While enough of them are left for any instruction, whole instructions run with
+one look at the budget each and the registers kept out of memory, as long as they touch only RAM and
+program ROM. A loop that does nothing but wait on `$2002` skips its passes to the moment the flag
+can change. An MMC3's IRQ counter is bounded by where its A12 line can next rise.
 
 **Sound.** The APU advances its channels in bulk to the next point where a channel's output can
 change, and each sample is the average level since the last one.

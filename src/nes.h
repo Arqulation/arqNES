@@ -837,6 +837,7 @@ int nesDmcPeriod(const struct NES*);
 void nesPpuSyncAhead(struct NES*, int clocks);
 void cpuReset(struct NES*, bool hard);
 void cpuStep(struct NES*);
+void cpuRun(struct NES*);
 // Brings the clocks up to the quiet cycles cpuStep() has run without counting them
 void cpuSettle(struct NES*);
 uint8_t cpuPeek(struct NES*, uint16_t address);

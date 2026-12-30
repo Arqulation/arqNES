@@ -1387,6 +1387,292 @@ void cpuStep(struct NES* nes) {
 	}
 }
 
+// Whole instructions while nothing but the CPU has anything to do: with the longest one's cycles left in the
+// quiet budget, each needs one look at it, not one per access, and the registers stay out of memory. Only RAM
+// and program ROM nobody watches are touched here. An instruction that wants anything else, or could let an
+// interrupt in, is left for cpuStep() before any of it has run.
+enum { QUIET_LONGEST = 8 };
+
+static __attribute__((noinline)) void cpuRunQuiet(struct NES* nes) {
+	struct Cpu* cpu = &nes->cpu;
+	uint8_t* const ram = nes->ram;
+	unsigned const watched = nes->readHooks | nes->cheatPages | 0x3F;
+	int budget = nes->quietBudget;
+	unsigned pc = cpu->pc, a = cpu->a, x = cpu->x, y = cpu->y, s = cpu->s;
+	// The flags apart: N is bit 7 of n, Z is z == 0, C is 0 or 1, V is 0 or not
+	unsigned rest = cpu->p, n = rest, z = ~rest & FLAG_Z, c = rest & FLAG_C, v = rest & FLAG_V;
+	unsigned busAddress = cpu->addressBus, bus = cpu->openBus;
+	unsigned opcode, lo, address, value;
+	const uint8_t* code;
+
+#define PLAIN(at, into) \
+	if ((at) < 0x0800) { \
+		into = ram[at]; \
+	} else if (!(watched >> ((at) >> 12) & 1) && nes->prgPages[(at) >> 12]) { \
+		into = nes->prgPages[(at) >> 12][(at) & 0xFFF]; \
+	} else { \
+		goto leave; \
+	}
+#define DONE(cycles, at, seen) { budget -= (cycles); busAddress = (at); bus = (seen); break; }
+// The addressing modes: the address, or out before anything has changed
+#define ZP address = code[1]
+#define ZPX(i) address = (code[1] + (i)) & 0xFF
+#define ABS address = code[1] | code[2] << 8
+#define ABSX(i, always) \
+	lo = code[1] + (i); \
+	address = (lo + (code[2] << 8)) & 0xFFFF; \
+	extra = lo >> 8; \
+	if (extra || (always)) { \
+		unsigned const early = code[2] << 8 | (lo & 0xFF); \
+		PLAIN(early, value); \
+	}
+#define INDX \
+	lo = (code[1] + x) & 0xFF; \
+	address = ram[lo] | ram[(lo + 1) & 0xFF] << 8
+#define INDY(always) \
+	lo = ram[code[1]] + y; \
+	value = ram[(code[1] + 1) & 0xFF]; \
+	address = (lo + (value << 8)) & 0xFFFF; \
+	extra = lo >> 8; \
+	if (extra || (always)) { \
+		unsigned const early = value << 8 | (lo & 0xFF); \
+		PLAIN(early, value); \
+	}
+#define ZN(r) n = z = (r)
+#define ORA a |= value; ZN(a)
+#define AND a &= value; ZN(a)
+#define EOR a ^= value; ZN(a)
+#define ADC { \
+	unsigned const sum = a + value + c; \
+	v = ~(a ^ value) & (a ^ sum) & 0x80; \
+	c = sum >> 8; \
+	a = sum & 0xFF; \
+	ZN(a); \
+}
+#define SBC value ^= 0xFF; ADC; value ^= 0xFF
+#define COMPARE(r) c = (r) >= value; ZN(((r) - value) & 0xFF)
+#define CMP COMPARE(a)
+#define CPX COMPARE(x)
+#define CPY COMPARE(y)
+#define LDA a = value; ZN(a)
+#define LDX x = value; ZN(x)
+#define LDY y = value; ZN(y)
+#define BIT z = a & value; n = value; v = value & 0x40
+#define ASL c = value >> 7; value = value << 1 & 0xFF; ZN(value)
+#define LSR c = value & 1; value >>= 1; ZN(value)
+#define ROL { unsigned const in = c; c = value >> 7; value = (value << 1 | in) & 0xFF; ZN(value); }
+#define ROR { unsigned const in = c << 7; c = value & 1; value = value >> 1 | in; ZN(value); }
+#define INC value = (value + 1) & 0xFF; ZN(value)
+#define DEC value = (value - 1) & 0xFF; ZN(value)
+#define READ_IMMEDIATE(op) value = code[1]; op; DONE(2, pc - 1, value)
+#define READ_AT(op, cycles) PLAIN(address, value); op; DONE(cycles, address, value)
+#define WRITE_AT(r, cycles) if (address >= 0x0800) goto leave; ram[address] = (uint8_t) (r); DONE(cycles, address, r)
+#define CHANGE_AT(op, cycles) \
+	if (address >= 0x0800) goto leave; \
+	value = ram[address]; \
+	op; \
+	ram[address] = (uint8_t) value; \
+	DONE(cycles, address, value)
+#define ON_ONE_BYTE(what) what; DONE(2, pc, code[1])
+#define BRANCH(taken) \
+	if (taken) { \
+		unsigned const to = (pc + (int8_t) code[1]) & 0xFFFF; \
+		if ((to ^ pc) & 0xFF00) { \
+			address = (pc & 0xFF00) | (to & 0xFF); \
+			value = code[2 - (int) (pc & 0xFF) + (int) (to & 0xFF)]; \
+			pc = to; \
+			DONE(4, address, value); \
+		} \
+		address = pc; \
+		pc = to; \
+		DONE(3, address, code[2]); \
+	} \
+	DONE(2, pc - 1, code[1])
+
+	while (budget >= QUIET_LONGEST) {
+		unsigned const start = pc;
+		unsigned extra;
+		// The instruction and the byte after it on one page
+		if ((pc & 0xFFF) > 0xFFC) {
+			goto leave;
+		}
+		if (__builtin_expect(!(watched >> (pc >> 12) & 1), 1)) {
+			code = nes->prgPages[pc >> 12];
+			if (!code) {
+				goto leave;
+			}
+			code += pc & 0xFFF;
+		} else if (pc < 0x07FD) {
+			code = ram + pc;
+		} else {
+			goto leave;
+		}
+		opcode = code[0];
+		switch (opcode) {
+#define READS(op, imm, zp, zpx, ab, abx, aby, inx, iny) \
+		case imm: pc += 2; READ_IMMEDIATE(op); \
+		case zp: pc += 2; ZP; value = ram[address]; op; DONE(3, address, value); \
+		case zpx: pc += 2; ZPX(x); value = ram[address]; op; DONE(4, address, value); \
+		case ab: ABS; pc += 3; READ_AT(op, 4); \
+		case abx: ABSX(x, false); pc += 3; READ_AT(op, 4 + extra); \
+		case aby: ABSX(y, false); pc += 3; READ_AT(op, 4 + extra); \
+		case inx: INDX; pc += 2; READ_AT(op, 6); \
+		case iny: INDY(false); pc += 2; READ_AT(op, 5 + extra)
+		READS(ORA, 0x09, 0x05, 0x15, 0x0D, 0x1D, 0x19, 0x01, 0x11);
+		READS(AND, 0x29, 0x25, 0x35, 0x2D, 0x3D, 0x39, 0x21, 0x31);
+		READS(EOR, 0x49, 0x45, 0x55, 0x4D, 0x5D, 0x59, 0x41, 0x51);
+		READS(ADC, 0x69, 0x65, 0x75, 0x6D, 0x7D, 0x79, 0x61, 0x71);
+		READS(SBC, 0xE9, 0xE5, 0xF5, 0xED, 0xFD, 0xF9, 0xE1, 0xF1);
+		READS(CMP, 0xC9, 0xC5, 0xD5, 0xCD, 0xDD, 0xD9, 0xC1, 0xD1);
+		READS(LDA, 0xA9, 0xA5, 0xB5, 0xAD, 0xBD, 0xB9, 0xA1, 0xB1);
+		case 0xE0: pc += 2; READ_IMMEDIATE(CPX);
+		case 0xE4: pc += 2; ZP; READ_AT(CPX, 3);
+		case 0xEC: ABS; pc += 3; READ_AT(CPX, 4);
+		case 0xC0: pc += 2; READ_IMMEDIATE(CPY);
+		case 0xC4: pc += 2; ZP; READ_AT(CPY, 3);
+		case 0xCC: ABS; pc += 3; READ_AT(CPY, 4);
+		case 0x24: pc += 2; ZP; READ_AT(BIT, 3);
+		case 0x2C: ABS; pc += 3; READ_AT(BIT, 4);
+		case 0xA2: pc += 2; READ_IMMEDIATE(LDX);
+		case 0xA6: pc += 2; ZP; READ_AT(LDX, 3);
+		case 0xB6: pc += 2; ZPX(y); READ_AT(LDX, 4);
+		case 0xAE: ABS; pc += 3; READ_AT(LDX, 4);
+		case 0xBE: ABSX(y, false); pc += 3; READ_AT(LDX, 4 + extra);
+		case 0xA0: pc += 2; READ_IMMEDIATE(LDY);
+		case 0xA4: pc += 2; ZP; READ_AT(LDY, 3);
+		case 0xB4: pc += 2; ZPX(x); READ_AT(LDY, 4);
+		case 0xAC: ABS; pc += 3; READ_AT(LDY, 4);
+		case 0xBC: ABSX(x, false); pc += 3; READ_AT(LDY, 4 + extra);
+
+		case 0x85: pc += 2; ZP; WRITE_AT(a, 3);
+		case 0x95: pc += 2; ZPX(x); WRITE_AT(a, 4);
+		case 0x8D: ABS; pc += 3; WRITE_AT(a, 4);
+		case 0x9D: ABSX(x, true); pc += 3; WRITE_AT(a, 5);
+		case 0x99: ABSX(y, true); pc += 3; WRITE_AT(a, 5);
+		case 0x81: INDX; pc += 2; WRITE_AT(a, 6);
+		case 0x91: INDY(true); pc += 2; WRITE_AT(a, 6);
+		case 0x86: pc += 2; ZP; WRITE_AT(x, 3);
+		case 0x96: pc += 2; ZPX(y); WRITE_AT(x, 4);
+		case 0x8E: ABS; pc += 3; WRITE_AT(x, 4);
+		case 0x84: pc += 2; ZP; WRITE_AT(y, 3);
+		case 0x94: pc += 2; ZPX(x); WRITE_AT(y, 4);
+		case 0x8C: ABS; pc += 3; WRITE_AT(y, 4);
+
+#define CHANGES(op, zp, zpx, ab, abx) \
+		case zp: pc += 2; ZP; CHANGE_AT(op, 5); \
+		case zpx: pc += 2; ZPX(x); CHANGE_AT(op, 6); \
+		case ab: ABS; pc += 3; CHANGE_AT(op, 6); \
+		case abx: ABSX(x, true); pc += 3; CHANGE_AT(op, 7)
+		CHANGES(ASL, 0x06, 0x16, 0x0E, 0x1E);
+		CHANGES(LSR, 0x46, 0x56, 0x4E, 0x5E);
+		CHANGES(ROL, 0x26, 0x36, 0x2E, 0x3E);
+		CHANGES(ROR, 0x66, 0x76, 0x6E, 0x7E);
+		CHANGES(INC, 0xE6, 0xF6, 0xEE, 0xFE);
+		CHANGES(DEC, 0xC6, 0xD6, 0xCE, 0xDE);
+		case 0x0A: pc++; value = a; ASL; ON_ONE_BYTE(a = value);
+		case 0x4A: pc++; value = a; LSR; ON_ONE_BYTE(a = value);
+		case 0x2A: pc++; value = a; ROL; ON_ONE_BYTE(a = value);
+		case 0x6A: pc++; value = a; ROR; ON_ONE_BYTE(a = value);
+
+		case 0xAA: pc++; ON_ONE_BYTE(ZN(x = a));
+		case 0x8A: pc++; ON_ONE_BYTE(ZN(a = x));
+		case 0xA8: pc++; ON_ONE_BYTE(ZN(y = a));
+		case 0x98: pc++; ON_ONE_BYTE(ZN(a = y));
+		case 0xBA: pc++; ON_ONE_BYTE(ZN(x = s));
+		case 0x9A: pc++; ON_ONE_BYTE(s = x);
+		case 0xE8: pc++; ON_ONE_BYTE(ZN(x = (x + 1) & 0xFF));
+		case 0xCA: pc++; ON_ONE_BYTE(ZN(x = (x - 1) & 0xFF));
+		case 0xC8: pc++; ON_ONE_BYTE(ZN(y = (y + 1) & 0xFF));
+		case 0x88: pc++; ON_ONE_BYTE(ZN(y = (y - 1) & 0xFF));
+		case 0x18: pc++; ON_ONE_BYTE(c = 0);
+		case 0x38: pc++; ON_ONE_BYTE(c = 1);
+		case 0x78: pc++; ON_ONE_BYTE(rest |= FLAG_I);
+		case 0xB8: pc++; ON_ONE_BYTE(v = 0);
+		case 0xD8: pc++; ON_ONE_BYTE(rest &= ~FLAG_D);
+		case 0xF8: pc++; ON_ONE_BYTE(rest |= FLAG_D);
+		case 0xEA: pc++; ON_ONE_BYTE((void) 0);
+
+#define FLAGS ((rest & (FLAG_I | FLAG_D | FLAG_B | FLAG_U)) | (n & FLAG_N) | (z ? 0 : FLAG_Z) | c | (v ? FLAG_V : 0))
+		case 0x48: pc++; address = 0x100 | s; ram[address] = (uint8_t) a; s = (s - 1) & 0xFF; DONE(3, address, a);
+		case 0x08:
+			pc++;
+			address = 0x100 | s;
+			value = FLAGS | FLAG_B | FLAG_U;
+			ram[address] = (uint8_t) value;
+			s = (s - 1) & 0xFF;
+			DONE(3, address, value);
+		case 0x68: pc++; s = (s + 1) & 0xFF; address = 0x100 | s; a = ram[address]; ZN(a); DONE(4, address, a);
+
+		case 0x4C:
+			address = code[1] | code[2] << 8;
+			// (one to itself is cpuStep()'s to skip)
+			if (address == start) {
+				goto leave;
+			}
+			pc = address;
+			DONE(3, start + 2, code[2]);
+		case 0x6C:
+			ABS;
+			PLAIN(address, lo);
+			address = (address & 0xFF00) | ((address + 1) & 0xFF);
+			PLAIN(address, value);
+			pc = lo | value << 8;
+			DONE(5, address, value);
+		case 0x20:
+			lo = code[1];
+			ram[0x100 | s] = (uint8_t) ((pc + 2) >> 8);
+			s = (s - 1) & 0xFF;
+			ram[0x100 | s] = (uint8_t) (pc + 2);
+			s = (s - 1) & 0xFF;
+			// (the high byte is read last: code on the stack may have just been written over)
+			value = code[2];
+			pc = lo | value << 8;
+			DONE(6, start + 2, value);
+		case 0x60:
+			address = ram[0x100 | ((s + 1) & 0xFF)] | ram[0x100 | ((s + 2) & 0xFF)] << 8;
+			PLAIN(address, value);
+			s = (s + 2) & 0xFF;
+			pc = (address + 1) & 0xFFFF;
+			DONE(6, address, value);
+
+		case 0x10: pc += 2; BRANCH(!(n & 0x80));
+		case 0x30: pc += 2; BRANCH(n & 0x80);
+		case 0x50: pc += 2; BRANCH(!v);
+		case 0x70: pc += 2; BRANCH(v);
+		case 0x90: pc += 2; BRANCH(!c);
+		case 0xB0: pc += 2; BRANCH(c);
+		case 0xD0: pc += 2; BRANCH(z);
+		case 0xF0: pc += 2; BRANCH(!z);
+		default:
+			goto leave;
+		}
+		continue;
+	leave:
+		pc = start;
+		break;
+	}
+	if (budget == nes->quietBudget) {
+		return;
+	}
+	cpu->pc = (uint16_t) pc;
+	cpu->a = (uint8_t) a;
+	cpu->x = (uint8_t) x;
+	cpu->y = (uint8_t) y;
+	cpu->s = (uint8_t) s;
+	cpu->p = (uint8_t) FLAGS;
+	cpu->addressBus = (uint16_t) busAddress;
+	cpu->openBus = cpu->internalBus = (uint8_t) bus;
+	nes->quietBudget = budget;
+}
+
+// An instruction, and before it as many as can run quietly
+void cpuRun(struct NES* nes) {
+	if (nes->quietBudget >= QUIET_LONGEST && !nes->cpu.opcodeSwap && !nes->cpu.jammed) {
+		cpuRunQuiet(nes);
+	}
+	cpuStep(nes);
+}
+
 void cpuSettle(struct NES* nes) {
 	quietSettle(nes);
 }
