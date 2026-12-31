@@ -1290,6 +1290,64 @@ static void renderSpan(struct NES* nes, int n) {
 	}
 }
 
+// Balanced: the sprite slots through some dots of a tile at once. A slot shows its pattern from the
+// pixel its X counter runs out on, and the shifts stop once every pattern is empty. Returns the pixels
+// as sprite bytes (where shown), with sprite 0's opaque ones in *zero.
+static inline __attribute__((always_inline)) uint64_t balancedSprites(struct Ppu* ppu, int dots, bool shown, uint64_t* zero) {
+	uint64_t out = 0;
+	int steps = 0;
+	*zero = 0;
+	for (int i = 7; i >= 0; i--) {
+		uint8_t const lo = ppu->spriteL[i], hi = ppu->spriteH[i], counter = ppu->spriteCounter[i];
+		if (!(lo | hi)) {
+			continue;
+		}
+		int const left = counter + 8 - __builtin_ctz(lo | hi);
+		steps = left > steps ? left : steps;
+		if (!shown || counter >= 8) {
+			continue;
+		}
+		uint64_t const color = spread[(uint8_t) (lo >> counter)] | spread[(uint8_t) (hi >> counter)] << 1;
+		uint64_t const opaque = ((color | color >> 1) & 0x0101010101010101ull) * 0xFF;
+		uint8_t const attr = ppu->spriteAttr[i];
+		uint64_t const flags = (SPRITE_OPAQUE | ((attr & 3) << 2) | ((attr & 0x20) ? SPRITE_BEHIND : 0)) *
+			0x0101010101010101ull;
+		out = (out & ~opaque) | ((color | flags) & opaque);
+		if (!i) {
+			*zero = opaque;
+		}
+	}
+	int const shifts = steps < dots ? steps : dots;
+	for (int i = 0; i < 8; i++) {
+		int const counter = ppu->spriteCounter[i], pattern = shifts - counter;
+		if (pattern <= 0) {
+			ppu->spriteCounter[i] = counter - shifts;
+		} else {
+			ppu->spriteCounter[i] = 0;
+			ppu->spriteL[i] = pattern >= 8 ? 0 : (uint8_t) (ppu->spriteL[i] << pattern);
+			ppu->spriteH[i] = pattern >= 8 ? 0 : (uint8_t) (ppu->spriteH[i] << pattern);
+		}
+	}
+	return out;
+}
+
+// Balanced: sprite 0 on an opaque background in a whole tile (not at x 255) sets the flag three dots later
+static inline void balancedHit(struct Ppu* ppu, uint64_t pixels, uint64_t zero, int base) {
+	uint64_t hit = ppu->hasZero && !ppu->hit ? zero & ((pixels | pixels >> 1) & 0x0101010101010101ull) * 0xFF : 0;
+	if (base == 248) {
+		hit &= 0x00FFFFFFFFFFFFFFull;
+	}
+	if (hit) {
+		int const x = __builtin_ctzll(hit) >> 3;
+		if (x + 1 + BALANCED_HIT_DOTS <= 8) {
+			ppu->hit = true;
+		} else {
+			ppu->pendingHit = true;
+			ppu->hitDelay = x + 1 + BALANCED_HIT_DOTS - 8;
+		}
+	}
+}
+
 static inline uint8_t pageRead(uint8_t* const* pages, unsigned address) {
 	const uint8_t* page = pages[address >> 10];
 	return page ? page[address & 0x3FF] : 0;
@@ -1297,8 +1355,9 @@ static inline uint8_t pageRead(uint8_t* const* pages, unsigned address) {
 
 // renderTiles() for a frame that's shown and no board reading the fetches: nothing outside looks at the
 // PPU until the run ends, so its state is kept aside, and each tile's pixels are worked out once, when
-// it's fetched, and slid to where the fine X scroll shows them
-static int renderTilesPlain(struct NES* nes, int count) {
+// it's fetched, and slid to where the fine X scroll shows them. Balanced takes its sprites from the
+// slots, and leaves the evaluation to its caller.
+static inline __attribute__((always_inline)) int plainTiles(struct NES* nes, int count, bool balanced) {
 	struct Ppu* ppu = &nes->ppu;
 	uint8_t* const* const pages = nes->chrPages;
 	int const start = ppu->dot, period = nes->ppuPeriod;
@@ -1310,7 +1369,7 @@ static int renderTilesPlain(struct NES* nes, int count) {
 	unsigned const table = (ppu->bgTable ? 0x1000 : 0) | v >> 12;
 	int const slide = 8 * ppu->fineX;
 	bool const showBg = ppu->showBg;
-	bool const spritesOn = ppu->showSprites && ppu->lineHasSprites;
+	bool const spritesOn = !balanced && ppu->showSprites && ppu->lineHasSprites;
 	bool zero = spritesOn && ppu->lineHasZero && !ppu->hit && !ppu->pendingHit && showBg;
 	uint16_t bgL = ppu->bgL, bgH = ppu->bgH, atL = ppu->atL, atH = ppu->atH;
 	uint64_t ahead[2];
@@ -1329,6 +1388,20 @@ static int renderTilesPlain(struct NES* nes, int count) {
 			pixels = now >> slide | next << 8 << (56 - slide);
 		}
 		const uint8_t* sprites = NULL;
+		uint8_t bytes[8];
+		if (balanced) {
+			uint64_t slotsL, slotsH, zeros;
+			memcpy(&slotsL, ppu->spriteL, 8);
+			memcpy(&slotsH, ppu->spriteH, 8);
+			if (slotsL | slotsH) {
+				uint64_t const drawn = balancedSprites(ppu, 8, ppu->showSprites && (x >= 8 || ppu->showSpritesLeft), &zeros);
+				if (drawn) {
+					memcpy(bytes, &drawn, 8);
+					sprites = bytes;
+				}
+				balancedHit(ppu, pixels, zeros, x);
+			}
+		}
 		if (spritesOn && (x >= 8 || ppu->showSpritesLeft)) {
 			uint64_t any;
 			memcpy(&any, &ppu->lineSprites[x], 8);
@@ -1368,15 +1441,27 @@ static int renderTilesPlain(struct NES* nes, int count) {
 	ppu->bgL = bgL, ppu->bgH = bgH, ppu->atL = atL, ppu->atH = atH, ppu->v = v;
 	ppu->ntLatch = nt, ppu->atLatch = atLatch, ppu->loLatch = lo, ppu->hiLatch = hi;
 	// The bus as the last fetch left it; with A12 low throughout, a board watching it saw nothing
-	ppu->addressBus = table | nt << 4 | 8;
+	if (!balanced || nes->watchPpuBus) {
+		ppu->addressBus = table | nt << 4 | 8;
+	}
 	ppu->dot = x;
 	ppu->dots += x - start;
 	ppu->dotTick += (uint64_t) (x - start) * period;
 	if (x == 256) {
 		incrementY(ppu);
-		evaluateSprites(nes);
+		if (!balanced) {
+			evaluateSprites(nes);
+		}
 	}
 	return (x - start) / 8;
+}
+
+static __attribute__((noinline)) int renderTilesPlain(struct NES* nes, int count) {
+	return plainTiles(nes, count, false);
+}
+
+static __attribute__((noinline)) int balancedTilesPlain(struct NES* nes, int count) {
+	return plainTiles(nes, count, true);
 }
 
 // Up to count whole tiles of a visible line with nothing else going on (the CPU can't touch the PPU
@@ -1795,45 +1880,17 @@ static void dotEvaluateRun(struct NES* nes, int dot, int pairs, bool pre) {
 	}
 }
 
-// Balanced: the sprite slots through some dots of a tile at once. A slot shows its pattern from the
-// pixel its X counter runs out on, and the shifts stop once every pattern is empty. Returns the pixels
-// as sprite bytes (where shown), with sprite 0's opaque ones in *zero.
-static inline __attribute__((always_inline)) uint64_t balancedSprites(struct Ppu* ppu, int dots, bool shown, uint64_t* zero) {
-	uint64_t out = 0;
-	int steps = 0;
-	*zero = 0;
-	for (int i = 7; i >= 0; i--) {
-		uint8_t const lo = ppu->spriteL[i], hi = ppu->spriteH[i], counter = ppu->spriteCounter[i];
-		if (!(lo | hi)) {
-			continue;
-		}
-		int const left = counter + 8 - __builtin_ctz(lo | hi);
-		steps = left > steps ? left : steps;
-		if (!shown || counter >= 8) {
-			continue;
-		}
-		uint64_t const color = spread[(uint8_t) (lo >> counter)] | spread[(uint8_t) (hi >> counter)] << 1;
-		uint64_t const opaque = ((color | color >> 1) & 0x0101010101010101ull) * 0xFF;
-		uint8_t const attr = ppu->spriteAttr[i];
-		uint64_t const flags = (SPRITE_OPAQUE | ((attr & 3) << 2) | ((attr & 0x20) ? SPRITE_BEHIND : 0)) *
-			0x0101010101010101ull;
-		out = (out & ~opaque) | ((color | flags) & opaque);
-		if (!i) {
-			*zero = opaque;
-		}
-	}
-	int const shifts = steps < dots ? steps : dots;
-	for (int i = 0; i < 8; i++) {
-		int const counter = ppu->spriteCounter[i], pattern = shifts - counter;
-		if (pattern <= 0) {
-			ppu->spriteCounter[i] = counter - shifts;
-		} else {
-			ppu->spriteCounter[i] = 0;
-			ppu->spriteL[i] = pattern >= 8 ? 0 : (uint8_t) (ppu->spriteL[i] << pattern);
-			ppu->spriteH[i] = pattern >= 8 ? 0 : (uint8_t) (ppu->spriteH[i] << pattern);
-		}
-	}
-	return out;
+// Balanced: nothing to look at the tile's dots one by one: no hit on its way, no board reading the fetches,
+// and an MMC3 watching A12 that stays low through them
+// (or, with the background at $1000, A12 high but low for only 4 dots a tile after the first,
+// too short for the MMC3's filter: see fastRun())
+static inline bool balancedQuick(const struct NES* nes, int base) {
+	const struct Ppu* ppu = &nes->ppu;
+	return !ppu->pendingHit && !nes->ppuReadHook && (!nes->watchPpuBus ||
+		(nes->board->ppuBus == mmc3PpuBus && nes->busShown && !nes->busA12Shown && !ppu->bgTable &&
+		!(ppu->addressBus & 0x1000)) ||
+		(nes->board->ppuBus == mmc3PpuBus && nes->busShown && nes->busA12Shown && ppu->bgTable && base >= 8 &&
+		(ppu->addressBus & 0x1000)));
 }
 
 // Balanced: a tile's eight dots of a line that renders (base a multiple of 8, base + 8 no further
@@ -1845,15 +1902,7 @@ static inline __attribute__((always_inline)) void balancedTile(struct NES* nes, 
 	uint64_t lo, hi;
 	memcpy(&lo, ppu->spriteL, 8);
 	memcpy(&hi, ppu->spriteH, 8);
-	// Nothing to look at the tile's dots one by one: no hit on its way, no board reading the fetches,
-	// and an MMC3 watching A12 that stays low through them
-	// (or, with the background at $1000, A12 high but low for only 4 dots a tile after the first,
-	// too short for the MMC3's filter: see fastRun())
-	bool const quick = !ppu->pendingHit && !nes->ppuReadHook && (!watch ||
-		(nes->board->ppuBus == mmc3PpuBus && nes->busShown && !nes->busA12Shown && !ppu->bgTable &&
-		!(ppu->addressBus & 0x1000)) ||
-		(nes->board->ppuBus == mmc3PpuBus && nes->busShown && nes->busA12Shown && ppu->bgTable && base >= 8 &&
-		(ppu->addressBus & 0x1000)));
+	bool const quick = balancedQuick(nes, base);
 	uint64_t pixels = 0;
 	if (visible && ppu->showBg && (base >= 8 || ppu->showBgLeft)) {
 		int const sh = 8 - ppu->fineX;
@@ -1875,20 +1924,7 @@ static inline __attribute__((always_inline)) void balancedTile(struct NES* nes, 
 				memcpy(bytes, &sprites, 8);
 				drawTileShown(out, pixels, sprites ? bytes : NULL, ppu->palette, ppu->gray ? 0x30 : 0x3F, emphasis);
 			}
-			// Sprite 0 on an opaque background (not at x 255) sets the flag three dots later
-			uint64_t hit = ppu->hasZero && !ppu->hit ? zero & ((pixels | pixels >> 1) & 0x0101010101010101ull) * 0xFF : 0;
-			if (base == 248) {
-				hit &= 0x00FFFFFFFFFFFFFFull;
-			}
-			if (hit) {
-				int const x = __builtin_ctzll(hit) >> 3;
-				if (x + 1 + BALANCED_HIT_DOTS <= 8) {
-					ppu->hit = true;
-				} else {
-					ppu->pendingHit = true;
-					ppu->hitDelay = x + 1 + BALANCED_HIT_DOTS - 8;
-				}
-			}
+			balancedHit(ppu, pixels, zero, base);
 		}
 #pragma GCC unroll 8
 		for (int k = 1; k <= 8; k++) {
@@ -2169,6 +2205,18 @@ static __attribute__((noinline)) void balancedSpan(struct NES* nes, int n, bool 
 	}
 	while (n >= 8 && !(ppu->dot & 7) && ppu->dot < 336) {
 		if (ppu->dot < 256) {
+			// (What makes a tile quick holds to the line's end, or until a hit is on its way)
+			if (visible && !nes->skipPixels && balancedQuick(nes, ppu->dot)) {
+				int const from = ppu->dot, room = (256 - from) / 8;
+				n -= 8 * balancedTilesPlain(nes, n / 8 < room ? n / 8 : room);
+				for (int base = from; base < 64 && base < ppu->dot; base += 8) {
+					dotClearTile(nes, base, false);
+				}
+				if (ppu->dot > 64 && !evaluateFrom) {
+					evaluateFrom = (from > 64 ? from : 64) + 1;
+				}
+				continue;
+			}
 			if (ppu->dot >= 64 && !evaluateFrom) {
 				evaluateFrom = ppu->dot + 1;
 			}
