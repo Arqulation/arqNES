@@ -355,17 +355,18 @@ raster splits and many sprites, and an MMC1 action game. AccuracyCoin scores are
 
 | Core | NROM platformer | MMC3 game 1 | MMC3 game 2 | MMC1 game | AccuracyCoin |
 | --- | --- | --- | --- | --- | --- |
-| arqNES, Fast | 2330 | 1770 | 1519 | 2139 | 132 |
-| arqNES, Balanced | 1301 | 1095 | 1004 | 1282 | 147 |
-| arqNES, Exact | 146 | 139 | 140 | 145 | 147 |
-| Nestopia (built from its source, October 2026) | 1264 | 919 | 906 | 1159 | 147 |
-| Nestopia 1.53, as Batocera ships it | 1546 | 1157 | 1126 | 1518 | doesn't finish |
-| FCEUmm, as Batocera ships it | 2424 | 2414 | 2322 | 2389 | 84 |
-| Mesen 0.9.9, as Batocera ships it | 411 | 384 | 375 | 354 | 109 |
+| arqNES, Fast | 4317 | 3020 | 2989 | 3644 | 132 |
+| arqNES, Balanced | 2514 | 2059 | 1777 | 2459 | 147 |
+| arqNES, Exact | 155 | 150 | 149 | 157 | 147 |
+| Nestopia (built from its source, October 2026) | 1308 | 949 | 934 | 1198 | 147 |
+| Nestopia 1.53, as Batocera ships it | 1536 | 1134 | 1104 | 1500 | doesn't finish |
+| FCEUmm, as Batocera ships it | 2450 | 2375 | 2303 | 2363 | 84 |
+| Mesen 0.9.9, as Batocera ships it | 394 | 376 | 365 | 351 | 109 |
 
-Balanced runs as fast as the current Nestopia or faster at the same score, and Fast runs 1.7 to 1.9
-times as fast. FCEUmm is faster still, timing the CPU and PPU less exactly. The NTSC/PAL filter
-halves the speed, which on the Pi 5 still leaves over ten times what a game needs.
+Balanced runs about twice as fast as the current Nestopia at the same score, and Fast over three times
+as fast. Fast is also 1.3 to 1.8 times as fast as FCEUmm. The NTSC/PAL filter takes about a
+millisecond a frame there, more than the rest of the work, which on the Pi 5 still leaves over ten
+times what a game needs.
 
 ## How it works
 
