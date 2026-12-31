@@ -364,9 +364,9 @@ raster splits and many sprites, and an MMC1 action game. AccuracyCoin scores are
 | Mesen 0.9.9, as Batocera ships it | 394 | 376 | 365 | 351 | 109 |
 
 Balanced runs about twice as fast as the current Nestopia at the same score, and Fast over three times
-as fast. Fast is also 1.3 to 1.8 times as fast as FCEUmm. The NTSC/PAL filter takes about a
-millisecond a frame there, more than the rest of the work, which on the Pi 5 still leaves over ten
-times what a game needs.
+as fast. Fast is also 1.3 to 1.8 times as fast as FCEUmm. The NTSC/PAL filter decodes only
+the lines that changed: 0.1 to 0.4 ms a frame there in these games, and about 2 ms in the worst case, a
+PAL picture that changes everywhere.
 
 ## How it works
 
