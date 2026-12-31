@@ -530,6 +530,17 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"How two thumbs type on the on-screen keyboard. Buttons, for a controller without sticks: the D-pad moves over the "
 		"left half and A, B, X and Y over the right, and L and R type.",
 		NULL, "input", { { "Sticks", NULL }, { "Buttons", NULL }, { NULL, NULL } }, "Sticks" },
+	{ "arq_nes_osk_type", "Keyboard Typing Buttons", NULL,
+		"Which buttons press the on-screen keyboard's highlighted keys. Auto is L2 and R2 with sticks, and L and R with "
+		"Two-Thumb Typing on Buttons. The other two then do what these did.",
+		NULL, "input", { { "auto", "Auto" }, { "l_r", "L and R" }, { "l2_r2", "L2 and R2" }, { NULL, NULL } }, "auto" },
+	{ "arq_nes_osk_opacity", "Keyboard Opacity", NULL,
+		"How much of the picture the on-screen keyboard's keys hide.",
+		NULL, "input", { OSK_OPACITY_VALUES, { NULL, NULL } }, "50" },
+	{ "arq_nes_osk_place", "Keyboard Position", NULL,
+		"Where on the picture the on-screen keyboard opens. R3, or a touch on the arrow in its corner, moves it to the other "
+		"end. A mahjong panel opens at the top, as the player's tiles are at the bottom.",
+		NULL, "input", { { "bottom", "Bottom" }, { "top", "Top" }, { NULL, NULL } }, "bottom" },
 	{ "arq_nes_turbo_period", "Turbo Button Period", NULL,
 		"Frames per press while a turbo button is held: X for A, Y for B.",
 		NULL, "input", { { NULL, NULL } }, "4" },
@@ -1186,6 +1197,7 @@ static bool genieOverFits(void);
 static bool genieOverPut(bool on);
 static bool playingNsf;
 static bool keyboardWanted = true; // the on-screen one, by its option
+static bool keyboardAtTop;
 static enum KeyPages keyboardPlugged(void);
 
 // Shows only the options that do something for the game loaded, with the controllers plugged in and
@@ -1218,6 +1230,9 @@ static bool showOptions(void) {
 		{ "arq_nes_pan_cart", !loaded || cartSound() },
 		{ "arq_nes_osk", !loaded || keyboardPlugged() != KEYPAGES_NONE },
 		{ "arq_nes_osk_thumbs", !loaded || (keyboardWanted && keyboardPlugged() != KEYPAGES_NONE) },
+		{ "arq_nes_osk_type", !loaded || (keyboardWanted && keyboardPlugged() != KEYPAGES_NONE) },
+		{ "arq_nes_osk_opacity", !loaded || (keyboardWanted && keyboardPlugged() != KEYPAGES_NONE) },
+		{ "arq_nes_osk_place", !loaded || (keyboardWanted && keyboardPlugged() != KEYPAGES_NONE && keyboardPlugged() != KEYPAGES_MAHJONG) },
 		{ "arq_nes_zapper_aim", zapper },
 		{ "arq_nes_zapper_sensitivity", zapper && !optionIs(environ_cb, "arq_nes_zapper_aim", "Light gun") },
 		{ "arq_nes_stick_invert", motion },
@@ -1389,6 +1404,11 @@ static void readInputOptions(void) {
 	fourPlayers = optionChoice(environ_cb, "arq_nes_four_players", fourPlayerChoices, 4, AUTO);
 	keyboardWanted = optionChoice(environ_cb, "arq_nes_osk", onOffChoices, 2, 1);
 	oskPadThumbs(optionIs(environ_cb, "arq_nes_osk_thumbs", "Buttons"));
+	oskTypeWith(optionIs(environ_cb, "arq_nes_osk_type", "l_r") ? OSK_TYPE_L_R
+		: optionIs(environ_cb, "arq_nes_osk_type", "l2_r2") ? OSK_TYPE_L2_R2 : OSK_TYPE_AUTO);
+	const char* const hides = optionValue(environ_cb, "arq_nes_osk_opacity");
+	oskOpacity(hides ? (unsigned) atoi(hides) : 50);
+	keyboardAtTop = optionIs(environ_cb, "arq_nes_osk_place", "top");
 	zapperAim = optionChoice(environ_cb, "arq_nes_zapper_aim", aimChoices, 4, AIM_STICK_PAN);
 	motionRotation = optionChoice(environ_cb, "arq_nes_motion_rotation", rotationChoices, 4, 0);
 	stickInvert = optionChoice(environ_cb, "arq_nes_stick_invert", invertChoices, 4, 0);
@@ -2027,26 +2047,14 @@ static void offerKeyboard(void) {
 	keyPagesUse(keyboardWanted ? keyboardPlugged() : KEYPAGES_NONE);
 }
 
-// The mahjong panel goes over the top of the picture, as a hand's tiles are along its bottom: how far down
-// the keyboard, which draws and is touched at the bottom, has been moved up, in rows of the picture's
-static unsigned keyboardMoved, keyboardHeight;
-
-static int16_t RETRO_CALLCONV keyboardInput(unsigned port, unsigned device, unsigned index, unsigned id) {
-	int16_t const value = frontendInput(port, device, index, id);
-	if (!keyboardMoved || device != RETRO_DEVICE_POINTER || (id != RETRO_DEVICE_ID_POINTER_Y && id != RETRO_DEVICE_ID_POINTER_PRESSED)) {
-		return value;
-	}
-	int const y = id == RETRO_DEVICE_ID_POINTER_Y ? value : frontendInput(port, device, index, RETRO_DEVICE_ID_POINTER_Y);
-	int const moved = y + (int) (keyboardMoved * 0xFFFF / keyboardHeight);
-	return id == RETRO_DEVICE_ID_POINTER_Y ? (int16_t) (moved < 0x7FFF ? moved : 0x7FFF) : (int16_t) (value && moved <= 0x7FFF);
-}
-
 static void updateKeyboard(void) {
 	offerKeyboard();
+	// The mahjong panel goes over the top of the picture, as a hand's tiles are along its bottom
+	oskAtTop(keyboardAtTop || keyboardPlugged() == KEYPAGES_MAHJONG);
 	if (oskHas()) {
 		// (L3 changes a disk's side)
 		unsigned const opens = nes.cart.diskSides ? RETRO_DEVICE_ID_JOYPAD_R3 : RETRO_DEVICE_ID_JOYPAD_L3;
-		oskUpdate(oskButtons(keyboardInput, 0, frontendInput(0, RETRO_DEVICE_JOYPAD, 0, opens)));
+		oskUpdate(oskButtons(frontendInput, 0, frontendInput(0, RETRO_DEVICE_JOYPAD, 0, opens)));
 	}
 }
 
@@ -2056,26 +2064,6 @@ static void pressKey(const struct OskKey* key) {
 	} else {
 		nes.keys[key->code >> 3] |= (uint8_t) (1 << (key->code & 7));
 	}
-}
-
-static void drawKeyboard(uint16_t* frame, unsigned stride, unsigned width, unsigned height) {
-	keyboardMoved = 0;
-	keyboardHeight = height;
-	if (keyboardPlugged() != KEYPAGES_MAHJONG || !oskOpen()) {
-		oskDraw(frame, stride, width, height);
-		return;
-	}
-	// Once for where it starts, then over the rows it goes over
-	static uint16_t moved[2 * COMPOSITE_WIDTH * NES_HEIGHT];
-	unsigned const first = oskDraw(moved, width, width, height);
-	for (unsigned y = first; y < height; y++) {
-		memcpy(&moved[y * width], &frame[(y - first) * stride], width * sizeof(uint16_t));
-	}
-	oskDraw(moved, width, width, height);
-	for (unsigned y = first; y < height; y++) {
-		memcpy(&frame[(y - first) * stride], &moved[y * width], width * sizeof(uint16_t));
-	}
-	keyboardMoved = first;
 }
 
 static void readDevices(void) {
@@ -2637,7 +2625,7 @@ void retro_run(void) {
 		shown = turned;
 		stride = width;
 	}
-	drawKeyboard(shown, (unsigned) stride, (unsigned) width, (unsigned) height);
+	oskDraw(shown, (unsigned) stride, (unsigned) width, (unsigned) height);
 	video_cb(shown, (unsigned) width, (unsigned) height, (size_t) stride * sizeof(uint16_t));
 	if (nes.audioCount) {
 		audio_batch_cb(nes.audioOut, nes.audioCount / 2);

@@ -117,8 +117,9 @@ computer's or the mahjong panel (R3 in a Disk System game, where L3 changes the 
 half of it and L2 and R2 type, or the D-pad and A do. Y holds a key down, for Shift and the like, X deletes,
 Start enters, and L and R change pages. Without sticks, set Two-Thumb Typing to Buttons: the D-pad moves over
 the left half, A, B, X and Y over the right, and L and R type. On a touch screen, touch the keys. The game
-doesn't see controller 1 while it's open, and L3 closes it again. While Shift is held, the keys show what they
-type with it; on the Famicom's, YEN is the yen sign.
+doesn't see controller 1 while it's open, and L3 closes it again. Two taps on Shift hold it until the next,
+and R3 or the arrow in the corner moves the keyboard to the picture's other end (R3 not in a Disk System game).
+While Shift is held, the keys show what they type with it; on the Famicom's, YEN is the yen sign.
 
 Some learning computer cartridges start their typing programs when they find a keyboard, as Auto gives
 them, and a game for the controller when they don't: set the port to None for that.
@@ -174,6 +175,9 @@ only with Layer Selection or Channel Selection on.
 | | Pulse 1, Pulse 2, Triangle, Noise, DMC (Samples), Cart Sound, and each voice of the cart's sound chip | On, Off (a channel keeps its volume for when it's back on) |
 | Input | On-Screen Keyboard | On, Off |
 | | Two-Thumb Typing | Sticks, Buttons |
+| | Keyboard Typing Buttons | Auto, L and R, L2 and R2 |
+| | Keyboard Opacity | 50%, 10% to 100% |
+| | Keyboard Position | Bottom, Top (a mahjong panel opens at the top) |
 | | Turbo Button Period | 4 frames, Off, 2 to 120 frames |
 | | Allow Opposing Directions | Off, On |
 | | Left Stick as D-Pad | On, Off |
