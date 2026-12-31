@@ -1410,7 +1410,26 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 	uint8_t rest = cpu->p & ~(FLAG_Z | FLAG_N | FLAG_C | FLAG_V);
 	const uint8_t* code = NULL;
 	unsigned base = 0, span = 0;
-	bool ran = false;
+	const uint8_t* op;
+	uint8_t v;
+	static const void* const handlers[256] = {
+		&&leave, &&op01, &&leave, &&leave, &&leave, &&op05, &&op06, &&leave, &&leave, &&op09, &&op0A, &&leave, &&leave, &&op0D, &&op0E, &&leave,
+		&&op10, &&op11, &&leave, &&leave, &&leave, &&op15, &&op16, &&leave, &&op18, &&op19, &&leave, &&leave, &&leave, &&op1D, &&op1E, &&leave,
+		&&op20, &&op21, &&leave, &&leave, &&op24, &&op25, &&op26, &&leave, &&leave, &&op29, &&op2A, &&leave, &&op2C, &&op2D, &&op2E, &&leave,
+		&&op30, &&op31, &&leave, &&leave, &&leave, &&op35, &&op36, &&leave, &&op38, &&op39, &&leave, &&leave, &&leave, &&op3D, &&op3E, &&leave,
+		&&leave, &&op41, &&leave, &&leave, &&leave, &&op45, &&op46, &&leave, &&op48, &&op49, &&op4A, &&leave, &&op4C, &&op4D, &&op4E, &&leave,
+		&&op50, &&op51, &&leave, &&leave, &&leave, &&op55, &&op56, &&leave, &&leave, &&op59, &&leave, &&leave, &&leave, &&op5D, &&op5E, &&leave,
+		&&op60, &&op61, &&leave, &&leave, &&leave, &&op65, &&op66, &&leave, &&op68, &&op69, &&op6A, &&leave, &&op6C, &&op6D, &&op6E, &&leave,
+		&&op70, &&op71, &&leave, &&leave, &&leave, &&op75, &&op76, &&leave, &&op78, &&op79, &&leave, &&leave, &&leave, &&op7D, &&op7E, &&leave,
+		&&leave, &&op81, &&leave, &&leave, &&op84, &&op85, &&op86, &&leave, &&op88, &&leave, &&op8A, &&leave, &&op8C, &&op8D, &&op8E, &&leave,
+		&&op90, &&op91, &&leave, &&leave, &&op94, &&op95, &&op96, &&leave, &&op98, &&op99, &&op9A, &&leave, &&leave, &&op9D, &&leave, &&leave,
+		&&opA0, &&opA1, &&opA2, &&leave, &&opA4, &&opA5, &&opA6, &&leave, &&opA8, &&opA9, &&opAA, &&leave, &&opAC, &&opAD, &&opAE, &&leave,
+		&&opB0, &&opB1, &&leave, &&leave, &&opB4, &&opB5, &&opB6, &&leave, &&opB8, &&opB9, &&opBA, &&leave, &&opBC, &&opBD, &&opBE, &&leave,
+		&&opC0, &&opC1, &&leave, &&leave, &&opC4, &&opC5, &&opC6, &&leave, &&opC8, &&opC9, &&opCA, &&leave, &&opCC, &&opCD, &&opCE, &&leave,
+		&&opD0, &&opD1, &&leave, &&leave, &&leave, &&opD5, &&opD6, &&leave, &&opD8, &&opD9, &&leave, &&leave, &&leave, &&opDD, &&opDE, &&leave,
+		&&opE0, &&opE1, &&leave, &&leave, &&opE4, &&opE5, &&opE6, &&leave, &&opE8, &&opE9, &&opEA, &&leave, &&opEC, &&opED, &&opEE, &&leave,
+		&&opF0, &&opF1, &&leave, &&leave, &&leave, &&opF5, &&opF6, &&leave, &&leave, &&opF9, &&leave, &&leave, &&leave, &&opFD, &&opFE, &&leave,
+	};
 
 // Reads of RAM and plain PRG; the instruction is left to cpuStep() before anything has changed otherwise
 #define LOAD(value, address) do { \
@@ -1425,7 +1444,19 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 			value = page[from & 0xFFF]; \
 		} \
 	} while (0)
-#define NEXT(length, cycles) pc += (length); budget -= (cycles); break
+// Each instruction goes straight on to the next one's code
+#define DISPATCH() do { \
+		if (budget < LONGEST_INSTRUCTION) { \
+			goto leave; \
+		} \
+		if (__builtin_expect(pc - base >= span, 0)) { \
+			goto page; \
+		} \
+		op = code + (pc - base); \
+		goto *handlers[op[0]]; \
+	} while (0)
+#define OP(opcode) op##opcode:
+#define NEXT(length, cycles) pc += (length); budget -= (cycles); DISPATCH()
 #define SET_ZN(value) zn = (uint8_t) (value)
 #define ZP op[1]
 #define ZPX (uint8_t) (op[1] + x)
@@ -1452,15 +1483,15 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 		NEXT(length, (cycles) + (int) crossed); \
 	}
 #define POINTER(at) (ram[at] | ram[(uint8_t) ((at) + 1)] << 8)
-#define ALL_MODES(base, DO) \
-		case base + 0x09: OPERATE_IMM(DO); \
-		case base + 0x05: OPERATE(DO, ZP, 2, 3) \
-		case base + 0x15: OPERATE(DO, ZPX, 2, 4) \
-		case base + 0x0D: OPERATE(DO, ABS, 3, 4) \
-		case base + 0x1D: INDEXED(DO, ABS, x, 3, 4) \
-		case base + 0x19: INDEXED(DO, ABS, y, 3, 4) \
-		case base + 0x01: OPERATE(DO, POINTER(ZPX), 2, 6) \
-		case base + 0x11: INDEXED(DO, POINTER(op[1]), y, 2, 5)
+#define ALL_MODES(h, k, DO) \
+		op##h##9: OPERATE_IMM(DO); \
+		op##h##5: OPERATE(DO, ZP, 2, 3) \
+		op##k##5: OPERATE(DO, ZPX, 2, 4) \
+		op##h##D: OPERATE(DO, ABS, 3, 4) \
+		op##k##D: INDEXED(DO, ABS, x, 3, 4) \
+		op##k##9: INDEXED(DO, ABS, y, 3, 4) \
+		op##h##1: OPERATE(DO, POINTER(ZPX), 2, 6) \
+		op##k##1: INDEXED(DO, POINTER(op[1]), y, 2, 5)
 #define STORE_AT(value, address, length, cycles) { \
 		unsigned const at = (address); \
 		if (at >= 0x0800) { \
@@ -1490,11 +1521,11 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 		ram[at] = data = v; \
 		NEXT(length, cycles); \
 	}
-#define MODIFY_MODES(base, DO) \
-		case base + 0x06: MODIFY_AT(DO, ZP, 2, 5) \
-		case base + 0x16: MODIFY_AT(DO, ZPX, 2, 6) \
-		case base + 0x0E: MODIFY_AT(DO, ABS, 3, 6) \
-		case base + 0x1E: if (ABS >= 0x0800) { goto leave; } MODIFY_AT(DO, ABS + x, 3, 7)
+#define MODIFY_MODES(h, k, DO) \
+		op##h##6: MODIFY_AT(DO, ZP, 2, 5) \
+		op##k##6: MODIFY_AT(DO, ZPX, 2, 6) \
+		op##h##E: MODIFY_AT(DO, ABS, 3, 6) \
+		op##k##E: if (ABS >= 0x0800) { goto leave; } MODIFY_AT(DO, ABS + x, 3, 7)
 #define IMPLIED(DO) data = op[1]; bus = pc + 1; DO; NEXT(1, 2)
 #define BRANCH(condition) { \
 		data = op[1]; \
@@ -1536,102 +1567,100 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 #define DO_ROL { unsigned const in = carry; carry = v >> 7; v = (uint8_t) (v << 1 | in); }
 #define DO_ROR { unsigned const in = carry; carry = v & 1; v = (uint8_t) (v >> 1 | in << 7); }
 
-	while (budget >= LONGEST_INSTRUCTION) {
-		if (__builtin_expect(pc - base >= span, 0)) {
-			// Another page, or none this can run from
-			base = pc & 0xF000;
-			if (pc < 0x0800) {
-				code = ram;
-				span = 0x0800 - 2;
-			} else {
-				code = nes->prgPages[pc >> 12];
-				span = pc < 0x6000 || !code || (hooks >> (pc >> 12) & 1) ? 0 : 0x1000 - 2;
-			}
-			if (pc - base >= span) {
-				goto leave;
-			}
-		}
-		const uint8_t* const op = code + (pc - base);
-		uint8_t v;
-		switch (op[0]) {
-		ALL_MODES(0x00, DO_ORA)
-		ALL_MODES(0x20, DO_AND)
-		ALL_MODES(0x40, DO_EOR)
-		ALL_MODES(0x60, DO_ADC)
-		ALL_MODES(0xA0, DO_LDA)
-		ALL_MODES(0xC0, DO_CMP)
-		ALL_MODES(0xE0, DO_SBC)
-		case 0xA2: OPERATE_IMM(DO_LDX);
-		case 0xA6: OPERATE(DO_LDX, ZP, 2, 3)
-		case 0xB6: OPERATE(DO_LDX, ZPY, 2, 4)
-		case 0xAE: OPERATE(DO_LDX, ABS, 3, 4)
-		case 0xBE: INDEXED(DO_LDX, ABS, y, 3, 4)
-		case 0xA0: OPERATE_IMM(DO_LDY);
-		case 0xA4: OPERATE(DO_LDY, ZP, 2, 3)
-		case 0xB4: OPERATE(DO_LDY, ZPX, 2, 4)
-		case 0xAC: OPERATE(DO_LDY, ABS, 3, 4)
-		case 0xBC: INDEXED(DO_LDY, ABS, x, 3, 4)
-		case 0xE0: OPERATE_IMM(COMPARE(x));
-		case 0xE4: OPERATE(COMPARE(x), ZP, 2, 3)
-		case 0xEC: OPERATE(COMPARE(x), ABS, 3, 4)
-		case 0xC0: OPERATE_IMM(COMPARE(y));
-		case 0xC4: OPERATE(COMPARE(y), ZP, 2, 3)
-		case 0xCC: OPERATE(COMPARE(y), ABS, 3, 4)
-		case 0x24: OPERATE(zn = (a & v) | (v & 0x80) << 8; overflow = v & FLAG_V, ZP, 2, 3)
-		case 0x2C: OPERATE(zn = (a & v) | (v & 0x80) << 8; overflow = v & FLAG_V, ABS, 3, 4)
+	DISPATCH();
+page:
+	// Another page, or none this can run from
+	base = pc & 0xF000;
+	if (pc < 0x0800) {
+		code = ram;
+		span = 0x0800 - 2;
+	} else {
+		code = nes->prgPages[pc >> 12];
+		span = pc < 0x6000 || !code || (hooks >> (pc >> 12) & 1) ? 0 : 0x1000 - 2;
+	}
+	if (pc - base >= span) {
+		goto leave;
+	}
+	DISPATCH();
 
-		case 0x85: STORE_AT(a, ZP, 2, 3)
-		case 0x95: STORE_AT(a, ZPX, 2, 4)
-		case 0x8D: STORE_AT(a, ABS, 3, 4)
-		case 0x9D: STORE_INDEXED(a, ABS, x, 3, 5)
-		case 0x99: STORE_INDEXED(a, ABS, y, 3, 5)
-		case 0x81: STORE_AT(a, POINTER(ZPX), 2, 6)
-		case 0x91: STORE_INDEXED(a, POINTER(op[1]), y, 2, 6)
-		case 0x86: STORE_AT(x, ZP, 2, 3)
-		case 0x96: STORE_AT(x, ZPY, 2, 4)
-		case 0x8E: STORE_AT(x, ABS, 3, 4)
-		case 0x84: STORE_AT(y, ZP, 2, 3)
-		case 0x94: STORE_AT(y, ZPX, 2, 4)
-		case 0x8C: STORE_AT(y, ABS, 3, 4)
+		ALL_MODES(0, 1, DO_ORA)
+		ALL_MODES(2, 3, DO_AND)
+		ALL_MODES(4, 5, DO_EOR)
+		ALL_MODES(6, 7, DO_ADC)
+		ALL_MODES(A, B, DO_LDA)
+		ALL_MODES(C, D, DO_CMP)
+		ALL_MODES(E, F, DO_SBC)
+		OP(A2) OPERATE_IMM(DO_LDX);
+		OP(A6) OPERATE(DO_LDX, ZP, 2, 3)
+		OP(B6) OPERATE(DO_LDX, ZPY, 2, 4)
+		OP(AE) OPERATE(DO_LDX, ABS, 3, 4)
+		OP(BE) INDEXED(DO_LDX, ABS, y, 3, 4)
+		OP(A0) OPERATE_IMM(DO_LDY);
+		OP(A4) OPERATE(DO_LDY, ZP, 2, 3)
+		OP(B4) OPERATE(DO_LDY, ZPX, 2, 4)
+		OP(AC) OPERATE(DO_LDY, ABS, 3, 4)
+		OP(BC) INDEXED(DO_LDY, ABS, x, 3, 4)
+		OP(E0) OPERATE_IMM(COMPARE(x));
+		OP(E4) OPERATE(COMPARE(x), ZP, 2, 3)
+		OP(EC) OPERATE(COMPARE(x), ABS, 3, 4)
+		OP(C0) OPERATE_IMM(COMPARE(y));
+		OP(C4) OPERATE(COMPARE(y), ZP, 2, 3)
+		OP(CC) OPERATE(COMPARE(y), ABS, 3, 4)
+		OP(24) OPERATE(zn = (a & v) | (v & 0x80) << 8; overflow = v & FLAG_V, ZP, 2, 3)
+		OP(2C) OPERATE(zn = (a & v) | (v & 0x80) << 8; overflow = v & FLAG_V, ABS, 3, 4)
 
-		MODIFY_MODES(0x00, DO_ASL)
-		MODIFY_MODES(0x40, DO_LSR)
-		MODIFY_MODES(0x20, DO_ROL)
-		MODIFY_MODES(0x60, DO_ROR)
-		MODIFY_MODES(0xC0, v--)
-		MODIFY_MODES(0xE0, v++)
-		case 0x0A: IMPLIED(v = a; DO_ASL; a = v; SET_ZN(a));
-		case 0x4A: IMPLIED(v = a; DO_LSR; a = v; SET_ZN(a));
-		case 0x2A: IMPLIED(v = a; DO_ROL; a = v; SET_ZN(a));
-		case 0x6A: IMPLIED(v = a; DO_ROR; a = v; SET_ZN(a));
+		OP(85) STORE_AT(a, ZP, 2, 3)
+		OP(95) STORE_AT(a, ZPX, 2, 4)
+		OP(8D) STORE_AT(a, ABS, 3, 4)
+		OP(9D) STORE_INDEXED(a, ABS, x, 3, 5)
+		OP(99) STORE_INDEXED(a, ABS, y, 3, 5)
+		OP(81) STORE_AT(a, POINTER(ZPX), 2, 6)
+		OP(91) STORE_INDEXED(a, POINTER(op[1]), y, 2, 6)
+		OP(86) STORE_AT(x, ZP, 2, 3)
+		OP(96) STORE_AT(x, ZPY, 2, 4)
+		OP(8E) STORE_AT(x, ABS, 3, 4)
+		OP(84) STORE_AT(y, ZP, 2, 3)
+		OP(94) STORE_AT(y, ZPX, 2, 4)
+		OP(8C) STORE_AT(y, ABS, 3, 4)
 
-		case 0xAA: IMPLIED(x = a; SET_ZN(x));
-		case 0xA8: IMPLIED(y = a; SET_ZN(y));
-		case 0x8A: IMPLIED(a = x; SET_ZN(a));
-		case 0x98: IMPLIED(a = y; SET_ZN(a));
-		case 0xBA: IMPLIED(x = s; SET_ZN(x));
-		case 0x9A: IMPLIED(s = x);
-		case 0xE8: IMPLIED(x++; SET_ZN(x));
-		case 0xCA: IMPLIED(x--; SET_ZN(x));
-		case 0xC8: IMPLIED(y++; SET_ZN(y));
-		case 0x88: IMPLIED(y--; SET_ZN(y));
-		case 0x18: IMPLIED(carry = 0);
-		case 0x38: IMPLIED(carry = 1);
-		case 0xB8: IMPLIED(overflow = 0);
-		case 0x78: IMPLIED(rest |= FLAG_I);
-		case 0xD8: IMPLIED(rest &= ~FLAG_D);
-		case 0xEA: IMPLIED((void) 0);
+		MODIFY_MODES(0, 1, DO_ASL)
+		MODIFY_MODES(4, 5, DO_LSR)
+		MODIFY_MODES(2, 3, DO_ROL)
+		MODIFY_MODES(6, 7, DO_ROR)
+		MODIFY_MODES(C, D, v--)
+		MODIFY_MODES(E, F, v++)
+		OP(0A) IMPLIED(v = a; DO_ASL; a = v; SET_ZN(a));
+		OP(4A) IMPLIED(v = a; DO_LSR; a = v; SET_ZN(a));
+		OP(2A) IMPLIED(v = a; DO_ROL; a = v; SET_ZN(a));
+		OP(6A) IMPLIED(v = a; DO_ROR; a = v; SET_ZN(a));
 
-		case 0x48:
+		OP(AA) IMPLIED(x = a; SET_ZN(x));
+		OP(A8) IMPLIED(y = a; SET_ZN(y));
+		OP(8A) IMPLIED(a = x; SET_ZN(a));
+		OP(98) IMPLIED(a = y; SET_ZN(a));
+		OP(BA) IMPLIED(x = s; SET_ZN(x));
+		OP(9A) IMPLIED(s = x);
+		OP(E8) IMPLIED(x++; SET_ZN(x));
+		OP(CA) IMPLIED(x--; SET_ZN(x));
+		OP(C8) IMPLIED(y++; SET_ZN(y));
+		OP(88) IMPLIED(y--; SET_ZN(y));
+		OP(18) IMPLIED(carry = 0);
+		OP(38) IMPLIED(carry = 1);
+		OP(B8) IMPLIED(overflow = 0);
+		OP(78) IMPLIED(rest |= FLAG_I);
+		OP(D8) IMPLIED(rest &= ~FLAG_D);
+		OP(EA) IMPLIED((void) 0);
+
+		OP(48)
 			bus = 0x100 | s--;
 			ram[bus] = data = a;
 			NEXT(1, 3);
-		case 0x68:
+		OP(68)
 			bus = 0x100 | ++s;
 			a = data = ram[bus];
 			SET_ZN(a);
 			NEXT(1, 4);
-		case 0x4C:
+		OP(4C)
 			// (One to itself waits for an interrupt: idleJump())
 			if (ABS == pc) {
 				goto leave;
@@ -1640,7 +1669,7 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 			data = op[2];
 			pc = ABS;
 			NEXT(0, 3);
-		case 0x20:
+		OP(20)
 			// (Code in RAM could be under the stack)
 			if (code == ram) {
 				goto leave;
@@ -1651,7 +1680,7 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 			data = op[2];
 			pc = ABS;
 			NEXT(0, 6);
-		case 0x60: {
+		OP(60) {
 			unsigned const to = ram[0x100 | (uint8_t) (s + 1)] | ram[0x100 | (uint8_t) (s + 2)] << 8;
 			LOAD(v, to);
 			s += 2;
@@ -1660,7 +1689,7 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 			pc = (to + 1) & 0xFFFF;
 			NEXT(0, 6);
 		}
-		case 0x6C: {
+		OP(6C) {
 			unsigned const at = ABS, high = (at & 0xFF00) | ((at + 1) & 0xFF);
 			uint8_t low;
 			LOAD(low, at);
@@ -1671,21 +1700,16 @@ static __attribute__((noinline)) void cpuBurst(struct NES* nes) {
 			NEXT(0, 5);
 		}
 
-		case 0x10: BRANCH(!(zn & 0x8080))
-		case 0x30: BRANCH(zn & 0x8080)
-		case 0x50: BRANCH(!overflow)
-		case 0x70: BRANCH(overflow)
-		case 0x90: BRANCH(!carry)
-		case 0xB0: BRANCH(carry)
-		case 0xD0: BRANCH(zn & 0xFF)
-		case 0xF0: BRANCH(!(zn & 0xFF))
-		default:
-			goto leave;
-		}
-		ran = true;
-	}
+		OP(10) BRANCH(!(zn & 0x8080))
+		OP(30) BRANCH(zn & 0x8080)
+		OP(50) BRANCH(!overflow)
+		OP(70) BRANCH(overflow)
+		OP(90) BRANCH(!carry)
+		OP(B0) BRANCH(carry)
+		OP(D0) BRANCH(zn & 0xFF)
+		OP(F0) BRANCH(!(zn & 0xFF))
 leave:
-	if (!ran) {
+	if (budget == nes->quietBudget) {
 		return;
 	}
 	nes->quietBudget = budget;
