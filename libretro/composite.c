@@ -152,70 +152,138 @@ static void build(int mode) {
 
 // A group of 3 output pixels: the 9 values from the source pixels 2 after it to 2 before it, and 7
 // more that the next group overwrites
-static inline void gather(const int16_t* const* k, int16_t* out) {
+static inline void gather(const int16_t* const* k, int16_t* restrict out) {
 	for (int v = 0; v < 16; v++) {
 		out[v] = (int16_t) (k[4][v] + k[3][9 + v] + k[2][18 + v] + k[1][27 + v] + k[0][36 + v]);
 	}
 }
 
-// A line's values clamped to black and white, then packed into pixels
-static void pack(int16_t* values, uint16_t* row) {
-	for (int v = 0; v < COMPOSITE_WIDTH * 3; v++) {
-		int16_t c = values[v];
-		values[v] = c < 0 ? 0 : c > 4095 ? 4095 : c;
-	}
+// A line's values clamped to black and white and packed into pixels
+static void pack(const int16_t* restrict values, uint16_t* restrict row) {
 	for (int x = 0; x < COMPOSITE_WIDTH; x++) {
-		const int16_t* a = &values[x * 3];
-		row[x] = (uint16_t) ((a[0] >> 7) << 11 | (a[1] >> 6) << 5 | a[2] >> 7);
+		int16_t r = values[x * 3], g = values[x * 3 + 1], b = values[x * 3 + 2];
+		r = r < 0 ? 0 : r > 4095 ? 4095 : r;
+		g = g < 0 ? 0 : g > 4095 ? 4095 : g;
+		b = b < 0 ? 0 : b > 4095 ? 4095 : b;
+		row[x] = (uint16_t) ((uint16_t) ((uint16_t) r >> 7 << 11) | (uint16_t) ((uint16_t) g >> 6 << 5) | (uint16_t) b >> 7);
 	}
+}
+
+// Pictures already decoded, one for each place the carrier can start a frame, with what they were
+// decoded from: a line of the same pixels at the same phase decodes the same, so it's used again
+static struct Decoded {
+	int mode, pal;
+	uint16_t in[NES_HEIGHT][NES_WIDTH];
+	uint16_t out[NES_HEIGHT][COMPOSITE_WIDTH];
+} decoded[2];
+
+#define LINE_IN (NES_WIDTH * sizeof(uint16_t))
+#define LINE_OUT (COMPOSITE_WIDTH * sizeof(uint16_t))
+
+// Each source pixel's table, with 2 blank pixels at either end
+static const int16_t* luma[NES_WIDTH + 4];
+static const int16_t* chroma[NES_WIDTH + 4];
+
+static void ntscLine(int phase, const uint16_t* pixels, uint16_t* row) {
+	static int16_t values[COMPOSITE_WIDTH * 3 + 16];
+	for (int x = 0; x < NES_WIDTH; x++) {
+		luma[x + 2] = ntscKernel[pixels[x] & 0x1FF][phase];
+		phase = phase ? phase - 1 : 2;
+	}
+	for (int x = 0; x < NES_WIDTH; x++) {
+		gather(&luma[x], &values[x * 9]);
+	}
+	pack(values, row);
+}
+
+// A line's chroma, before it's averaged with the line above's
+static void palChromaLine(int line, const uint16_t* pixels, int16_t* out) {
+	// 341 dots of 10 samples move the carrier 2 samples a line
+	int phase = line % 6;
+	for (int x = 0; x < NES_WIDTH; x++) {
+		chroma[x + 2] = palChroma[pixels[x] & 0x1FF][phase][line & 1];
+		phase = phase ? phase - 1 : 5;
+	}
+	for (int x = 0; x < NES_WIDTH; x++) {
+		gather(&chroma[x], &out[x * 9]);
+	}
+}
+
+static void palLine(int line, const uint16_t* pixels, const int16_t* current, const int16_t* previous, uint16_t* row) {
+	static int16_t values[COMPOSITE_WIDTH * 3 + 16];
+	int phase = line % 6;
+	for (int x = 0; x < NES_WIDTH; x++) {
+		luma[x + 2] = palLuma[pixels[x] & 0x1FF][phase];
+		phase = phase ? phase - 1 : 5;
+	}
+	for (int x = 0; x < NES_WIDTH; x++) {
+		gather(&luma[x], &values[x * 9]);
+	}
+	for (int v = 0; v < COMPOSITE_WIDTH * 3; v++) {
+		values[v] = (int16_t) (values[v] + ((current[v] + previous[v]) >> 1));
+	}
+	pack(values, row);
 }
 
 void compositeFrame(int mode, bool pal, unsigned frame, const uint16_t* in, uint16_t* out) {
 	if (built != mode) {
 		build(mode);
+		luma[0] = luma[1] = luma[NES_WIDTH + 2] = luma[NES_WIDTH + 3] = blank;
+		chroma[0] = chroma[1] = chroma[NES_WIDTH + 2] = chroma[NES_WIDTH + 3] = blank;
 	}
-	// Each source pixel's table, with 2 blank pixels at either end
-	static const int16_t* luma[NES_WIDTH + 4];
-	static const int16_t* chroma[NES_WIDTH + 4];
-	static int16_t chromaLines[2][COMPOSITE_WIDTH * 3 + 16], values[COMPOSITE_WIDTH * 3 + 16];
-	luma[0] = luma[1] = luma[NES_WIDTH + 2] = luma[NES_WIDTH + 3] = blank;
-	chroma[0] = chroma[1] = chroma[NES_WIDTH + 2] = chroma[NES_WIDTH + 3] = blank;
+	// 341 dots of 8 samples move NTSC's carrier 4 samples a line; the frame's skipped dot every other
+	// frame moves it back
+	int const odd = pal ? 0 : frame & 1;
+	struct Decoded* const d = &decoded[odd];
+	bool const known = d->mode == mode && d->pal == pal;
+	d->mode = mode;
+	d->pal = pal;
+	static int16_t chromaLines[2][COMPOSITE_WIDTH * 3 + 16];
+	int held[2] = { -1, -1 };
+	bool aboveSame = true;
 	for (int line = 0; line < NES_HEIGHT; line++) {
 		const uint16_t* pixels = &in[line * NES_WIDTH];
-		uint16_t* row = &out[line * COMPOSITE_WIDTH];
-		if (!pal) {
-			// 341 dots of 8 samples move the carrier 4 samples a line; the frame's skipped dot every
-			// other frame moves it back
-			int phase = ((line + (frame & 1)) % 3) * 4;
-			for (int x = 0; x < NES_WIDTH; x++) {
-				luma[x + 2] = ntscKernel[pixels[x] & 0x1FF][phase / 4];
-				phase = (phase + 8) % 12;
-			}
-			for (int x = 0; x < NES_WIDTH; x++) {
-				gather(&luma[x], &values[x * 9]);
-			}
-			pack(values, row);
-		} else {
-			// 341 dots of 10 samples move it 2 samples a line
-			int phase = (line * 2) % 12, mirrored = line & 1;
-			for (int x = 0; x < NES_WIDTH; x++) {
-				int entry = pixels[x] & 0x1FF;
-				luma[x + 2] = palLuma[entry][phase / 2];
-				chroma[x + 2] = palChroma[entry][phase / 2][mirrored];
-				phase = (phase + 10) % 12;
-			}
-			int16_t* current = chromaLines[line & 1];
-			const int16_t* previous = line ? chromaLines[(line & 1) ^ 1] : current;
-			for (int x = 0; x < NES_WIDTH; x++) {
-				gather(&chroma[x], &current[x * 9]);
-			}
-			for (int x = 0; x < NES_WIDTH; x++) {
-				gather(&luma[x], &values[x * 9]);
-			}
-			for (int v = 0; v < COMPOSITE_WIDTH * 3; v++) {
-				values[v] = (int16_t) (values[v] + ((current[v] + previous[v]) >> 1));
-			}
-			pack(values, row);
+		uint16_t* row = d->out[line];
+		bool const same = known && !memcmp(pixels, d->in[line], LINE_IN);
+		if (!same) {
+			memcpy(d->in[line], pixels, LINE_IN);
 		}
+		if (pal) {
+			// The line above is part of this one's color
+			if (!same || !aboveSame) {
+				for (int l = line ? line - 1 : 0; l <= line; l++) {
+					if (held[l & 1] != l) {
+						palChromaLine(l, &in[l * NES_WIDTH], chromaLines[l & 1]);
+						held[l & 1] = l;
+					}
+				}
+				palLine(line, pixels, chromaLines[line & 1], chromaLines[line ? (line & 1) ^ 1 : 0], row);
+			}
+			aboveSame = same;
+		} else if (!same) {
+			// The carrier starts a line where it did three lines up
+			if (line >= 3 && !memcmp(pixels, pixels - 3 * NES_WIDTH, LINE_IN)) {
+				memcpy(row, d->out[line - 3], LINE_OUT);
+			} else {
+				ntscLine((line + odd) % 3, pixels, row);
+			}
+		}
+	}
+	memcpy(out, d->out, sizeof(d->out));
+}
+
+// A line of the picture as the two rows shown, the second dimmed as the scanline (256 leaves it as it is)
+void compositeRows(int scanlines, const uint16_t* restrict line, uint16_t* restrict out) {
+	uint16_t* restrict dim = out + COMPOSITE_WIDTH;
+	memcpy(out, line, COMPOSITE_WIDTH * sizeof(uint16_t));
+	if (scanlines == 256) {
+		memcpy(dim, line, COMPOSITE_WIDTH * sizeof(uint16_t));
+		return;
+	}
+	uint16_t const by = (uint16_t) scanlines;
+	for (int x = 0; x < COMPOSITE_WIDTH; x++) {
+		uint16_t const p = line[x];
+		uint16_t const r = (uint16_t) ((uint16_t) (p >> 11) * by) >> 8, g = (uint16_t) ((uint16_t) (p >> 5 & 63) * by) >> 8, b = (uint16_t) ((uint16_t) (p & 31) * by) >> 8;
+		dim[x] = (uint16_t) (r << 11 | g << 5 | b);
 	}
 }

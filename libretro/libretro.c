@@ -2610,14 +2610,7 @@ void retro_run(void) {
 		// Each line twice, the second dimmed as the scanline
 		static uint16_t tall[2 * COMPOSITE_WIDTH * NES_HEIGHT];
 		for (int y = 0; y < NES_HEIGHT; y++) {
-			const uint16_t* line = &video[y * COMPOSITE_WIDTH];
-			uint16_t* top = &tall[2 * y * COMPOSITE_WIDTH];
-			uint16_t* bottom = top + COMPOSITE_WIDTH;
-			memcpy(top, line, COMPOSITE_WIDTH * sizeof(uint16_t));
-			for (int x = 0; x < COMPOSITE_WIDTH; x++) {
-				unsigned p = line[x];
-				bottom[x] = (uint16_t) (((p >> 11) * scanlines >> 8) << 11 | (((p >> 5) & 63) * scanlines >> 8) << 5 | (p & 31) * scanlines >> 8);
-			}
+			compositeRows(scanlines, &video[y * COMPOSITE_WIDTH], &tall[2 * y * COMPOSITE_WIDTH]);
 		}
 		shown = tall + (2 * top * NES_WIDTH + left) * COMPOSITE_SCALE;
 		width *= COMPOSITE_SCALE;
