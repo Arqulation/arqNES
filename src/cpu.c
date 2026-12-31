@@ -10,8 +10,9 @@
 
 enum { FLAG_C = 1, FLAG_Z = 2, FLAG_I = 4, FLAG_D = 8, FLAG_B = 16, FLAG_U = 32, FLAG_V = 64, FLAG_N = 128 };
 
-// The half-dot PPU through lag master clocks: a dot's full step on its first clock, the half step on its third
-static void exactCatchUp(struct NES* nes, int lag) {
+// The half-dot PPU through lag master clocks: a dot's full step on its first clock, the half step on its third.
+// Compiled on its own with all it calls inside, so how fast it is doesn't hang on the size of the fast PPU's code.
+static __attribute__((noinline, flatten)) void exactCatchUp(struct NES* nes, int lag) {
 	uint64_t clock = nes->ppuTick;
 	int phase = nes->ppuClock, cpuPhase = nes->ppuCpuClock;
 	int const period = nes->ppuPeriod, cpuPeriod = nes->cpuPeriod;
