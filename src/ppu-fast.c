@@ -1290,12 +1290,104 @@ static void renderSpan(struct NES* nes, int n) {
 	}
 }
 
+static inline uint8_t pageRead(uint8_t* const* pages, unsigned address) {
+	const uint8_t* page = pages[address >> 10];
+	return page ? page[address & 0x3FF] : 0;
+}
+
+// renderTiles() for a frame that's shown and no board reading the fetches: nothing outside looks at the
+// PPU until the run ends, so its state is kept aside, and each tile's pixels are worked out once, when
+// it's fetched, and slid to where the fine X scroll shows them
+static int renderTilesPlain(struct NES* nes, int count) {
+	struct Ppu* ppu = &nes->ppu;
+	uint8_t* const* const pages = nes->chrPages;
+	int const start = ppu->dot, period = nes->ppuPeriod;
+	int x = start;
+	uint16_t* const out = &nes->frameBuffer[ppu->scanline * NES_WIDTH];
+	uint16_t const emphasis = (ppu->emphRed ? 0x40 : 0) | (ppu->emphGreen ? 0x80 : 0) | (ppu->emphBlue ? 0x100 : 0);
+	uint8_t const grayMask = ppu->gray ? 0x30 : 0x3F;
+	unsigned v = ppu->v;
+	unsigned const table = (ppu->bgTable ? 0x1000 : 0) | v >> 12;
+	int const slide = 8 * ppu->fineX;
+	bool const showBg = ppu->showBg;
+	bool const spritesOn = ppu->showSprites && ppu->lineHasSprites;
+	bool zero = spritesOn && ppu->lineHasZero && !ppu->hit && !ppu->pendingHit && showBg;
+	uint16_t bgL = ppu->bgL, bgH = ppu->bgH, atL = ppu->atL, atH = ppu->atH;
+	uint64_t ahead[2];
+	for (int i = 0; i < 2; i++) {
+		int const from = i ? 0 : 8;
+		uint64_t const color = spread[(uint8_t) (bgL >> from)] | spread[(uint8_t) (bgH >> from)] << 1;
+		uint64_t const palette = (spread[(uint8_t) (atL >> from)] | spread[(uint8_t) (atH >> from)] << 1) << 2;
+		ahead[i] = color | (palette & ((color | color >> 1) & 0x0101010101010101ull) * 0xFF);
+	}
+	uint64_t now = ahead[0], next = ahead[1];
+	unsigned nt, atLatch, lo, hi;
+	do {
+		uint64_t pixels = 0;
+		if (showBg && (x >= 8 || ppu->showBgLeft)) {
+			// (Two shifts, as one by 64 isn't defined)
+			pixels = now >> slide | next << 8 << (56 - slide);
+		}
+		const uint8_t* sprites = NULL;
+		if (spritesOn && (x >= 8 || ppu->showSpritesLeft)) {
+			uint64_t any;
+			memcpy(&any, &ppu->lineSprites[x], 8);
+			if (any) {
+				sprites = &ppu->lineSprites[x];
+				for (int i = 0; zero && i < 8; i++) {
+					if ((sprites[i] & SPRITE_ZERO) && ((pixels >> (i * 8)) & 3) && x + i != 255) {
+						// The flag shows three dots after the pixel's; this tile has run 7 - i of them
+						int const delay = 3 - (7 - i);
+						zero = false;
+						if (delay <= 0) {
+							ppu->hit = true;
+						} else {
+							ppu->pendingHit = true;
+							ppu->hitDelay = delay;
+						}
+					}
+				}
+			}
+		}
+		drawTileShown(out + x, pixels, sprites, ppu->palette, grayMask, emphasis);
+		nt = pageRead(pages, 0x2000 | (v & 0xFFF));
+		unsigned const at = pageRead(pages, 0x23C0 | (v & 0xC00) | ((v >> 4) & 0x38) | ((v >> 2) & 7));
+		atLatch = (at >> (((v >> 4) & 4) | (v & 2))) & 3;
+		lo = pageRead(pages, table | nt << 4);
+		hi = pageRead(pages, table | nt << 4 | 8);
+		bgL = (uint16_t) (bgL << 8 | lo);
+		bgH = (uint16_t) (bgH << 8 | hi);
+		atL = (uint16_t) (atL << 8 | (atLatch & 1 ? 0xFF : 0));
+		atH = (uint16_t) (atH << 8 | (atLatch & 2 ? 0xFF : 0));
+		uint64_t const color = spread[lo] | spread[hi] << 1;
+		now = next;
+		next = color | ((color | color >> 1) & 0x0101010101010101ull) * (atLatch << 2);
+		v = (v & 0x1F) == 31 ? (v & ~0x1Fu) ^ 0x400 : v + 1;
+		x += 8;
+	} while (--count && x != 256 && !ppu->pendingHit);
+	ppu->bgL = bgL, ppu->bgH = bgH, ppu->atL = atL, ppu->atH = atH, ppu->v = v;
+	ppu->ntLatch = nt, ppu->atLatch = atLatch, ppu->loLatch = lo, ppu->hiLatch = hi;
+	// The bus as the last fetch left it; with A12 low throughout, a board watching it saw nothing
+	ppu->addressBus = table | nt << 4 | 8;
+	ppu->dot = x;
+	ppu->dots += x - start;
+	ppu->dotTick += (uint64_t) (x - start) * period;
+	if (x == 256) {
+		incrementY(ppu);
+		evaluateSprites(nes);
+	}
+	return (x - start) / 8;
+}
+
 // Up to count whole tiles of a visible line with nothing else going on (the CPU can't touch the PPU
 // meanwhile, so what a tile depends on holds for the run). Stops early when a sprite 0 hit comes
 // due, which the dots after it count down. Returns the tiles drawn. In a frame that won't be shown
 // only what the game can see is done: the sprite 0 test and, for boards that don't see the fetches,
 // the last two tiles' fetches, which the PPU goes on from.
 static int renderTiles(struct NES* nes, int count) {
+	if (!nes->skipPixels && !nes->ppuReadHook && count > 0) {
+		return renderTilesPlain(nes, count);
+	}
 	struct Ppu* ppu = &nes->ppu;
 	int x = ppu->dot;
 	uint16_t* out = &nes->frameBuffer[ppu->scanline * NES_WIDTH];
