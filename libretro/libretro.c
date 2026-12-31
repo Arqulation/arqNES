@@ -1333,7 +1333,6 @@ static void saveBlockSync(void) {
 static int turboPeriod = 4;
 static bool allowOpposing;
 static bool leftStickDpad;
-static unsigned turboFrame;
 static int fourPlayers, expansion, zapperAim, zapperSpeed = 100;
 static int motionSensor, motionSpeed = 100, motionRotation, stickInvert, motionInvert;
 static bool motionWhole;
@@ -1429,9 +1428,10 @@ static uint8_t readPad(unsigned port) {
 		}
 	}
 	// Turbo A and B: held for the first half of each period, up to 15 frames (X and Y are a set's own
-	// buttons on the sets with more, and Y is one of the RacerMate bike's)
+	// buttons on the sets with more, and Y is one of the RacerMate bike's). Counted by the console's own
+	// frames, which states hold: netplay's players and run-ahead press on the same ones.
 	bool const bike = port < 2 && nes.input.device[port] == DEVICE_RACERMATE;
-	if (turboPeriod && !extraButtons && !bike && turboFrame % (unsigned) turboPeriod < (unsigned) (turboPeriod / 2 < 15 ? turboPeriod / 2 : 15)) {
+	if (turboPeriod && !extraButtons && !bike && (int) (nes.ppu.frame % (unsigned) turboPeriod) < (turboPeriod / 2 < 15 ? turboPeriod / 2 : 15)) {
 		if (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X)) {
 			pad |= 0x01;
 		}
@@ -2423,8 +2423,8 @@ static void swipeBarcode(void) {
 		}
 	}
 	if (!code[0]) {
-		static uint32_t seed = 1;
-		seed = seed * 1103515245 + 12345 + turboFrame;
+		// From the console's frame, as every player in netplay has to swipe the same code
+		uint32_t seed = (uint32_t) nes.ppu.frame * 1103515245 + 12345;
 		for (int i = 0; i < 12; i++) {
 			code[i] = (char) ('0' + (seed >> (i + 8)) % 10);
 			seed = seed * 1103515245 + 12345;
@@ -2531,7 +2531,6 @@ void retro_run(void) {
 		parWriteSave(false);
 	}
 	input_poll_cb();
-	turboFrame++;
 	updateKeyboard();
 	readDevices();
 	readFastForward();
