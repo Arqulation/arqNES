@@ -6,7 +6,7 @@ corename = "arqNES Arcade"
 supported_extensions = "zip|7z|nes|fds|unf|unif|nsf"
 license = "GPL-2.0-or-later"
 permissions = ""
-display_version = "1.10.1"
+display_version = "1.11"
 
 # Hardware Information
 manufacturer = "Nintendo"
